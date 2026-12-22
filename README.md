@@ -1,0 +1,184 @@
+# ShareMe
+
+**Share to me.** Save recipes, restaurants, things to buy and road trips from any app. Send a reel to ShareMe on Instagram the way you'd send it to a friend, or tap **Share → ShareMe** in any app, and it lands in your library sorted and parsed: an ingredient checklist for a recipe reel, a map pin for a café, a price for a product, a route for a trip.
+
+iOS 17+, SwiftUI, no account. Reading happens on the phone; an optional Go server handles the few posts the phone can't work out, and only uses AI when nothing cheaper answers.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `ShareMe/` | The iOS app: library, detail screens, settings, SwiftData model, inbox processing |
+| `ShareExtension/` | The share sheet extension: saves the raw share instantly, then enriches it |
+| `ShareMeKit/` | Swift package used by both: link metadata (Open Graph, oEmbed, JSON-LD), classifier, recipe/place/product/trip parsers, App Group inbox. Foundation-only, tested on Linux |
+| `ShareMeTests/` | Tests that need SwiftData: importing, saving when the phone is full, reading offline, opening older libraries |
+| `ShareMeUITests/` | UI tests that walk the main flows and capture screenshots |
+| `server/` | Optional Go backend for Deep Read: shared cache, then the page's own structured data, then Claude |
+| `Config/ShareMe.storekit` | Local subscription products, so purchases can be tested without App Store Connect |
+| `project.yml` | XcodeGen spec; `ShareMe.xcodeproj` is generated from it and committed |
+
+## Run the app
+
+1. Open `ShareMe.xcodeproj` in Xcode 16 or later (Xcode 26 enables the Apple Intelligence path).
+2. In `Config/Shared.xcconfig`, set `BUNDLE_ID_PREFIX` to your own reverse domain (for example `com.yourname`) and `DEVELOPMENT_TEAM` to your team ID. The app group `group.<prefix>.shareme` is derived from these, so the app and the extension always match.
+3. Run the **ShareMe** scheme on a device or simulator.
+4. To try the share flow, open Safari or Instagram, tap **Share**, then **ShareMe**. If it isn't in the app row, tap **More** and enable it.
+
+Purchases work in the Simulator straight away through `Config/ShareMe.storekit`.
+
+Before you ship, also set in `Config/Shared.xcconfig`: `PRIVACY_POLICY_URL` (App Review requires one) and, if you run the server, `SHAREME_API_URL`. While `SHAREME_API_URL` is empty, Deep Read is hidden and isn't sold on the paywall.
+
+In the Simulator, the **+** button (or **Paste a Link** on an empty library) is the quickest way to add something.
+
+For a screenshot-ready library, launch with the `-seedSampleData` argument (Scheme → Run → Arguments).
+
+## How a share becomes an item
+
+1. **Share extension.** Reads the URL or text and writes an `InboxEntry` JSON file to the App Group container straight away, so nothing is lost. It shows a preview with a category guess you can change, then spends up to about 6 seconds fetching the link's metadata to improve the preview.
+2. **App.** On launch or foreground, `InboxProcessor` moves inbox entries into SwiftData, removes each file only once the library is safely on disk, and reads each one as cheaply as it can, stopping as soon as the result is good:
+
+| Step | Where | Cost |
+|---|---|---|
+| Already saved? The same post updates the existing item | Phone | Free |
+| Rules for captions, link metadata and screenshots (Vision text recognition) | Phone | Free, instant |
+| Apple Intelligence, if the result is still thin (iOS 26) | Phone | Free |
+| **Deep Read**: result cached from anyone who saved the same post | Server | Free |
+| Recipe, product or restaurant data published in the page itself | Server | Free |
+| Claude | Server | Paid |
+
+A link that can’t be reached is tried again when the connection returns, up to six times over about five days. Reading a post again never replaces good details with worse ones.
+
+Deep Read runs by itself for Pro subscribers and people using their own server. On the free plan it only runs when someone taps **Deep Read**. Places get a map pin through MapKit search.
+
+A name or recipe someone typed is theirs: Read Again, Move To and Deep Read leave it alone.
+
+**Nothing is sent to Deep Read without permission.** Before the first read, automatic or not, the app says what is sent (the link, the category and the text), to whom (the server, then Claude, made by Anthropic) and why, with Allow and Not Now. The answer is stored on the phone, applies only to the server it was given for, and can be changed in Settings › Reading & Privacy. `DeepReader.read` is the only way out and refuses without it.
+
+## What is read from a link, and how
+
+| What | How |
+|---|---|
+| The page behind the link | One ordinary request from the phone: title, description, picture address and published recipe, product or place data |
+| TikTok and YouTube posts | Also their public oEmbed address, for the title and picture |
+| Short links (`vm.tiktok.com`, `tiktok.com/t/…`, `instagram.com/share/…`) | Followed to the post they lead to, which is what gets saved, without the part that says who shared it |
+| Text that came with the share, a pasted caption, a screenshot | On the phone |
+| Instagram messages | The link and title Meta sends to the server |
+
+Every page request, from the app and the server, is made as `ShareMe/1.0`. The server never requests Instagram pages: it reads only the text the phone sends with those posts. There are no logins, saved cookies, unofficial endpoints or proxies, and a refusal isn't retried under another name.
+
+**What this costs.** ShareMe used to call itself Facebook's crawler and Safari, because sites such as Instagram show those more. Under its own name it should expect less: often no caption, author or picture for an Instagram link, and possibly the same for X, Pinterest and TikTok. How much less hasn't been measured on real posts. An honest name also isn't permission: each site's terms still apply.
+
+When a site says nothing, the save still happens at once, called something like "Reel from Instagram", with any text that came with the share. Login pages and slogans are thrown away rather than saved as captions. The item can still play in the app, and it asks for what does work: a screenshot of the caption, or the caption pasted in.
+
+## Save by sending on Instagram
+
+People message a reel or post to ShareMe's Instagram account. The account hearts it, and it's in their library the next time they open the app. They never leave Instagram, and it's free for everyone.
+
+1. **Connect Instagram** in the app opens the chat. Sending "connect" there gets a one-time code, and entering it in the app ties that Instagram account to that person's app. There is still no ShareMe account.
+2. Meta delivers each message to `POST /v1/instagram/webhook`, signed. The server checks the signature and queues the post under the sender.
+3. The app collects its queue from `GET /v1/inbox`, stores it on the phone, then tells the server to delete it. Uncollected posts expire after 30 days. A post unsent on Instagram before then is deleted, and a connection ends when someone sends "disconnect" or their app hasn't asked for posts in a year.
+
+The code goes from the chat to the app, never the other way. A link or code made by the app would let anyone who got you to tap it receive every post you send.
+
+To set it up you need the server running at a public HTTPS address, and:
+
+1. A professional (business or creator) Instagram account, such as @shareme.
+2. A Meta app with *Instagram API with Instagram Login*, and a long-lived access token for that account with `instagram_business_basic` and `instagram_business_manage_messages`.
+3. The four `INSTAGRAM_*` variables below, set on the server.
+4. In the Meta app, the webhook URL `https://your-server/v1/instagram/webhook` with your verify token, subscribed to `messages`, `messaging_postbacks` and `messaging_referral`.
+5. Before the public can use it: Meta App Review for Advanced Access to those permissions. Until then only people with a role on the Meta app can message it.
+
+## Feature flags
+
+Parts of the app can be shown or hidden without an App Store release. Set `SHAREME_FEATURES` on the server and restart it:
+
+```sh
+SHAREME_FEATURES="catchUp=off,suggestions=on"
+```
+
+The names are `picks`, `planning`, `catchUp`, `weeklyReminder`, `playPosts`, `moreLikeThis`, `collections`, `editDetails`, `groceries`, `instagram`, `deepRead`, `pro` and `suggestions`. A misspelled name stops the server from starting. Everything is on by default except `suggestions`.
+
+Apps ask at most once an hour, when they're opened, and keep the last answer when offline. Hiding a feature never deletes what people made with it. With `pro=off` nothing is for sale, so scaling and combined groceries are free. Only the service the app ships with (`SHAREME_API_URL`) can do that: someone's own server decides every other feature, but the app ignores what it says about Pro and still asks ours, without saying who is asking. In development builds, Settings > Features switches them on one phone.
+
+## Sponsored suggestions
+
+Off unless the server has a `SHAREME_SUGGESTIONS` file. One labelled card can then appear at the end of an item for people on the free plan, when a keyword matches:
+
+```json
+[{
+  "id": "orzo-spring",
+  "category": "recipe",
+  "keywords": ["orzo", "one-pan pasta"],
+  "title": "Bronze-cut orzo from Puglia",
+  "detail": "Slow-dried, so it stays firm in a one-pan dinner.",
+  "advertiser": "Example Pasta Co.",
+  "url": "https://example.com/orzo?utm_source=shareme",
+  "ends": "2027-03-01T00:00:00Z"
+}]
+```
+
+Everyone downloads the same list, without identifying themselves, and the phone does the matching. The server can't tell who saw what, so results come from the advertiser's own link tracking. A mistake in the file stops the server from starting.
+
+## Free and Pro
+
+Saving, sorting, maps, Cook Mode, screenshots and a grocery list for one recipe at a time are free and unlimited. **ShareMe Pro** adds a grocery list combined across recipes, ingredient scaling, and automatic Deep Read.
+
+## Tests
+
+```bash
+swift test --package-path ShareMeKit          # parsing core (runs on macOS or Linux)
+(cd server && go test ./...)                  # backend
+xcodebuild test -project ShareMe.xcodeproj -scheme ShareMe \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro'   # app and UI tests
+```
+
+CI (`.github/workflows/ci.yml`) runs all three on every pull request, builds the Docker image, and saves UI screenshots as an artifact.
+
+## Backend (optional)
+
+```bash
+cd server
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+export SHAREME_API_TOKEN=$(openssl rand -hex 32)
+go run ./cmd/shareme-server
+curl -s localhost:8080/v1/extract -H "Authorization: Bearer $SHAREME_API_TOKEN" \
+  -d '{"url":"https://www.instagram.com/reel/..."}'
+```
+
+The server won't start without access control. Pick one or both:
+
+- **Just for you:** set `SHAREME_API_TOKEN` and enter the same token in the app under Settings › Reading & Privacy.
+- **For App Store customers:** set `SHAREME_BUNDLE_ID` and `APPLE_ROOT_CA`. The app sends the App Store's signed proof of the download and subscription, and the server verifies it. There are no accounts or passwords.
+
+| Env var | Default | Purpose |
+|---|---|---|
+| `SHAREME_API_TOKEN` | *(none)* | Token for self-hosting |
+| `SHAREME_BUNDLE_ID` | *(none)* | Accept customers of this app |
+| `APPLE_ROOT_CA` | *(none)* | Path to `AppleRootCA-G3.cer` from [Apple's certificate page](https://www.apple.com/certificateauthority/) |
+| `SHAREME_SANDBOX` | *(on)* | Sandbox purchases are accepted, which TestFlight and App Review need. `0` refuses them |
+| `SHAREME_ALLOW_OPEN` | *(off)* | `1` runs with no access control. Local development only |
+| `SHAREME_DATA` | `shareme.db` (`/data/shareme.db` in Docker) | Database file for the shared cache and usage counts. Keep it on a persistent disk |
+| `SHAREME_FREE_MONTHLY` / `SHAREME_PRO_MONTHLY` | `5` / `300` | AI reads per customer per month. Cached and structured-data answers don't count |
+| `SHAREME_DAILY` | `1000` | AI reads per day for everyone together: your spending ceiling. `0` removes it |
+| `SHAREME_PRO_PRODUCTS` | the three `shareme.pro.*` products | Product IDs that count as Pro |
+| `SHAREME_MODEL` | `claude-haiku-5-5` | Claude model. `claude-opus-5-5` is the stronger, far more expensive choice |
+| `SHAREME_EFFORT` | `low` | `low`, `medium` or `high` |
+| `SHAREME_CONCURRENCY` | `8` | Maximum concurrent model calls |
+| `SHAREME_FEATURES` | *(none)* | Show or hide parts of the app, like `catchUp=off,suggestions=on` |
+| `SHAREME_SUGGESTIONS` | *(none)* | JSON file of sponsored suggestions, read at startup. Without it the app shows none |
+| `INSTAGRAM_USERNAME` | *(none)* | Account people send posts to. Set all four `INSTAGRAM_*` variables or none |
+| `INSTAGRAM_ACCESS_TOKEN` | *(none)* | That account's long-lived token. The server renews it |
+| `INSTAGRAM_APP_SECRET` | *(none)* | Proves deliveries come from Meta |
+| `INSTAGRAM_VERIFY_TOKEN` | *(none)* | Any secret you also enter in Meta's webhook form |
+| `PORT` | `8080` | Listen port |
+
+Usage counts live in one file, so run a single instance.
+
+What Claude makes of a page the server read itself is kept for up to 30 days and reused for everyone. When the site wouldn't show the server the post, the answer comes from text a phone sent, which may be private or false. That answer is kept for up to 7 days under a fingerprint of the link and the exact text, so it only reaches someone who sends both. The text itself isn't stored, but the answer can repeat parts of it. Text sent without a link leaves nothing behind.
+
+## Not here yet
+
+- Recipes that are only spoken in the video
+- iCloud sync
+- Saving by message from TikTok or other apps (use the share sheet)
+- Android

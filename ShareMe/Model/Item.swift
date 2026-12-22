@@ -1,0 +1,178 @@
+import Foundation
+import SwiftData
+import ShareMeKit
+
+enum ItemStatus: String, Codable {
+    case pending
+    case parsed
+    /// The link couldn't be read. It's tried again later.
+    case failed
+}
+
+@Model
+final class Item {
+    var id: UUID = UUID()
+    /// When it was last saved, which is what the library sorts by. Saving a post again moves it to the top.
+    var createdAt: Date = Date.now
+    /// When it was first saved. Saving it again doesn't change this.
+    var firstSavedAt: Date?
+    var categoryRaw: String = "idea"
+    var platformRaw: String = "web"
+    var title: String = ""
+    var summary: String?
+    var imageURLString: String?
+    var sourceURLString: String?
+    var author: String?
+    var rawText: String = ""
+    var note: String?
+    var isFavorite: Bool = false
+    /// "Cooked", "Been there", "Bought", "Done" depending on category. Change it with `markDone`.
+    var isDone: Bool = false
+    var doneAt: Date?
+    var statusRaw: String = "pending"
+    /// When its link was last read. Nil means everything here comes from the shared text.
+    var readAt: Date?
+    /// Failed reads in a row while online, and the last one. See `ReadRetry`.
+    var readFailures: Int = 0
+    var readFailedAt: Date?
+    var detailsData: Data?
+    var checkedIngredients: [Int] = []
+    /// How many times the recipe as written: 2 doubles it.
+    var servingsScale: Double = 1.0
+    var collections: [ItemCollection]? = []
+    var lastOpenedAt: Date?
+    /// The last time it was opened on an earlier day than `lastOpenedAt`.
+    var openedBefore: Date?
+    /// When the person means to cook it, go there or buy it.
+    var plannedFor: Date?
+    /// Set by "Not Now": keeps it from being suggested until then.
+    var restingUntil: Date?
+    /// The person chose this category, so reading the post again must not change it.
+    var categoryIsChosen: Bool = false
+    /// The person typed this name or recipe, so reading the post again must not replace it.
+    var titleIsEdited: Bool = false
+    var recipeIsEdited: Bool = false
+
+    init(id: UUID = UUID(), createdAt: Date = .now, category: ItemCategory = .idea, platform: SourcePlatform = .web,
+         title: String, sourceURL: URL? = nil, status: ItemStatus = .pending, note: String? = nil) {
+        self.id = id
+        self.createdAt = createdAt
+        self.firstSavedAt = createdAt
+        self.categoryRaw = category.rawValue
+        self.platformRaw = platform.rawValue
+        self.title = title
+        self.sourceURLString = sourceURL?.absoluteString
+        self.note = note
+        self.statusRaw = status.rawValue
+    }
+
+    var category: ItemCategory {
+        get { ItemCategory(rawValue: categoryRaw) ?? .idea }
+        set { categoryRaw = newValue.rawValue }
+    }
+
+    var platform: SourcePlatform {
+        get { SourcePlatform(rawValue: platformRaw) ?? .web }
+        set { platformRaw = newValue.rawValue }
+    }
+
+    var status: ItemStatus {
+        get { ItemStatus(rawValue: statusRaw) ?? .parsed }
+        set { statusRaw = newValue.rawValue }
+    }
+
+    var details: ItemDetails {
+        get { ItemDetails.decode(detailsData) }
+        set { detailsData = newValue.encoded() }
+    }
+
+    var imageURL: URL? { imageURLString.flatMap(URL.init(string:)) }
+    var sourceURL: URL? { sourceURLString.flatMap(URL.init(string:)) }
+
+    /// Takes in what was read from the post. A category the person chose, and a name or recipe they typed,
+    /// always stay, and so do good details when this reading has worse ones. `isFinal` is false when the link
+    /// should be tried again.
+    func apply(_ read: ParsedItem, keepCategory: Bool = false, reachedLink: Bool = true, isFinal: Bool = true) {
+        var parsed = read
+        if keepCategory || categoryIsChosen { parsed.category = category }
+        if readAt != nil || details.hasContent {
+            if !reachedLink { parsed.category = category }
+            parsed = self.parsed.updated(with: parsed, reachedLink: reachedLink)
+        }
+        if !recipeIsEdited { category = parsed.category }
+        platform = parsed.platform
+        if !titleIsEdited { title = parsed.title }
+        summary = parsed.summary
+        imageURLString = parsed.imageURL?.absoluteString ?? imageURLString
+        sourceURLString = parsed.sourceURL?.absoluteString ?? sourceURLString
+        author = parsed.author ?? author
+        rawText = parsed.rawText
+        var new = parsed.details
+        let old = details.recipe
+        // Kept even while it's filed under something else, for when it's moved back.
+        if recipeIsEdited { new.recipe = old }
+        if new.recipe?.ingredients != old?.ingredients { checkedIngredients = [] }
+        details = new
+        status = isFinal ? .parsed : .failed
+        if isFinal { (readFailures, readFailedAt) = (0, nil) }
+        if reachedLink { readAt = .now }
+    }
+
+    func markDone(_ done: Bool) {
+        isDone = done
+        doneAt = done ? .now : nil
+    }
+
+    func rename(to name: String) {
+        guard name != title else { return }
+        title = name
+        titleIsEdited = true
+    }
+
+    /// Saves a recipe the person wrote. An empty one gives the recipe back to the app to fill in.
+    func saveRecipe(_ recipe: RecipeDetails) {
+        // Check marks are stored by position.
+        if recipe.ingredients != details.recipe?.ingredients { checkedIngredients = [] }
+        details.recipe = recipe
+        recipeIsEdited = recipe != RecipeDetails()
+        // It may have been re-sorted while they were typing.
+        category = .recipe
+        categoryIsChosen = true
+    }
+
+    var parsed: ParsedItem {
+        ParsedItem(category: category, title: title, summary: summary, imageURL: imageURL, author: author,
+                   platform: platform, sourceURL: sourceURL, rawText: rawText, details: details)
+    }
+
+    /// The one-line description under a card's title, e.g. "8 ingredients · 30 min".
+    var subtitle: String {
+        let d = details
+        switch category {
+        case .recipe:
+            var parts: [String] = []
+            if let count = d.recipe?.ingredients.count, count > 0 { parts.append("\(count) ingredients") }
+            if let time = d.recipe?.totalTime { parts.append(time) }
+            return parts.isEmpty ? platform.displayName : parts.joined(separator: " · ")
+        case .place:
+            return [d.place?.kind, d.place?.city].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? platform.displayName
+        case .product:
+            return [d.product?.price, d.product?.store].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? platform.displayName
+        case .trip:
+            var parts: [String] = []
+            if let days = d.trip?.durationDays { parts.append(days == 1 ? "1 day" : "\(days) days") }
+            if let stops = d.trip?.stops.count, stops > 0 { parts.append("\(stops) stops") }
+            return parts.isEmpty ? platform.displayName : parts.joined(separator: " · ")
+        case .idea:
+            return author ?? platform.displayName
+        }
+    }
+
+    var searchableText: String {
+        [title, summary ?? "", note ?? "", author ?? "", rawText, subtitle].joined(separator: " ")
+    }
+}
+
+extension String {
+    var nonEmpty: String? { isEmpty ? nil : self }
+}

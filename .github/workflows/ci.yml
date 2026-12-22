@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  push:
+    branches: [main] # pull requests run below; listing their branches here too would run everything twice
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kit:
+    name: ShareMeKit tests (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.1-jammy@sha256:e5c743bd011ff5a374ce97373ce212acf11703e25f2840879e2619a15500b3d3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: swift test --package-path ShareMeKit
+
+  server:
+    name: Server tests (Go)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - run: go vet ./... && go test -race ./...
+        working-directory: server
+      # Fails on a known flaw only if our code can reach it. The fix is usually a newer Go in go.mod and the Dockerfile.
+      - name: Known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+        working-directory: server
+      - name: Docker image builds and starts
+        run: |
+          docker build -q -t shareme server
+          docker run -d --name shareme-ci -p 8080:8080 -e SHAREME_API_TOKEN=ci shareme
+          for i in 1 2 3 4 5; do curl -fsS localhost:8080/healthz && exit 0; sleep 1; done
+          docker logs shareme-ci; exit 1
+
+  ios:
+    name: iOS build, UI tests & screenshots
+    runs-on: macos-15
+    needs: kit
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Select newest Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+      - name: Pick simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          best=None
+          for rt,devs in d.items():
+              if "iOS" not in rt: continue
+              for x in devs:
+                  if x["name"].startswith("iPhone") and "Pro" in x["name"] and "Max" not in x["name"]:
+                      v=tuple(int(p) for p in rt.split("iOS-")[-1].split("-"))
+                      if best is None or v>best[0]: best=(v,x["udid"],x["name"])
+          print(best[1]); print(best[2]+" iOS "+".".join(map(str,best[0])),file=sys.stderr)')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project ShareMe.xcodeproj -scheme ShareMe \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO | tee build.log | grep -E "error:|warning: .*ShareMe|BUILD|\*\*" || true
+          grep -q "TEST BUILD SUCCEEDED" build.log
+      - name: UI tests
+        env:
+          TEST_RUNNER_SCREENSHOT_DIR: ${{ github.workspace }}/screenshots
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project ShareMe.xcodeproj -scheme ShareMe \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log | grep -E "error|Test Case|passed|failed|\*\*" || true
+          grep -q "TEST EXECUTE SUCCEEDED" test.log
+      - name: Show what failing tests did
+        if: failure()
+        run: |
+          [ -f test.log ] || exit 0
+          # The last steps of each failing test, and what was on screen, for reviewers without artifact access.
+          awk "/Test Case .* started/ { n = 0 }
+               { line[n++] = \$0 }
+               /Test Case .* failed/ { for (i = (n > 120 ? n - 120 : 0); i < n; i++) print substr(line[i], 1, 300) }" test.log
+      - name: Print screenshots to log
+        if: always()
+        run: |
+          # Small JPEGs as base64 so reviewers without artifact access can decode them from the log.
+          shopt -s nullglob
+          for f in screenshots/*.png; do
+            name=$(basename "$f" .png)
+            sips -s format jpeg -s formatOptions 60 -Z 900 "$f" --out "/tmp/$name.jpg" >/dev/null
+            echo "=====SHOT-BEGIN $name"
+            base64 -i "/tmp/$name.jpg" | fold -w 4000
+            echo "=====SHOT-END $name"
+          done
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: screenshots
+          path: screenshots
+          if-no-files-found: ignore
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: logs
+          path: "*.log"

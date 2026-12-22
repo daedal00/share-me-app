@@ -1,0 +1,288 @@
+import XCTest
+@testable import ShareMeKit
+
+final class RediscoveryTests: XCTestCase {
+    private var calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }()
+
+    /// 2026-12-22 is a Tuesday.
+    private func date(_ day: Int, _ hour: Int, _ minute: Int = 0, _ second: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute, second: second))!
+    }
+
+    private func picks(_ items: [Rediscovery.Candidate], _ now: Date, limit: Int = 5) -> [Rediscovery.Pick] {
+        Rediscovery.picks(from: items, now: now, calendar: calendar, limit: limit)
+    }
+
+    func testPlansComeFirstAndFuturePlansWait() {
+        let recipe = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9))
+        let today = Rediscovery.Candidate(category: .idea, savedAt: date(21, 9), plannedFor: date(22, 20))
+        let missed = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9), plannedFor: date(20, 20))
+        let later = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9), plannedFor: date(24, 18))
+        let result = picks([recipe, missed, later, today], date(22, 17))
+        XCTAssertEqual(result.map(\.id), [today.id, missed.id, recipe.id])
+        XCTAssertEqual(result.map(\.reason), [.plannedToday, .plannedEarlier, .tonight])
+    }
+
+    func testTheMomentDecides() {
+        let recipe = Rediscovery.Candidate(category: .recipe, savedAt: date(10, 9))
+        let place = Rediscovery.Candidate(category: .place, savedAt: date(10, 9))
+        XCTAssertEqual(picks([place, recipe], date(22, 17)).first?.reason, .tonight)
+        let saturdayMorning = picks([recipe, place], date(26, 9))
+        XCTAssertEqual(saturdayMorning.first, .init(id: place.id, reason: .weekend))
+        XCTAssertEqual(saturdayMorning.last?.reason, .neverOpened)
+    }
+
+    func testDinnerIsAskedAboutWithAPictureFirst() {
+        let plain = Rediscovery.Candidate(category: .recipe, savedAt: date(10, 9))
+        let pictured = Rediscovery.Candidate(category: .recipe, savedAt: date(10, 9), hasPicture: true)
+        // The daily shuffle can outweigh a picture now and then, but not often.
+        let pictureFirst = (1...20).filter { day in
+            let now = calendar.date(byAdding: .day, value: day, to: date(12, 17))!
+            return picks([plain, pictured], now).first?.id == pictured.id
+        }
+        XCTAssertGreaterThan(pictureFirst.count, 14)
+        XCTAssertEqual(Rediscovery.headline(for: picks([plain], date(22, 17))), "What’s for Dinner?")
+        XCTAssertEqual(Rediscovery.headline(for: picks([plain], date(22, 9))), "Today’s Picks")
+        XCTAssertEqual(Rediscovery.headline(for: []), "Today’s Picks")
+    }
+
+    func testLeavesOutWhatDoesNotNeedBringingBack() {
+        let now = date(22, 17)
+        let items: [Rediscovery.Candidate] = [
+            .init(category: .recipe, savedAt: date(1, 9), isDone: true),
+            // A recipe this new can fill in for a dinner, but nothing else can.
+            .init(category: .idea, savedAt: date(21, 20)),
+            .init(category: .recipe, savedAt: date(21, 20), dinnerFit: .treat),
+            .init(category: .recipe, savedAt: date(1, 9), openedAt: date(20, 9)),
+            // Opened again today: still what it was this morning.
+            .init(category: .recipe, savedAt: date(1, 9), openedAt: date(22, 9), openedBefore: date(20, 9)),
+            .init(category: .recipe, savedAt: date(1, 9), restingUntil: date(30, 9)),
+            .init(category: .recipe, savedAt: date(1, 9), plannedFor: date(23, 18)),
+        ]
+        XCTAssertEqual(picks(items, now), [])
+    }
+
+    func testSteadyWithinADayVariedAndLimited() {
+        let items = (0..<40).map { Rediscovery.Candidate(category: $0 < 30 ? .recipe : .idea, savedAt: date(1, 9)) }
+        let morning = picks(items, date(22, 15))
+        XCTAssertEqual(morning, picks(items.reversed(), date(22, 19)))
+        XCTAssertNotEqual(morning, picks(items, date(23, 15)))
+        XCTAssertEqual(morning.filter { $0.reason == .tonight }.count, 3, "three dinners to choose from")
+        XCTAssertEqual(morning.count, 5)
+        XCTAssertEqual(picks(items, date(22, 10)).count, 4, "two of a kind at most")
+        XCTAssertEqual(picks(items, date(22, 15), limit: 3).count, 3)
+    }
+
+    // MARK: Dinner
+
+    func testDinnerIsAskedAboutFromTwoUntilNine() {
+        let recipe = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9))
+        for time in [date(22, 14), date(22, 17, 29), date(22, 17, 31), date(22, 20, 45), date(22, 20, 59, 59)] {
+            XCTAssertEqual(picks([recipe], time), [.init(id: recipe.id, reason: .tonight)], "\(time)")
+        }
+        for time in [date(22, 0), date(22, 13, 59), date(22, 21), date(22, 23, 59)] {
+            XCTAssertEqual(picks([recipe], time), [.init(id: recipe.id, reason: .neverOpened)], "\(time)")
+        }
+    }
+
+    func testTonightLastsTheEveningWithoutPromisingAnAlert() {
+        func tonight(_ now: Date) -> Date? { PlanOption.tonight.date(now: now, calendar: calendar) }
+        func title(_ now: Date) -> String { PlanOption.tonight.title(now: now, calendar: calendar) }
+        func note(_ now: Date) -> String? { PlanOption.noAlertNote(for: tonight(now)!, now: now, calendar: calendar) }
+        XCTAssertEqual(tonight(date(22, 17, 29)), date(22, 18))
+        XCTAssertEqual(title(date(22, 17, 29)), "Tonight")
+        XCTAssertNil(note(date(22, 17, 29)))
+        // Planned for the moment it's chosen: today, and never in the future, so there's nothing to schedule.
+        for now in [date(22, 17, 30), date(22, 17, 31), date(22, 18), date(22, 20, 45), date(22, 20, 59, 59)] {
+            XCTAssertEqual(tonight(now), now)
+            XCTAssertEqual(title(now), "Tonight, No Alert")
+            XCTAssertNotNil(note(now))
+        }
+        XCTAssertNil(tonight(date(22, 21)))
+        XCTAssertNil(tonight(date(22, 23, 59)))
+        XCTAssertEqual(tonight(date(23, 0)), date(23, 18))
+        XCTAssertEqual(title(date(23, 0)), "Tonight")
+        XCTAssertNil(PlanOption.noAlertNote(for: date(22, 20), now: date(23, 0), calendar: calendar), "yesterday's plan isn't at the top for today")
+    }
+
+    func testOpeningAPickChangesNothingUntilTomorrow() {
+        var items: [Rediscovery.Candidate] = (0..<4).map { .init(category: .recipe, savedAt: date(1 + $0, 9), openedAt: $0 == 1 ? date(10, 9) : nil) }
+        items += (0..<3).map { .init(category: .idea, savedAt: date(1 + $0, 9)) }
+        for time in [date(22, 9), date(22, 17)] {
+            let before = picks(items, time)
+            for index in items.indices {
+                var opened = items
+                opened[index].open(at: time, calendar: calendar)
+                opened[index].open(at: time.addingTimeInterval(60), calendar: calendar)
+                XCTAssertEqual(picks(opened, time.addingTimeInterval(3600)).map(\.id), before.map(\.id))
+                XCTAssertFalse(picks(opened, date(23, 0)).contains { $0.id == items[index].id }, "it has had its look")
+            }
+        }
+        var idea = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9))
+        idea.open(at: date(22, 9), calendar: calendar)
+        XCTAssertEqual(picks([idea], date(22, 10)).first?.reason, .worthAnotherLook, "no longer true that it wasn't opened")
+    }
+
+    func testNewRecipesFillInWhenThereAreFewDinners() {
+        let old = (0..<3).map { Rediscovery.Candidate(category: .recipe, savedAt: date(1 + $0, 9), openedAt: date(10, 9)) }
+        // Everything in a new recipe's favor, and it still comes second.
+        let today = Rediscovery.Candidate(category: .recipe, savedAt: date(22, 9), openedAt: date(22, 10), isFavorite: true, hasPicture: true)
+        let yesterday = Rediscovery.Candidate(category: .recipe, savedAt: date(21, 0), openedAt: date(21, 9), isFavorite: true, hasPicture: true)
+        let place = Rediscovery.Candidate(category: .place, savedAt: date(1, 9))
+        let now = date(22, 17)
+
+        XCTAssertEqual(picks([today], now), [.init(id: today.id, reason: .tonight)])
+        XCTAssertEqual(Rediscovery.headline(for: picks([place, today], now)), "What’s for Dinner?")
+        let one = picks([today, place, old[0], yesterday], now).map(\.id)
+        XCTAssertEqual(one.first, old[0].id)
+        XCTAssertEqual(Set(one[1...2]), [today.id, yesterday.id])
+        XCTAssertEqual(one.last, place.id)
+        let two = picks([today, yesterday] + old[..<2], now).map(\.id)
+        XCTAssertEqual(Set(two[..<2]), Set(old[..<2].map(\.id)))
+        XCTAssertEqual(two.count, 3)
+        XCTAssertEqual(Set(picks([today, yesterday] + old, now).map(\.id)), Set(old.map(\.id)))
+        XCTAssertEqual(picks([today, yesterday], date(22, 13)), [], "only while there's a dinner to decide")
+        // Two days is old enough whatever the hour it was saved.
+        XCTAssertEqual(picks([.init(category: .recipe, savedAt: date(20, 23))], date(22, 9)).count, 1)
+    }
+
+    func testDessertsAndUnreadRecipesAreNotDinner() {
+        let cookies = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9), dinnerFit: .treat)
+        let unread = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9), dinnerFit: .incomplete)
+        let result = picks([cookies, unread], date(22, 17))
+        XCTAssertEqual(Set(result.map(\.id)), [cookies.id, unread.id])
+        XCTAssertEqual(result.map(\.reason), [.neverOpened, .neverOpened])
+        XCTAssertEqual(Rediscovery.headline(for: result), "Today’s Picks")
+        XCTAssertEqual(picks([], date(22, 17)), [])
+    }
+
+    func testAChosenDinnerEndsTheQuestion() {
+        let now = date(22, 20, 45)
+        let chosen = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9), plannedFor: now)
+        let other = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9))
+        let fresh = Rediscovery.Candidate(category: .recipe, savedAt: date(22, 9))
+        let late = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9), plannedFor: date(22, 22))
+        let result = picks([other, late, fresh, chosen], date(22, 20, 50))
+        XCTAssertEqual(result, [.init(id: chosen.id, reason: .tonightsDinner), .init(id: late.id, reason: .plannedToday),
+                                .init(id: other.id, reason: .neverOpened)])
+        XCTAssertEqual(Rediscovery.headline(for: result), "Dinner’s Planned")
+        XCTAssertEqual(picks([chosen], date(22, 23, 59)).first?.reason, .tonightsDinner)
+        XCTAssertEqual(picks([chosen], date(23, 0)).first?.reason, .plannedEarlier)
+
+        // Baking tonight, or a breakfast this morning, leaves dinner to decide.
+        var cookies = chosen, breakfast = chosen
+        cookies.dinnerFit = .treat
+        breakfast.plannedFor = date(22, 8)
+        for plan in [cookies, breakfast] {
+            XCTAssertEqual(picks([other, plan], now).map(\.reason), [.plannedToday, .tonight])
+        }
+        // Choosing one that couldn't be read is still choosing.
+        var unread = chosen
+        unread.dinnerFit = .incomplete
+        XCTAssertEqual(picks([unread], now).first?.reason, .tonightsDinner)
+    }
+
+    func testRemindersAreAboutWhatIsWaiting() {
+        let thursday = date(24, 18)
+        func reminder(_ items: [Rediscovery.Candidate]) -> [Rediscovery.Pick] {
+            Rediscovery.reminderPicks(from: items, now: thursday, calendar: calendar)
+        }
+        XCTAssertEqual(reminder([.init(category: .recipe, savedAt: date(23, 9)),
+                                 .init(category: .recipe, savedAt: date(1, 9), openedAt: date(24, 17))]), [])
+        let items = (0..<4).map { Rediscovery.Candidate(category: $0 < 3 ? .recipe : .place, savedAt: date(1, 9)) }
+        XCTAssertEqual(reminder(items).count, 3)
+        XCTAssertTrue(reminder(items).contains { $0.id == items[3].id })
+    }
+
+    func testDessertsAndDrinksByTitle() {
+        func fit(_ title: String, _ count: Int = 6) -> DinnerFit { DinnerFit(title: title, ingredientCount: count) }
+        for title in ["Brown butter chocolate chip cookies 🍪", "Lemon Tiramisù", "Crème brûlée", "Basque Cheesecake", "Rice pudding", "CARROT CAKE",
+                      "Black bean brownies", "Spicy margaritas", "Iced coffee", "No-churn ice cream", "Sweet potato pie"] {
+            XCTAssertEqual(fit(title), .treat, title)
+        }
+        for title in ["Crab cakes", "Crispy crab-cakes with aioli", "Tteokbokki (spicy rice cakes)", "Shrimp cocktail", "Margarita chicken",
+                      "Cocktail meatballs", "Chicken pot pie", "Truffle pasta", "Miso butter noodles", "Shepherd’s pie", "Tomato tart", "Pancakes", ""] {
+            XCTAssertEqual(fit(title), .good, title)
+        }
+        XCTAssertEqual(fit("Lemon orzo", 0), .incomplete)
+        XCTAssertEqual(fit("Lemon orzo", 1), .incomplete)
+        XCTAssertEqual(fit("Lemon orzo", 2), .good)
+    }
+
+    func testForgotten() {
+        let old = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9))
+        let older = Rediscovery.Candidate(category: .idea, savedAt: date(1, 8))
+        let opened = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9), openedAt: date(2, 9))
+        let recent = Rediscovery.Candidate(category: .idea, savedAt: date(20, 9))
+        let planned = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9), plannedFor: date(30, 9))
+        XCTAssertEqual(Rediscovery.forgotten(in: [old, opened, recent, planned, older], now: date(22, 9)), [older.id, old.id])
+    }
+
+    func testPlanOptions() {
+        XCTAssertEqual(PlanOption.tonight.date(now: date(22, 12), calendar: calendar), date(22, 18))
+        XCTAssertEqual(PlanOption.tomorrow.date(now: date(22, 19), calendar: calendar), date(23, 18))
+        XCTAssertEqual(PlanOption.weekend.date(now: date(22, 19), calendar: calendar), date(26, 10))
+        for hour in [8, 12] {
+            XCTAssertEqual(PlanOption.weekend.date(now: date(26, hour), calendar: calendar), calendar.date(byAdding: .day, value: 7, to: date(26, 10)))
+            XCTAssertEqual(PlanOption.weekend.date(now: date(27, hour), calendar: calendar), calendar.date(byAdding: .day, value: 7, to: date(26, 10)))
+        }
+        XCTAssertEqual(PlanOption.weekend.title(now: date(26, 9), calendar: calendar), "Next Weekend")
+    }
+}
+
+final class SimilarityTests: XCTestCase {
+    func testFindsTheSameSubject() {
+        func document(_ category: ItemCategory, _ text: String) -> Similarity.Document { .init(id: UUID(), category: category, text: text) }
+        let orzo = document(.recipe, "One-pan lemon orzo dinner: orzo, chicken broth, lemon, butter, parmesan, basil")
+        let pasta = document(.recipe, "Lemon butter pasta with parmesan and basil")
+        let cookies = document(.recipe, "Brown butter chocolate chip cookies")
+        let cafe = document(.place, "The coziest café in Brooklyn, get the cardamom bun")
+        let bakery = document(.place, "Brooklyn bakery with cardamom buns")
+        let all = [orzo, pasta, cookies, cafe, bakery]
+        XCTAssertEqual(Similarity.closest(to: orzo, in: all).first?.id, pasta.id)
+        XCTAssertEqual(Similarity.closest(to: cafe, in: all).map(\.id), [bakery.id])
+        XCTAssertTrue(Similarity.closest(to: document(.idea, ""), in: all).isEmpty)
+    }
+
+    func testCommonWordsDoNotMakeAMatch() {
+        XCTAssertEqual(Similarity.words(in: "The BEST easy recipe, 2 cups Cafés & grass!"), ["cafe", "grass"])
+    }
+
+    func testLargeLibraryIsQuick() {
+        let words = (0..<400).map { "word\(String(UnicodeScalar(97 + $0 % 26)!))\(String(UnicodeScalar(97 + $0 / 26)!))" }
+        let library = (0..<3000).map { index in
+            Similarity.Document(id: UUID(), category: .recipe, text: (0..<60).map { words[(index * 7 + $0 * 13) % 400] }.joined(separator: " "))
+        }
+        let start = Date()
+        XCTAssertEqual(Similarity.closest(to: library[0], in: library).count, 6)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+    }
+}
+
+final class PostEmbedTests: XCTestCase {
+    private func embed(_ link: String) -> String? { PostEmbed(for: URL(string: link))?.url.absoluteString }
+
+    func testPlayers() {
+        XCTAssertEqual(embed("https://www.instagram.com/chef/reel/C4_or-zo/?igsh=x"), "https://www.instagram.com/p/C4_or-zo/embed/")
+        XCTAssertEqual(embed("https://www.tiktok.com/@a/video/123"), "https://www.tiktok.com/player/v1/123?autoplay=1&rel=0")
+        XCTAssertEqual(embed("https://youtu.be/jNQXAC9IVRw?si=1"), "https://www.youtube-nocookie.com/embed/jNQXAC9IVRw?playsinline=1&autoplay=1&rel=0")
+        XCTAssertNil(embed("https://www.instagram.com/chef/"))
+        XCTAssertNil(embed("https://example.com/reel/C4"))
+        XCTAssertNil(embed("https://www.youtube.com/watch?v=a%2F..%2Fb"))
+        XCTAssertNil(embed("https://instagram.com.evil.example/reel/C4/"))
+    }
+
+    func testStaysOnThePlayer() throws {
+        let player = try XCTUnwrap(PostEmbed(for: URL(string: "https://www.instagram.com/reel/C4/")))
+        XCTAssertTrue(player.isVideo)
+        XCTAssertTrue(player.isOwnPage(URL(string: "https://www.instagram.com/p/C4/embed/?x=1")!))
+        XCTAssertTrue(player.isOwnPage(URL(string: "https://www.instagram.com/reel/C4/embed/")!))
+        for other in ["https://www.instagram.com/accounts/login/", "https://www.instagram.com/p/OTHER/embed/", "https://www.instagram.com/p/C4/", "http://www.instagram.com/p/C4/embed/", "https://evil.example/p/C4/embed/", "instagram://media"] {
+            XCTAssertFalse(player.isOwnPage(URL(string: other)!), other)
+        }
+    }
+}

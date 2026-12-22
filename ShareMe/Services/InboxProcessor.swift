@@ -1,0 +1,352 @@
+import Foundation
+import MapKit
+import OSLog
+import SwiftData
+import SwiftUI
+import ShareMeKit
+
+/// Moves shares from the App Group inbox into the library and finishes parsing them.
+@MainActor
+@Observable
+final class InboxProcessor {
+    private(set) var isProcessing = false
+    private var inFlight = Set<UUID>()
+    private var isRetrying = false
+    private let attempts: ReadAttempts
+    /// Shares that are in the library but may not be on disk yet, so a second try doesn't import them twice.
+    private var unsaved: [UUID: InboxEntry] = [:]
+    /// Items that would have been sent to be read by AI, had the person been asked.
+    private var waiting = Set<UUID>()
+    private let deepReader: DeepReader?
+    private let saver: LibrarySaver
+    private let undoableDelete: UndoableDelete?
+    private let inbox: SharedInbox
+    private let network: NetworkStatus
+    private let pipeline: ExtractionPipeline
+
+    init(deepReader: DeepReader?, saver: LibrarySaver, undoableDelete: UndoableDelete? = nil, inbox: SharedInbox = AppConfig.inbox,
+         network: NetworkStatus? = nil, pipeline: ExtractionPipeline = ExtractionPipeline(), attempts: ReadAttempts? = nil) {
+        self.deepReader = deepReader
+        self.saver = saver
+        self.undoableDelete = undoableDelete
+        self.inbox = inbox
+        self.network = network ?? NetworkStatus()
+        self.pipeline = pipeline
+        let folder = AppConfig.isUITesting ? FileManager.default.temporaryDirectory : URL.applicationSupportDirectory
+        self.attempts = attempts ?? ReadAttempts(file: folder.appendingPathComponent("reads.json"))
+    }
+
+    /// Imports everything the share extension left for us, and reads what couldn't be read before. Safe to call repeatedly.
+    func drain(into context: ModelContext) {
+        network.onReturn = { [weak self] in self?.readUnreached(in: context) }
+        importShares(into: context)
+        resumeInterrupted(in: context)
+        readUnreached(in: context)
+        saver.save(context)
+    }
+
+    /// A share leaves the inbox only once the library is safely on disk.
+    private func importShares(into context: ModelContext) {
+        let unreadable = inbox.unreadable()
+        if !unreadable.isEmpty { Logger.library.error("\(unreadable.count) shares can’t be read, and stay in the inbox") }
+        let entries = inbox.entries()
+        // If the library can't be read, everything would look new and be saved twice.
+        guard !entries.isEmpty, let library = try? context.fetch(FetchDescriptor<Item>()) else { return }
+        var byID = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let posts: [(String, Item)] = library.compactMap { item in PostIdentity.key(for: item.sourceURL).map { ($0, item) } }
+        var byPost = Dictionary(posts, uniquingKeysWith: { first, _ in first })
+        var new: [(item: Item, isRead: Bool)] = []
+
+        for entry in entries where unsaved[entry.id] != entry {
+            // A short link the extension has already followed is known by the post it led to.
+            let post = PostIdentity.key(for: entry.parsed?.sourceURL ?? entry.input.url)
+            if let item = byID[entry.id] {
+                // The app got here before the share sheet was done.
+                Self.addNote(entry.note, to: item)
+                if let category = entry.categoryOverride, !item.categoryIsChosen { move(item, to: category, in: context) }
+            } else if let item = post.flatMap({ byPost[$0] }) {
+                saveAgain(item, input: entry.input, note: entry.note, category: entry.categoryOverride, at: entry.createdAt, in: context)
+            } else {
+                let made = Self.item(from: entry)
+                context.insert(made.item)
+                new.append(made)
+                byID[entry.id] = made.item
+                if let post { byPost[post] = made.item }
+            }
+            unsaved[entry.id] = entry
+        }
+
+        if saver.save(context) {
+            entries.forEach(inbox.removeIfUnchanged)
+            unsaved = [:]
+        }
+        // Even a parse made in the extension gets a second, deeper pass (Apple Intelligence, geocoding).
+        for (item, isRead) in new { process(item, alreadyRead: isRead, isGuess: true, in: context) }
+    }
+
+    private static func item(from entry: InboxEntry) -> (item: Item, isRead: Bool) {
+        let link = entry.parsed?.sourceURL ?? entry.input.url
+        let item = Item(id: entry.id, createdAt: entry.createdAt, category: entry.categoryOverride ?? .idea,
+                        platform: entry.platform ?? SourcePlatform.detect(from: link),
+                        title: placeholderTitle(for: entry.input), sourceURL: link, note: entry.note)
+        item.categoryIsChosen = entry.categoryOverride != nil
+        guard let parsed = entry.parsed else {
+            item.rawText = entry.input.text ?? ""
+            return (item, false)
+        }
+        // Read as something else: its details are the wrong kind, so it has to be read again.
+        guard entry.categoryOverride == nil || entry.categoryOverride == parsed.category else {
+            item.rawText = parsed.rawText
+            return (item, false)
+        }
+        item.apply(parsed)
+        return (item, true)
+    }
+
+    /// Picks up items that were still being read when the app was last closed, except any that keep crashing it.
+    private func resumeInterrupted(in context: ModelContext) {
+        let pending = ItemStatus.pending.rawValue
+        let waiting = (try? context.fetch(FetchDescriptor<Item>(predicate: #Predicate { $0.statusRaw == pending }))) ?? []
+        read(waiting, in: context)
+    }
+
+    /// Reads posts saved with no connection, or on one too slow, a few at a time.
+    private func readUnreached(in context: ModelContext) {
+        guard network.isOnline, inFlight.isEmpty, !isRetrying else { return }
+        let failed = ItemStatus.failed.rawValue
+        let unread = (try? context.fetch(FetchDescriptor<Item>(predicate: #Predicate { $0.statusRaw == failed },
+                                                               sortBy: [SortDescriptor(\Item.createdAt, order: .reverse)]))) ?? []
+        let due = unread.filter { ReadRetry.isDue(failures: $0.readFailures, lastTried: $0.readFailedAt, now: .now) }
+        read(Array(due.prefix(ReadRetry.batch)), in: context)
+    }
+
+    /// Reads items nobody asked for just now. One that may have crashed the app is read alone, and one that
+    /// keeps doing it isn't read again.
+    private func read(_ waiting: [Item], in context: ModelContext) {
+        let items = Dictionary(waiting.filter { !inFlight.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let plan = attempts.plan(for: Array(items.keys))
+        let givenUp = plan.givenUp.compactMap { items[$0] }
+        for item in givenUp { item.status = .parsed } // a plain saved link, which isn't picked up again
+        if !givenUp.isEmpty, saver.save(context) { for item in givenUp { attempts.ended(item.id) } }
+        for item in plan.together.compactMap({ items[$0] }) { process(item, in: context) }
+        let suspects = plan.oneByOne.compactMap { items[$0] }
+        guard !suspects.isEmpty, !isRetrying else { return }
+        isRetrying = true
+        Task {
+            for item in suspects where !item.isDeleted && item.modelContext != nil && item.status != .parsed {
+                await process(item, in: context)?.value
+            }
+            isRetrying = false
+            readUnreached(in: context)
+        }
+    }
+
+    /// Adds something pasted or typed inside the app.
+    func add(_ input: ShareInput, into context: ModelContext) {
+        let normalized = input.normalized()
+        if let existing = Self.existing(normalized.url, in: context) {
+            saveAgain(existing, input: normalized, note: nil, category: nil, at: .now, in: context)
+            saver.save(context)
+            return
+        }
+        let entry = InboxEntry(input: normalized)
+        let item = Self.item(from: entry).item
+        context.insert(item)
+        if !saver.save(context), (try? inbox.save(entry)) != nil {
+            // Survives the app being closed. The next drain sees it's already here.
+            unsaved[entry.id] = entry
+        }
+        process(item, in: context)
+    }
+
+    /// Reads the post again because the person asked to.
+    func reparse(_ item: Item, in context: ModelContext) {
+        startOver(item)
+        item.status = .pending
+        (item.readFailures, item.readFailedAt) = (0, nil)
+        process(item, in: context)
+    }
+
+    /// Files an item under another category and reads it again, so the details that category needs fill in.
+    func move(_ item: Item, to category: ItemCategory, in context: ModelContext) {
+        withAnimation { item.category = category }
+        item.categoryIsChosen = true
+        reparse(item, in: context)
+    }
+
+    /// Reads one item on a server because the person asked to. Throws `DeepReader.Failure`.
+    func deepRead(_ item: Item, in context: ModelContext) async throws {
+        guard let deepReader else { throw DeepReader.Failure.unavailable }
+        let category = item.category
+        let better = try await deepReader.read(SmartExtractor.input(for: item.parsed), category: category == .idea ? nil : category)
+        // Moved while this was on its way: that reads the post again itself.
+        guard !item.isDeleted, item.modelContext != nil, item.category == category else { return }
+        withAnimation(.snappy) { item.apply(SmartExtractor.combine(better, over: item.parsed)) }
+        if item.category == .place { await Self.resolveCoordinates(for: item) }
+        saver.save(context)
+    }
+
+    /// Adds words the site didn't pass on, then reads the item again.
+    func addCaption(_ text: String, to item: Item, in context: ModelContext) {
+        let caption = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !caption.isEmpty else { return }
+        item.rawText = item.rawText.isEmpty ? caption : "\(caption)\n\n\(item.rawText)"
+        // Whatever the page gave was too little to protect from the caption.
+        item.readAt = nil
+        saver.save(context)
+        reparse(item, in: context)
+    }
+
+    /// Sends what was held back until there was a yes. `except` is an item already being read by hand.
+    func readWaiting(except: UUID? = nil, in context: ModelContext) {
+        let ids = waiting.subtracting([except].compactMap { $0 })
+        waiting = []
+        for item in (try? context.fetch(FetchDescriptor<Item>())) ?? [] where ids.contains(item.id) && item.status != .pending {
+            // One whose link hasn't been reached still needs that too.
+            process(item, alreadyRead: item.status == .parsed, in: context)
+        }
+    }
+
+    /// The same post shared twice is one item, not two.
+    private static func existing(_ url: URL?, in context: ModelContext, where isWanted: (Item) -> Bool = { _ in true }) -> Item? {
+        guard let key = PostIdentity.key(for: url) else { return nil }
+        return (try? context.fetch(FetchDescriptor<Item>()))?.first { PostIdentity.key(for: $0.sourceURL) == key && isWanted($0) }
+    }
+
+    /// The item already here for the post a short link turned out to lead to. Nil if the new one has been
+    /// opened or changed in the meantime: then it stays, rather than vanish from under someone. Also nil if
+    /// either is being deleted, since nobody asked for that one back.
+    private static func earlier(than item: Item, at url: URL?, in context: ModelContext) -> Item? {
+        guard !PostIdentity.namesPost(item.sourceURL), PostIdentity.namesPost(url),
+              item.lastOpenedAt == nil, item.plannedFor == nil, !item.isFavorite, !item.isDone,
+              !item.titleIsEdited, !item.recipeIsEdited,
+              item.collections?.isEmpty != false, UndoableDelete.pendingID != item.id else { return nil }
+        let id = item.id
+        return existing(url, in: context) { $0.id != id && $0.id != UndoableDelete.pendingID }
+    }
+
+    private func saveAgain(_ item: Item, input: ShareInput, note: String?, category: ItemCategory?, at date: Date, in context: ModelContext) {
+        // Just deleted, and wanted after all.
+        if undoableDelete?.pending?.id == item.id { undoableDelete?.undo() }
+        item.createdAt = max(item.createdAt, date)
+        item.restingUntil = nil
+        Self.addNote(note, to: item)
+        var needsReading = item.status == .failed
+        if let text = input.text, !item.rawText.contains(text) {
+            if ReadQuality.needsCaption(item.parsed) {
+                addCaption(text, to: item, in: context)
+            } else {
+                item.rawText = [item.rawText, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
+                needsReading = needsReading || ReadQuality.assess(item.parsed) != .complete
+            }
+        }
+        if let category, category != item.category {
+            move(item, to: category, in: context)
+        } else if needsReading {
+            reparse(item, in: context)
+        }
+    }
+
+    /// The person asked, so earlier readings that never ended don't count.
+    private func startOver(_ item: Item) {
+        if !inFlight.contains(item.id) { attempts.ended(item.id) }
+    }
+
+    private static func addNote(_ note: String?, to item: Item) {
+        guard let note, !note.isEmpty, item.note?.contains(note) != true else { return }
+        item.note = [item.note, note].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    /// `isGuess` means nobody has seen the item's category yet, so a closer look may still change it.
+    @discardableResult
+    private func process(_ item: Item, alreadyRead: Bool = false, isGuess: Bool = false, in context: ModelContext) -> Task<Void, Never>? {
+        guard !inFlight.contains(item.id) else { return nil }
+        attempts.began(item.id)
+        inFlight.insert(item.id)
+        isProcessing = true
+        let id = item.id, category = item.category, text = item.rawText
+        let input = ShareInput(url: item.sourceURL, text: text.isEmpty ? nil : text)
+        let snapshot = alreadyRead ? item.parsed : nil
+        // Without `readAt`, it's a guess from the shared text alone.
+        let isSettled = item.categoryIsChosen || (item.readAt != nil && !isGuess && category != .idea)
+        let override = isSettled ? category : nil
+        // Nothing to ask a server for when the person wrote the recipe.
+        let reader = category == .recipe && item.recipeIsEdited ? nil : deepReader
+
+        return Task {
+            let extractor = SmartExtractor(pipeline: pipeline)
+            var reading: Reading
+            if let snapshot {
+                reading = Reading(item: await extractor.refine(snapshot, categoryOverride: override, deepReader: reader))
+            } else {
+                reading = await extractor.extract(input, categoryOverride: override, deepReader: reader)
+            }
+            inFlight.remove(id)
+            isProcessing = !inFlight.isEmpty
+            defer { readUnreached(in: context) }
+            // Only once the result is stored, so a crash while using it counts too. If it's being read again by
+            // now, that reading is the one to finish.
+            defer { if !inFlight.contains(id) { attempts.ended(id) } }
+            guard !item.isDeleted, item.modelContext != nil else { return }
+            // Moved, or saved again with more text, while it was being read: what came back is out of date.
+            let isOutdated = item.category != category || item.rawText != text || (item.categoryIsChosen && override == nil)
+            guard !isOutdated else {
+                attempts.ended(id)
+                process(item, in: context)
+                return
+            }
+            // A caption sent from Instagram has no link to say where it came from, but we know.
+            if reading.item.platform == .text { reading.item.platform = item.platform }
+            if let earlier = Self.earlier(than: item, at: reading.item.sourceURL, in: context) {
+                // The page's own words are only news to an item that never got them.
+                let words = ReadQuality.needsCaption(earlier.parsed) ? reading.item.rawText : text
+                saveAgain(earlier, input: ShareInput(text: words.isEmpty ? nil : words), note: item.note,
+                          category: item.categoryIsChosen ? item.category : nil, at: item.createdAt, in: context)
+                // The short link may have waited offline while the post was saved another way.
+                earlier.firstSavedAt = [earlier.firstSavedAt, item.firstSavedAt].compactMap { $0 }.min()
+                // Goes last: its note, text and category are with the earlier one by now.
+                UndoableDelete.erase([item], in: context, saver: saver)
+                return
+            }
+            if deepReader?.isWaitingForAnswer == true, ReadQuality.assess(reading.item) != .complete { waiting.insert(id) }
+            item.apply(reading.item, keepCategory: override != nil, reachedLink: reading.reachedLink, isFinal: reading.isFinal)
+            if !reading.isFinal, network.isOnline {
+                item.readFailures += 1
+                item.readFailedAt = .now
+            }
+            // Now, while the address still works.
+            let picture = item.imageURL
+            Task { await ImageStore.shared.fetch(id, from: picture) }
+            if item.category == .place { await Self.resolveCoordinates(for: item) }
+            saver.save(context)
+        }
+    }
+
+    static func placeholderTitle(for input: ShareInput) -> String {
+        if let text = input.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            return String(text.prefix(60))
+        }
+        if let url = input.url { return ExtractionPipeline.placeholderTitle(for: url) }
+        return "New item"
+    }
+
+    /// Finds a map pin for places that only came with a name ("Joe's Pizza, Brooklyn").
+    static func resolveCoordinates(for item: Item) async {
+        guard let place = item.details.place, place.latitude == nil, let query = place.searchQuery else { return }
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = query
+        request.resultTypes = [.pointOfInterest, .address]
+        guard let mapItem = try? await MKLocalSearch(request: request).start().mapItems.first else { return }
+        // Read again: the details may have been edited or replaced during the search.
+        guard !item.isDeleted, item.modelContext != nil else { return }
+        var details = item.details
+        guard var place = details.place, place.searchQuery == query else { return }
+        let coordinate = mapItem.placemark.coordinate
+        place.latitude = coordinate.latitude
+        place.longitude = coordinate.longitude
+        if place.address == nil { place.address = mapItem.placemark.title }
+        if place.city == nil { place.city = mapItem.placemark.locality }
+        details.place = place
+        item.details = details
+    }
+}

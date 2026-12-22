@@ -1,0 +1,17 @@
+// Change BUNDLE_ID_PREFIX and DEVELOPMENT_TEAM to your own before running on a device.
+// The app group identifier is derived from them so the app and share extension always match.
+BUNDLE_ID_PREFIX = com.example
+DEVELOPMENT_TEAM =
+APP_BUNDLE_ID = $(BUNDLE_ID_PREFIX).shareme
+APP_GROUP_ID = group.$(APP_BUNDLE_ID)
+
+// Links shown on the paywall and in Settings. App Review requires both. Write // as /$()/ or it starts a comment.
+// TERMS_URL left empty uses Apple's standard license agreement. Without PRIVACY_POLICY_URL the app can't be submitted.
+TERMS_URL =
+PRIVACY_POLICY_URL =
+
+// Where people can write if their library won't open. Empty hides the button.
+SUPPORT_EMAIL =
+
+// Your deployed ShareMe server (see server/), for example https:/$()/api.example.com. Empty hides Deep Read everywhere.
+SHAREME_API_URL =
