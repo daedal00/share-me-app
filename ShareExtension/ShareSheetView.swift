@@ -1,173 +1,151 @@
 import SwiftUI
 import ShareMeKit
 
-/// The sheet shown when someone shares to ShareMe: a preview, a category guess they can change, and Done.
+/// The sheet shown when someone shares to ShareMe: what was saved, a category they can change, and a note.
 struct ShareSheetView: View {
     @Bindable var model: ShareModel
     @FocusState private var noteFocused: Bool
+    @State private var screen = Viewport()
+    @State private var picture: SharedPicture?
+    /// An address that didn't lead to a picture.
+    @State private var failed: URL?
+
+    private var look: HeroLook {
+        guard let item = model.preview, let glance = model.glance else { return .picture(.graphite) }
+        guard let url = item.imageURL, url != failed else { return .paper(glance.paper) }
+        return .picture(picture?.url == url ? picture?.deep ?? .graphite : .graphite)
+    }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    switch model.phase {
-                    case .reading:
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text("Saving…").foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 120)
-                    case .failed:
-                        ContentUnavailableView("Nothing to Save",
-                                               systemImage: "exclamationmark.triangle",
-                                               description: Text("ShareMe couldn’t find a link or any text in what was shared."))
-                    case .saved:
-                        savedContent
-                    }
+            Group {
+                if model.phase == .failed {
+                    ContentUnavailableView("Nothing to Save", systemImage: "exclamationmark.triangle",
+                                           description: Text("\(AppInfo.name) couldn’t find a link or any text in what was shared."))
+                        .navigationTitle(AppInfo.name)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.cancel() } } }
+                } else {
+                    sheet
                 }
-                .padding(20)
             }
-            .scrollBounceBehavior(.basedOnSize)
             .background(Color.page)
-            .navigationTitle("ShareMe")
-            .navigationBarTitleDisplayMode(.inline)
+            .onGeometryChange(for: Viewport.self) { Viewport($0) } action: { screen = $0 }
             .alert("Couldn’t Save Your Changes", isPresented: $model.changesFailed) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text("The post itself is saved, but your note and category aren’t. Your iPhone may be full.")
             }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(model.phase == .failed ? "Close" : "Cancel") { model.cancel() }
+        }
+        .sensoryFeedback(.success, trigger: model.phase) { _, new in new == .saved }
+        .task(id: model.preview?.imageURL) {
+            guard let url = model.preview?.imageURL else { return }
+            let loaded = await SharedPicture.load(url)
+            if Task.isCancelled { return }
+            withAnimation(.easeOut(duration: 0.25)) {
+                picture = loaded
+                if loaded == nil { failed = url }
+            }
+        }
+    }
+
+    private var sheet: some View {
+        let look = look
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HeroView(look: look, picture: look.isPicture ? picture?.image : nil, size: .share, topInset: screen.topInset) { words(look) }
+                if let item = model.preview {
+                    details(item)
+                        .padding(.bottom, 24)
+                        .frame(maxWidth: Metrics.textWidth)
+                        .frame(maxWidth: .infinity)
                 }
-                if model.phase != .failed {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { model.done() }
-                            .fontWeight(.semibold)
-                            .disabled(model.phase == .reading)
-                    }
-                }
+            }
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .scrollDismissesKeyboard(.interactively)
+        .floatingAtBottom {
+            ActionBar {
+                Button("Done") { model.done() }
+                    .buttonStyle(.main)
+                    .disabled(model.phase == .reading)
+            }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .modifier(ClearBar(scheme: look.scheme))
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { model.cancel() } label: { BarWord(word: "Cancel", look: look) }
             }
         }
     }
 
     @ViewBuilder
-    private var savedContent: some View {
-        if let preview = model.preview {
-            PreviewCard(item: preview, category: model.category ?? preview.category)
-        }
-
-        Label("Saved to your library", systemImage: "checkmark.circle.fill")
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.green)
-            .symbolEffect(.bounce, value: model.phase)
-            .sensoryFeedback(.success, trigger: model.phase) { _, new in new == .saved }
-
-        if !model.isLooking, let preview = model.preview, ReadQuality.needsCaption(preview) {
-            Text("There isn’t much text with this link. To save the details too, open it in ShareMe and add a screenshot of the text.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Category")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(ItemCategory.allCases) { category in
-                        CategoryChip(category: category, isSelected: model.category == category) {
-                            withAnimation(.snappy) { model.select(category) }
-                        }
-                    }
-                }
+    private func words(_ look: HeroLook) -> some View {
+        if let item = model.preview, let glance = model.glance {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Saved", systemImage: "checkmark")
+                    .font(.callout.weight(.semibold))
+                    .symbolEffect(.bounce, value: model.phase)
+                NameText(text: glance.name, size: 50, line: 46, ink: UIColor(hex: look.inkHex), spoken: item.title)
+                if let line = secondLine(item, glance) { Text(line).font(.callout.weight(.medium)).padding(.top, 4) }
             }
-            .sensoryFeedback(.selection, trigger: model.category)
+        } else {
+            Text("Saving…").font(.callout.weight(.semibold))
         }
-
-        TextField("Add a note", text: $model.note, axis: .vertical)
-            .lineLimit(1...4)
-            .focused($noteFocused)
-            .padding(14)
-            .background(Color.panel, in: .rect(cornerRadius: 12, style: .continuous))
     }
-}
 
-private struct PreviewCard: View {
-    let item: ParsedItem
-    let category: ItemCategory
-    @State private var picture: CGImage?
+    private func secondLine(_ item: ParsedItem, _ glance: Glance) -> String? {
+        if glance.isLinkOnly { return model.isLooking ? nil : "\(item.category.missingPart) any time." }
+        let facts = Facts.found(in: item)
+        if !facts.isEmpty { return facts.map { item.category == .product ? $0.value : $0.spoken }.joined(separator: " · ") }
+        switch item.category {
+        case .place: return item.details.place?.address ?? item.details.place?.city
+        case .product: return item.details.product?.store
+        case .recipe, .trip, .idea: return nil
+        }
+    }
 
-    var body: some View {
-        HStack(spacing: 14) {
-            ZStack {
-                Rectangle().fill(category.tint.opacity(0.12))
-                Image(systemName: category.symbolName)
-                    .font(.title2)
-                    .foregroundStyle(category.tint)
-                if let picture {
-                    Image(decorative: picture, scale: 1).resizable().scaledToFill()
-                }
-            }
-            .frame(width: 72, height: 72)
-            .clipShape(.rect(cornerRadius: 12, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.title)
-                    .font(.headline)
-                    .lineLimit(2)
-                Text(detailLine)
+    private func details(_ item: ParsedItem) -> some View {
+        VStack(alignment: .leading, spacing: 24) {
+            if !model.isLooking, ReadQuality.needsCaption(item) {
+                Text("There isn’t much text with this link. To add it, open the post in \(AppInfo.name) and use a screenshot or paste the text.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .foregroundStyle(Color.inkSecondary)
             }
-            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Save as").font(.headline).accessibilityAddTraits(.isHeader)
+                CategoryPicker(selection: model.category) { model.select($0) }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Note").font(.headline).accessibilityAddTraits(.isHeader)
+                TextField("Note", text: $model.note, prompt: Text("Why did you save it?").foregroundStyle(Color.inkSecondary), axis: .vertical)
+                    .lineLimit(1...4)
+                    .focused($noteFocused)
+                    .fieldStyle(isFocused: noteFocused)
+            }
         }
-        .padding(12)
-        .background(Color.panel, in: .rect(cornerRadius: 16, style: .continuous))
-        .animation(.snappy, value: item)
-        .task(id: item.imageURL) {
-            guard let url = item.imageURL else { return }
-            picture = await PictureLoader.load(url, maximumPixels: 220)
-        }
-    }
-
-    private var detailLine: String {
-        var parts: [String] = [item.platform.displayName]
-        switch category {
-        case .recipe:
-            if let count = item.details.recipe?.ingredients.count, count > 0 { parts.append("\(count) ingredients") }
-        case .place:
-            if let place = item.details.place?.city ?? item.details.place?.address { parts.append(place) }
-        case .product:
-            if let price = item.details.product?.price { parts.append(price) }
-        case .trip:
-            if let stops = item.details.trip?.stops.count, stops > 0 { parts.append("\(stops) stops") }
-        case .idea:
-            if let author = item.author { parts.append(author) }
-        }
-        return parts.joined(separator: " · ")
+        .padding(.horizontal, Metrics.margin)
+        .padding(.top, 20)
     }
 }
 
-private struct CategoryChip: View {
-    let category: ItemCategory
-    let isSelected: Bool
-    let action: () -> Void
+/// The post's picture. An extension has little memory, so it's kept small.
+private struct SharedPicture {
+    let url: URL
+    let image: UIImage
+    let deep: DeepColor
 
-    var body: some View {
-        Button(action: action) {
-            Label(category.displayName, systemImage: category.symbolName)
-                .font(.subheadline.weight(.medium))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .foregroundStyle(isSelected ? Color.page : Color.primary)
-                .background {
-                    Capsule().fill(isSelected ? Color.primary : Color.panel)
-                }
+    static func load(_ url: URL) async -> SharedPicture? {
+        #if DEBUG
+        // A drawing in the debug build, for screenshots.
+        if url.scheme == "sample", let path = Bundle.main.path(forResource: url.absoluteString.replacingOccurrences(of: "sample:", with: "Sample-"), ofType: "jpg"),
+           let image = UIImage(contentsOfFile: path), let picture = image.cgImage {
+            return SharedPicture(url: url, image: image, deep: DeepColor.of(picture))
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        #endif
+        guard let small = await PictureLoader.load(url, maximumPixels: 1000) else { return nil }
+        let deep = await Task.detached(priority: .userInitiated) { DeepColor.of(small) }.value
+        return SharedPicture(url: url, image: UIImage(cgImage: small), deep: deep)
     }
 }

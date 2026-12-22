@@ -28,7 +28,7 @@ extension GroceryEntry {
         let id: UUID? = recipe.id
         let entries = (try? context.fetch(FetchDescriptor<GroceryEntry>(predicate: #Predicate { $0.recipeID == id }))) ?? []
         guard !entries.isEmpty else { return }
-        func scaled(_ lines: [String]) -> [String] { lines.map { IngredientLine($0).scaled(by: recipe.servingsScale) } }
+        func scaled(_ lines: [String]) -> [String] { lines.map { IngredientLine($0).scaledWithNote(by: recipe.servingsScale) } }
         let before = scaled(old), after = scaled(new)
         for entry in entries where !entry.isChecked && before.contains(entry.text) && !after.contains(entry.text) { context.delete(entry) }
         let now = Date.now

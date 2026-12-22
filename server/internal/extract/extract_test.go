@@ -182,7 +182,7 @@ func TestAvoidedSitesAreNeverRequested(t *testing.T) {
 		http.Redirect(w, r, "https://www.instagram.com/reel/C4x/", http.StatusFound)
 	})
 	f.Avoid = []string{"instagram"}
-	for _, link := range []string{"https://www.instagram.com/reel/C4x/", "https://www.instagram.com/share/reel/BAx/", "https://short.example/a"} {
+	for _, link := range []string{"https://www.instagram.com/reel/C4x/", "https://www.instagram.com/share/reel/BAx/", "https://www.instagram.com./p/x/", "https://short.example/a"} {
 		if page, err := f.Fetch(context.Background(), link); err == nil {
 			t.Errorf("%s: %+v", link, page)
 		}

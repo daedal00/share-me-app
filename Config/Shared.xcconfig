@@ -5,6 +5,9 @@ DEVELOPMENT_TEAM =
 APP_BUNDLE_ID = $(BUNDLE_ID_PREFIX).shareme
 APP_GROUP_ID = group.$(APP_BUNDLE_ID)
 
+// The name on the Home Screen, in the share sheet and everywhere in the app. Change it only here.
+APP_DISPLAY_NAME = ShareMe
+
 // Links shown on the paywall and in Settings. App Review requires both. Write // as /$()/ or it starts a comment.
 // TERMS_URL left empty uses Apple's standard license agreement. Without PRIVACY_POLICY_URL the app can't be submitted.
 TERMS_URL =

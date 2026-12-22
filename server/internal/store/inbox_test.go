@@ -207,3 +207,27 @@ func TestCodesAlwaysHaveADigit(t *testing.T) {
 		}
 	}
 }
+
+// "disconnect" is what the chat tells people to do, so it has to cancel a code someone else has seen.
+func TestDisconnectCancelsAnUnusedCode(t *testing.T) {
+	s, now := testStore(t)
+	leaked, _ := s.SenderCode("ig1")
+	if err := s.Disconnect("ig1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Link(leaked, "mallory"); !errors.Is(err, ErrBadCode) {
+		t.Errorf("cancelled code: %v", err)
+	}
+	fresh, _ := s.SenderCode("ig1")
+	if fresh == leaked {
+		t.Error("the cancelled code came back")
+	}
+	*now = now.Add(codeLife - time.Minute)
+	if again, _ := s.SenderCode("ig1"); again != fresh {
+		t.Error("asking again changed the code")
+	}
+	*now = now.Add(2 * time.Minute)
+	if _, err := s.Link(fresh, "ann"); !errors.Is(err, ErrBadCode) {
+		t.Errorf("asking again made the code last longer: %v", err)
+	}
+}

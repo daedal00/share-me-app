@@ -78,7 +78,7 @@ struct RecipeEditor: View {
                 }
                 if !leftOut.isEmpty {
                     Section {
-                        Text(leftOut.joined(separator: "\n")).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(leftOut.joined(separator: "\n")).foregroundStyle(Color.inkSecondary).textSelection(.enabled)
                     } header: {
                         Text("Left Out")
                     } footer: {
@@ -208,8 +208,8 @@ struct RecipeEditor: View {
         let missed = picked.count - pages.count
         if missed > 0 {
             let problem = pages.isEmpty
-                ? (picked.count == 1 ? "ShareMe couldn’t read any text in that picture." : "ShareMe couldn’t read any text in those pictures.")
-                : "ShareMe couldn’t read any text in \(missed) of the \(picked.count) pictures, so something may be missing."
+                ? (picked.count == 1 ? "\(AppInfo.name) couldn’t read any text in that picture." : "\(AppInfo.name) couldn’t read any text in those pictures.")
+                : "\(AppInfo.name) couldn’t read any text in \(missed) of the \(picked.count) pictures, so something may be missing."
             screenshotProblem = problem
             UIAccessibility.post(notification: .announcement, argument: problem)
         }
@@ -256,7 +256,7 @@ private struct PasteRecipePage: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var focused: Bool
 
-    private static let explanation = "ShareMe couldn’t tell the ingredients from the steps. Put a line that says Ingredients above the ingredients and one that says Steps above the steps, then try again."
+    private static let explanation = "\(AppInfo.name) couldn’t tell the ingredients from the steps. Put a line that says Ingredients above the ingredients and one that says Steps above the steps, then try again."
 
     var body: some View {
         Form {
@@ -272,7 +272,7 @@ private struct PasteRecipePage: View {
                     guard let first = strings.first else { return }
                     text = text.isEmpty ? first : text + "\n" + first
                 }
-                .buttonBorderShape(.capsule)
+                .pasteStyle()
                 .labelStyle(.titleAndIcon)
             } footer: {
                 if cannotSplit {

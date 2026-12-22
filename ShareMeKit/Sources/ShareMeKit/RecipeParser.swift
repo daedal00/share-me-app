@@ -356,7 +356,7 @@ public enum RecipeParser {
         return numberedStep.firstMatch(in: step)?[2].map(TextTools.trimmed) ?? step
     }
 
-    private static let leading = Pattern(#"^(?:[\d½¼¾⅓⅔⅛/.,\-\s]+|a (?:pinch|handful|dash|splash|few) of\s+|one\s|two\s|three\s|half\s)*"#)
+    private static let leading = Pattern(#"^(?:[\d½¼¾⅓⅔⅛/.,\-\s]+|(?:or|to)\s+(?=[\d½¼¾⅓⅔⅛])|a (?:pinch|handful|dash|splash|few) of\s+|one\s|two\s|three\s|half\s)*"#)
     private static let units = Pattern(#"^(?:cups?|c\.|tbsps?|tablespoons?|tsps?|teaspoons?|grams?|g|kg|ml|l|oz|ounces?|lbs?|pounds?|cloves?|cans?|sticks?|slices?|pinch|dash|bunch|sprigs?|large|medium|small|whole|pieces?)\b\s*(?:of\s+)?"#)
 
     /// A readable stand-in title from the main ingredients: "Eggs, avocado & chili flakes".
