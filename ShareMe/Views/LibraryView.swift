@@ -168,7 +168,7 @@ struct LibraryView: View {
                 if filter == .all, deepReader.isWaitingForAnswer {
                     AIQuestionRow { showingAIQuestion = true }.padding(.horizontal, Metrics.margin).padding(.top, hasHero ? 22 : 0)
                 }
-                TodayRows(today: today, onCatchUp: catchUp)
+                TodayRows(today: today, onCatchUp: { catchUp() })
                 FilterBar(selection: $filter, items: items, collections: Features.isOn(.collections) ? collections : [])
                     .padding(.top, today.isEmpty ? 0 : 14)
                     .id(Self.tabs)
