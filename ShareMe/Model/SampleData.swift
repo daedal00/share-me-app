@@ -17,6 +17,45 @@ enum SampleData {
         try? context.save()
     }
 
+    #if DEBUG
+    /// The same library with drawn pictures and a few more kinds of save, to show the design (`-showcase`).
+    @MainActor
+    static func insertShowcase(into context: ModelContext) {
+        let day: Double = 86_400
+        insert(into: context)
+        for item in (try? context.fetch(FetchDescriptor<Item>())) ?? [] {
+            for (word, picture) in [("orzo", "orzo"), ("Devoción", "cafe"), ("Sonoratown", "tacos"), ("cookies", "cookies")] where item.title.contains(word) {
+                item.imageURLString = "sample:\(picture)"
+            }
+            // Old enough to come before the newer dinners.
+            if item.title.contains("orzo") { item.createdAt = AppConfig.now.addingTimeInterval(-3 * day) }
+            if item.title.contains("cookies") { item.markDone(true) }
+        }
+        func reel(_ id: String) -> URL? { URL(string: "https://www.instagram.com/reel/\(id)/") }
+        let noodles = RecipeDetails(servings: "2 servings", totalTime: "15 min",
+                                    ingredients: ["8 oz spaghetti", "2 tbsp white miso", "3 tbsp butter", "1 tsp black pepper", "2 scallions"],
+                                    steps: ["Boil the spaghetti until tender.", "Whisk the miso and butter with a splash of the water.", "Toss, and top with scallions."])
+        let salad = RecipeDetails(servings: "4 servings", totalTime: "10 min", ingredients: ["2 cups tomatoes", "1 cucumber", "1 cup feta", "a handful of mint"],
+                                  steps: ["Chop everything.", "Toss with oil and salt."])
+        let extras: [(age: Double, note: String?, parsed: ParsedItem)] = [
+            (0.1, nil, ExtractionPipeline.parse(input: ShareInput(url: reel("C5one")), metadata: nil, categoryOverride: .recipe)),
+            (0.2, "The green pasta Mia sent", ExtractionPipeline.parse(input: ShareInput(url: reel("C5two")), metadata: nil, categoryOverride: .recipe)),
+            (1, nil, ParsedItem(category: .recipe, title: "Miso butter noodles", platform: .text, details: ItemDetails(recipe: noodles))),
+            (1.2, nil, ParsedItem(category: .place, title: "Lucali", author: "@slicehunter", platform: .instagram, sourceURL: reel("C5three"), rawText: "Lucali",
+                                  details: ItemDetails(place: PlaceDetails(name: "Lucali", address: "575 Henry St, Brooklyn", city: "Brooklyn", kind: "Pizza",
+                                                                           latitude: 40.6818, longitude: -74.0003)))),
+            (1.4, nil, ParsedItem(category: .recipe, title: "Tomato feta salad", imageURL: URL(string: "sample:salad"), author: "@greens", platform: .instagram,
+                                  sourceURL: reel("C5four"), rawText: "Tomato feta salad", details: ItemDetails(recipe: salad))),
+        ]
+        for extra in extras {
+            let item = Item(createdAt: AppConfig.now.addingTimeInterval(-extra.age * day), title: extra.parsed.title, note: extra.note)
+            item.apply(extra.parsed)
+            context.insert(item)
+        }
+        try? context.save()
+    }
+    #endif
+
     /// Draws a phone-like screenshot of a recipe post and runs it through the real text recognition.
     @MainActor
     static func importScreenshot(with processor: InboxProcessor, into context: ModelContext) async {

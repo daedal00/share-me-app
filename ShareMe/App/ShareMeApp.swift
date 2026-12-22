@@ -1,3 +1,4 @@
+import ShareMeKit
 import SwiftUI
 import SwiftData
 import UserNotifications
@@ -18,8 +19,11 @@ struct ShareMeApp: App {
         Appearance.apply()
         let library = Result { try LibraryStore.open() }
         _library = State(initialValue: library)
-        if AppConfig.hasArgument("-seedSampleData"), let container = try? library.get() {
-            SampleData.insert(into: container.mainContext)
+        if let container = try? library.get() {
+            if AppConfig.hasArgument("-seedSampleData") { SampleData.insert(into: container.mainContext) }
+            #if DEBUG
+            if AppConfig.hasArgument("-showcase") { SampleData.insertShowcase(into: container.mainContext) }
+            #endif
         }
         // Set before launch finishes, or the tap that opened the app is lost.
         let router = NotificationRouter()
@@ -70,18 +74,15 @@ struct RootView: View {
     @Environment(InboxProcessor.self) private var processor
     @Environment(UndoableDelete.self) private var undoableDelete
     @Environment(LibrarySaver.self) private var saver
-    @Environment(ProStore.self) private var store
     @Environment(InstagramInbox.self) private var instagram
     @Environment(SuggestionStore.self) private var suggestions
     @State private var sharePreview: ShareModel? = SharePreview.fromLaunchArguments()
     @State private var onboarding = AppConfig.isUITesting ? AppConfig.hasArgument("-showOnboarding") : !AppConfig.onboardingDone
-    @State private var paywall: PaywallReason?
-    @State private var showingWelcomeOffer = false
 
     var body: some View {
         ZStack {
             if onboarding {
-                OnboardingView(onFinish: finishOnboarding)
+                OnboardingView { withAnimation(.smooth) { onboarding = false } }
                     .transition(.opacity)
             } else {
                 LibraryView()
@@ -96,29 +97,20 @@ struct RootView: View {
         .task {
             await collectFromInstagram()
             if AppConfig.hasArgument("-importSampleScreenshot") { await SampleData.importScreenshot(with: processor, into: context) }
-            if AppConfig.hasArgument("-showPaywall") { paywall = .settings }
         }
         .sheet(item: $sharePreview) { model in
             ShareSheetView(model: model)
         }
-        .sheet(item: $paywall, onDismiss: offerWelcomePrice) { reason in
-            PaywallView(reason: reason)
-        }
-        .sheet(isPresented: $showingWelcomeOffer) {
-            WelcomeOfferView()
-                .presentationDetents([.fraction(0.65), .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground(Color(.systemBackground))
-        }
         .alert("Couldn’t Save", isPresented: Binding(get: { saver.showsProblem }, set: { saver.showsProblem = $0 })) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Your latest changes aren’t stored yet. Your iPhone may be full. Free up some space, then come back: ShareMe tries again when you open it. Until then, don’t close it in the app switcher.")
+            Text("Your latest changes aren’t stored yet. Your iPhone may be full. Free up some space, then come back: \(AppInfo.name) tries again when you open it. Until then, don’t close it in the app switcher.")
         }
         .preferredColorScheme(AppConfig.hasArgument("-forceDarkMode") ? .dark : nil)
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
+                processor.resume()
                 processor.drain(into: context)
                 Task { await collectFromInstagram() }
                 Task {
@@ -127,8 +119,10 @@ struct RootView: View {
                 }
             case .inactive:
                 // The app can be closed from here without going to the background first.
+                processor.pause()
                 saver.save(context)
             case .background:
+                processor.pause()
                 undoableDelete.commit(in: context)
                 saver.save(context)
                 Task { await Reminders.refreshWeekly(in: context) }
@@ -140,18 +134,6 @@ struct RootView: View {
     private func collectFromInstagram() async {
         if await instagram.collect() { processor.drain(into: context) }
     }
-
-    private func finishOnboarding() {
-        withAnimation(.smooth) { onboarding = false }
-        // Never show a paywall that has nothing to sell, for example with no connection.
-        if Features.isOn(.pro), !store.isPro, !store.offers.isEmpty { paywall = .onboarding }
-    }
-
-    private func offerWelcomePrice() {
-        guard Features.isOn(.pro), !store.isPro, store.offers[.welcome] != nil, AppConfig.isUITesting || !AppConfig.welcomeOfferShown else { return }
-        AppConfig.welcomeOfferShown = true
-        showingWelcomeOffer = true
-    }
 }
 
 /// Shows the share extension's sheet inside the app, for UI tests and design review.
@@ -161,8 +143,10 @@ enum SharePreview {
         guard AppConfig.hasArgument("-previewShareSheet") else { return nil }
         let model = ShareModel()
         model.preview = SampleData.items.first
+        if AppConfig.hasArgument("-showcase") { model.preview?.imageURL = URL(string: "sample:orzo") }
         model.category = model.preview?.category
         model.phase = .saved
+        model.isLooking = false
         model.onFinish = {}
         model.onCancel = {}
         return model

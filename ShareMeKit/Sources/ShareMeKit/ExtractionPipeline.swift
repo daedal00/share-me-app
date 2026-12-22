@@ -95,8 +95,8 @@ public struct ExtractionPipeline: Sendable {
         var captionParts: [String] = []
         for candidate in [input.text, described?.caption, titled?.caption] {
             guard let candidate = candidate.map(TextTools.trimmed), !candidate.isEmpty else { continue }
-            if captionParts.contains(where: { $0.contains(candidate) }) { continue }
-            captionParts.removeAll { candidate.contains($0) }
+            if captionParts.contains(where: { TextTools.contains($0, candidate) }) { continue }
+            captionParts.removeAll { TextTools.contains(candidate, $0) }
             captionParts.append(candidate)
         }
         let caption = TextTools.calmed(captionParts.joined(separator: "\n\n"))
@@ -207,7 +207,8 @@ public struct ExtractionPipeline: Sendable {
         makeTitle(category: .idea, caption: "", metadata: nil, details: ItemDetails(), url: url, platform: SourcePlatform.detect(from: url))
     }
 
-    private static func kind(of url: URL?, on platform: SourcePlatform) -> String {
+    /// "Reel", "Video", "Post" and so on.
+    static func kind(of url: URL?, on platform: SourcePlatform) -> String {
         let path = url?.path ?? ""
         switch platform {
         case .instagram where path.contains("/reel"): return "Reel"

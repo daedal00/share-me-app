@@ -44,4 +44,43 @@ final class ReadAttemptsTests: XCTestCase {
         let id = UUID()
         XCTAssertEqual(ReadAttempts(file: file).plan(for: [id]).together, [id])
     }
+
+    func testClosingTheAppIsNoCrash() {
+        let id = UUID()
+        for _ in 0..<5 {
+            let attempts = ReadAttempts(file: file)
+            attempts.began(id)
+            attempts.pause()
+            attempts.pause()
+        }
+        XCTAssertEqual(ReadAttempts(file: file).plan(for: [id]).together, [id])
+    }
+
+    func testCrashesStillCountAroundAPause() {
+        let id = UUID()
+        ReadAttempts(file: file).began(id) // crashed
+        var attempts = ReadAttempts(file: file)
+        attempts.began(id)
+        attempts.pause() // closed: the earlier crash is remembered
+        XCTAssertEqual(ReadAttempts(file: file).plan(for: [id]).oneByOne, [id])
+
+        attempts = ReadAttempts(file: file)
+        attempts.began(id)
+        attempts.pause()
+        attempts.resume() // came back, then crashed
+        XCTAssertEqual(ReadAttempts(file: file).plan(for: [id]).givenUp, [id])
+    }
+
+    func testReadingThatStartsOrEndsWhilePausedIsCountedOnce() {
+        let ends = UUID(), starts = UUID()
+        let attempts = ReadAttempts(file: file)
+        attempts.began(ends)
+        attempts.pause()
+        attempts.ended(ends)
+        attempts.began(starts)
+        attempts.resume()
+        let plan = ReadAttempts(file: file).plan(for: [ends, starts])
+        XCTAssertEqual(plan.together, [ends])
+        XCTAssertEqual(plan.oneByOne, [starts])
+    }
 }

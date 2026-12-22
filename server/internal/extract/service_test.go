@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -400,4 +401,17 @@ func TestAddressChecks(t *testing.T) {
 			t.Errorf("%s allowed", u)
 		}
 	}
+}
+
+func TestWaitingInLineIsNotCharged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		svc := NewService(nil, &stubModel{ex: orzo(), delay: 40 * time.Second}, nil, 1)
+		go func() { _, _, _ = svc.Extract(context.Background(), Input{Text: longCaption + " 1"}, nil) }()
+		synctest.Wait()
+		b := &stubBudget{left: 1}
+		if _, _, err := svc.Extract(context.Background(), Input{Text: longCaption + " 2"}, b); !errors.Is(err, ErrBusy) || b.left != 1 {
+			t.Errorf("err %v, left %d", err, b.left)
+		}
+		time.Sleep(time.Minute)
+	})
 }

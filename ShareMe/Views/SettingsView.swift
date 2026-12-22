@@ -19,14 +19,14 @@ struct SettingsView: View {
             Form {
                 if Features.isOn(.pro) || store.isPro { Section {
                     if store.isPro {
-                        LabeledContent("ShareMe Pro", value: "Active")
+                        LabeledContent("\(AppInfo.name) Pro", value: "Active")
                         Button("Manage Subscription") { managing = true }
                     } else {
                         Button { paywall = .settings } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("ShareMe Pro").font(.headline).foregroundStyle(Color.primary)
-                                    Text("Combined groceries, scaling and more").font(.subheadline).foregroundStyle(.secondary)
+                                    Text("\(AppInfo.name) Pro").font(.headline).foregroundStyle(Color.ink)
+                                    Text(Features.isOn(.groceries) ? "Combined groceries and recipe scaling" : "Recipe scaling").font(.subheadline).foregroundStyle(Color.inkSecondary)
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
@@ -45,19 +45,19 @@ struct SettingsView: View {
                             LabeledContent {
                                 Text(instagram.isConnected ? "@\(instagram.username ?? "")" : "Off")
                             } label: {
-                                Label("Instagram", systemImage: "paperplane").foregroundStyle(Color.primary)
+                                Text("Instagram").foregroundStyle(Color.ink)
                             }
                         }
                         .accessibilityIdentifier("instagramRow")
                     } footer: {
-                        Text("Save a reel by sending it to ShareMe, like you’d send it to a friend.")
+                        Text("Save a post’s link by sending it to our account.")
                     }
                 }
 
                 if Features.isOn(.weeklyReminder) { Section {
-                    Toggle("Weekly Reminder", isOn: Binding(get: { weekly }, set: setWeekly))
+                    Toggle("Weekly Reminder", isOn: Binding(get: { weekly }, set: setWeekly)).switchStyle()
                 } footer: {
-                    Text(weeklyFailed ? "Notifications are off for ShareMe. You can turn them on in the Settings app."
+                    Text(weeklyFailed ? "Notifications are off for \(AppInfo.name). You can turn them on in the Settings app."
                          : "One notification on Thursdays with a few saves worth opening. It stops if you stay away.")
                 } }
 
@@ -84,7 +84,7 @@ struct SettingsView: View {
             .sheet(item: $paywall) { PaywallView(reason: $0) }
             .sheet(isPresented: $connecting) { ConnectInstagramView() }
             .manageSubscriptionsSheet(isPresented: $managing)
-            .alert("ShareMe Pro", isPresented: Binding(get: { paywall == nil && store.message != nil }, set: { if !$0 { store.message = nil } })) {
+            .alert("\(AppInfo.name) Pro", isPresented: Binding(get: { paywall == nil && store.message != nil }, set: { if !$0 { store.message = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(store.message ?? "")
@@ -112,7 +112,7 @@ private struct FeatureSettings: View {
             Section {
                 ForEach(Feature.allCases, id: \.self) { feature in
                     Picker(feature.title, selection: Binding(get: { features.set.local[feature] }, set: { features.override(feature, $0) })) {
-                        Text("Default (\(FeatureSet(hosted: features.set.hosted, own: features.set.own).isOn(feature) ? "On" : "Off"))").tag(Bool?.none)
+                        Text("Default (\(FeatureSet(build: features.set.build, hosted: features.set.hosted, own: features.set.own).isOn(feature) ? "On" : "Off"))").tag(Bool?.none)
                         Text("On").tag(Bool?.some(true))
                         Text("Off").tag(Bool?.some(false))
                     }
@@ -142,10 +142,10 @@ private struct ReadingSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Apple Intelligence", isOn: $useAppleIntelligence)
+                Toggle("Apple Intelligence", isOn: $useAppleIntelligence).switchStyle()
                     .onChange(of: useAppleIntelligence) { _, on in AppConfig.useAppleIntelligence = on }
             } footer: {
-                Text("ShareMe reads posts on your iPhone. When a caption is hard to follow, Apple Intelligence helps, also on your iPhone.")
+                Text("\(AppInfo.name) reads posts on your iPhone. When a caption is hard to follow, Apple Intelligence helps, also on your iPhone.")
             }
 
             if deepReader.isAvailable, let reader = deepReader.reader {
@@ -154,6 +154,7 @@ private struct ReadingSettings: View {
                         // Turning it on asks the full question first.
                         if on { asking = true } else { deepReader.answer(false, for: reader) }
                     }))
+                    .switchStyle()
                     .accessibilityIdentifier("aiReading")
                 } header: {
                     Text("Deep Read")
@@ -164,7 +165,7 @@ private struct ReadingSettings: View {
 
             if AppConfig.hostedURL != nil, Features.isOn(.instagram) {
                 Section("Instagram") {
-                    Text("If you connect Instagram, posts you send to ShareMe’s account wait on our server until this iPhone picks them up, for up to 30 days, and are then deleted.")
+                    Text("If you connect Instagram, posts you send to \(AppInfo.name)’s account wait on our server until this iPhone picks them up, for up to 30 days, and are then deleted.")
                         .font(.callout)
                 }
             }
@@ -177,7 +178,7 @@ private struct ReadingSettings: View {
             }
 
             Section("Watching Posts Here") {
-                Text("When you play a post in ShareMe, it comes straight from Instagram, TikTok or YouTube, which can see that it was viewed. You’re not signed in there, and nothing is kept afterwards.")
+                Text("When you play a post in \(AppInfo.name), it comes straight from Instagram, TikTok or YouTube, which can see that it was viewed. You’re not signed in there, and nothing is kept afterwards.")
                     .font(.callout)
             }
 
@@ -191,7 +192,7 @@ private struct ReadingSettings: View {
                 Text("Your Own Server")
             } footer: {
                 if urlIsValid {
-                    Text("For people who run their own ShareMe server. Once you allow it under Deep Read, posts that can’t be read on your iPhone are sent there automatically.")
+                    Text("For people who run their own \(AppInfo.name) server. Once you allow it under Deep Read, posts that can’t be read on your iPhone are sent there automatically.")
                 } else {
                     Text("Enter a full address starting with https://.").foregroundStyle(.red)
                 }
@@ -225,9 +226,9 @@ extension ReadingSettings {
 private struct HowToRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Tap Share in Instagram, TikTok, YouTube or Safari", systemImage: "square.and.arrow.up")
-            Label("Pick ShareMe from the app row", systemImage: "app.badge")
-            Label("Screenshots in Photos work too", systemImage: "camera.viewfinder")
+            Text("Tap Share on a post or a page, then pick \(AppInfo.name) from the app row.")
+            Text("If only the link comes across, open it here and add the text with a screenshot or a paste.")
+            Text("You can also share a screenshot from Photos.")
         }
         .font(.callout)
         .padding(.vertical, 4)

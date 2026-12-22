@@ -93,9 +93,7 @@ struct CollectionHeader: View {
 
     var body: some View {
         HStack {
-            Text(collection.name)
-                .font(.display(.title2))
-                .accessibilityAddTraits(.isHeader)
+            SectionTitle(collection.name)
             Spacer()
             Menu {
                 Button {
@@ -106,7 +104,7 @@ struct CollectionHeader: View {
                 }
                 Button(role: .destructive) { confirmingDelete = true } label: { Label("Delete Collection", systemImage: "trash") }
             } label: {
-                Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+                ToolCircle(symbol: "ellipsis")
             }
             .accessibilityLabel("Collection Options")
         }

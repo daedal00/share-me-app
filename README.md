@@ -1,6 +1,8 @@
 # ShareMe
 
-**Share to me.** Save recipes, restaurants, things to buy and road trips from any app. Send a reel to ShareMe on Instagram the way you'd send it to a friend, or tap **Share → ShareMe** in any app, and it lands in your library sorted and parsed: an ingredient checklist for a recipe reel, a map pin for a café, a price for a product, a route for a trip.
+**You saved it. Now make it.** Tap **Share → ShareMe** on a post or a page to save it, and add its text with a screenshot or a paste. ShareMe turns a recipe's text into ingredients, steps and tonight's dinner. Places, things to buy and trips are kept too.
+
+Often only the link comes across, above all from Instagram. The save is still made at once, and the app asks for the text.
 
 iOS 17+, SwiftUI, no account. Reading happens on the phone; an optional Go server handles the few posts the phone can't work out, and only uses AI when nothing cheaper answers.
 
@@ -28,7 +30,7 @@ Purchases work in the Simulator straight away through `Config/ShareMe.storekit`.
 
 Before you ship, also set in `Config/Shared.xcconfig`: `PRIVACY_POLICY_URL` (App Review requires one) and, if you run the server, `SHAREME_API_URL`. While `SHAREME_API_URL` is empty, Deep Read is hidden and isn't sold on the paywall.
 
-In the Simulator, the **+** button (or **Paste a Link** on an empty library) is the quickest way to add something.
+In the Simulator, the **+** button (or the **Paste a Link** button on an empty library) is the quickest way to add something.
 
 For a screenshot-ready library, launch with the `-seedSampleData` argument (Scheme → Run → Arguments).
 
@@ -96,13 +98,21 @@ Parts of the app can be shown or hidden without an App Store release. Set `SHARE
 SHAREME_FEATURES="catchUp=off,suggestions=on"
 ```
 
-The names are `picks`, `planning`, `catchUp`, `weeklyReminder`, `playPosts`, `moreLikeThis`, `collections`, `editDetails`, `groceries`, `instagram`, `deepRead`, `pro` and `suggestions`. A misspelled name stops the server from starting. Everything is on by default except `suggestions`.
+The names are `picks`, `planning`, `catchUp`, `weeklyReminder`, `playPosts`, `moreLikeThis`, `collections`, `editDetails`, `groceries`, `instagram`, `deepRead`, `pro`, `welcomeOffer` and `suggestions`. A misspelled name stops the server from starting.
 
-Apps ask at most once an hour, when they're opened, and keep the last answer when offline. Hiding a feature never deletes what people made with it. With `pro=off` nothing is for sale, so scaling and combined groceries are free. Only the service the app ships with (`SHAREME_API_URL`) can do that: someone's own server decides every other feature, but the app ignores what it says about Pro and still asks ours, without saying who is asking. In development builds, Settings > Features switches them on one phone.
+| | App Store and TestFlight builds | Development builds |
+|---|---|---|
+| `instagram`, `pro` | Off until our server turns them on | On |
+| `welcomeOffer`, `suggestions` | Off until our server turns them on | Off |
+| Everything else | On | On |
+
+So a release build sells nothing until you set `SHAREME_API_URL` in the app and `SHAREME_FEATURES="pro=on"` on that server.
+
+Apps ask at most once an hour, when they're opened, and keep the last answer when offline. Hiding a feature never deletes what people made with it. With `pro=off` nothing is for sale, so scaling and combined groceries are free. Only the service the app ships with (`SHAREME_API_URL`) can turn those four on, or say anything about `pro` and `welcomeOffer`. Someone's own server decides the other features, and the app still asks ours about these, without saying who is asking. In development builds, Settings > Features switches them on one phone.
 
 ## Sponsored suggestions
 
-Off unless the server has a `SHAREME_SUGGESTIONS` file. One labelled card can then appear at the end of an item for people on the free plan, when a keyword matches:
+Off unless the server has a `SHAREME_SUGGESTIONS` file and `suggestions=on`. One labelled card can then appear at the end of an item for people on the free plan, when a keyword matches:
 
 ```json
 [{
@@ -121,7 +131,7 @@ Everyone downloads the same list, without identifying themselves, and the phone 
 
 ## Free and Pro
 
-Saving, sorting, maps, Cook Mode, screenshots and a grocery list for one recipe at a time are free and unlimited. **ShareMe Pro** adds a grocery list combined across recipes, ingredient scaling, and automatic Deep Read.
+Saving, sorting, maps, Cook Mode, screenshots and a grocery list for one recipe at a time are free and unlimited. **ShareMe Pro** adds a grocery list combined across recipes, ingredient scaling, and automatic Deep Read. The sales screen opens when someone taps something in Pro, and once by itself after their fifth save, never during onboarding.
 
 ## Tests
 

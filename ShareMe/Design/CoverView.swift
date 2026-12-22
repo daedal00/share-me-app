@@ -1,101 +1,236 @@
 import SwiftUI
 import ShareMeKit
 
-/// How a save looks everywhere: the post's picture with its name on it, or a two-color poster of the name
-/// when there is no picture. Fills whatever space it's given.
-struct CoverView<Footer: View>: View {
-    enum Size {
-        case card, large, page
+/// How a save looks in a list: its picture, or what's inside it set as large as the space allows.
+/// Never words over a picture, because reels often have their own.
+struct CoverView: View {
+    let item: Item
+    let height: CGFloat
 
-        var type: CGFloat {
-            switch self {
-            case .card: return 26
-            case .large: return 44
-            case .page: return 48
-            }
-        }
+    @State private var picture: Picture?
+    @State private var hasNoPicture = false
 
-        var padding: CGFloat { self == .card ? 12 : 20 }
+    init(item: Item, height: CGFloat) {
+        self.item = item
+        self.height = height
+        _picture = State(initialValue: ImageStore.cached(item.id))
     }
 
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .clipShape(BittenShape(amount: item.isDone ? 1 : 0))
+            .contentShape(.contextMenuPreview, .rect(cornerRadius: Metrics.coverRadius, style: .continuous))
+            .accessibilityHidden(true)
+            .task(id: item.imageURLString) {
+                let loaded = await ImageStore.shared.picture(for: item.id, from: item.imageURL)
+                if Task.isCancelled { return }
+                if picture !== loaded { withAnimation(.easeOut(duration: 0.25)) { picture = loaded } }
+                hasNoPicture = loaded == nil
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let picture {
+            // An overlay, so the picture's size never affects the layout.
+            Color(hex: picture.deep.color)
+                .overlay { Image(uiImage: picture.image).resizable().scaledToFill() }
+                .transition(.opacity)
+        } else if item.imageURLString != nil, !hasNoPicture, item.status != .pending {
+            Color(hex: DeepColor.graphite.color)
+        } else if item.status == .pending {
+            PendingCover(title: item.title)
+        } else {
+            WordCover(glance: item.digest.glance, scale: min(height / 214, 1.1), id: item.id, category: item.category,
+                      city: item.digest.details.place?.city, platform: item.platform, savedAt: item.createdAt)
+        }
+    }
+}
+
+/// Too small for words: a save's picture, or just its color.
+struct SmallCover: View {
     let item: Item
-    var size: Size = .card
-    /// A short line above the name.
-    var eyebrow: String?
-    var topInset: CGFloat = 0
-    @ViewBuilder var footer: Footer
-
-    @State private var image: UIImage?
-    @State private var hasNoPicture = false
-    @ScaledMetric(relativeTo: .title) private var scale: CGFloat = 1
-
-    private var isPoster: Bool { image == nil && (item.imageURL == nil || hasNoPicture) }
+    @State private var picture: Picture?
 
     var body: some View {
-        let poster = item.category.poster(for: item.id)
-        poster.paper
+        Color(hex: item.digest.glance.paper.color)
             .overlay {
-                // An overlay, so the picture's size never affects the layout.
-                if let image {
-                    Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
-                        .overlay {
-                            LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.8), location: 1)],
-                                           startPoint: .top, endPoint: .bottom)
-                        }
-                        .accessibilityHidden(true)
-                }
+                if let picture = picture ?? ImageStore.cached(item.id) { Image(uiImage: picture.image).resizable().scaledToFill() }
             }
+            .task(id: item.imageURLString) { picture = await ImageStore.shared.picture(for: item.id, from: item.imageURL) }
+    }
+}
+
+private struct PendingCover: View {
+    let title: String
+
+    var body: some View {
+        Color.panel.overlay(alignment: .topLeading) {
+            VStack(alignment: .leading) {
+                Text(title).font(.name(25)).foregroundStyle(Color.inkSecondary).lineLimit(4)
+                Spacer(minLength: 0)
+                ProgressView().controlSize(.small)
+            }
+            .padding(14)
+        }
+        .dynamicTypeSize(.large)
+    }
+}
+
+/// A cover without a picture.
+struct WordCover: View {
+    let glance: Glance
+    /// 1 on a cover 214 high.
+    let scale: CGFloat
+    /// A map is kept under this.
+    let id: UUID
+    let category: ItemCategory
+    var city: String?
+    var platform = SourcePlatform.web
+    var savedAt = Date.now
+
+    private var ink: Color { Color(hex: glance.paper.ink) }
+
+    var body: some View {
+        switch glance.cover {
+        case .map(let latitude, let longitude):
+            MapCover(id: id, category: category, latitude: latitude, longitude: longitude) { paper { words([city ?? glance.name]) } }
+        case .words(let lines): paper { words(lines) }
+        case .title(let title): paper { sentence(title, size: 25, line: 25) }
+        case .note(let note): paper { sentence("“\(note)”", size: 34, line: 33) }
+        case .price(let price, let store): paper { self.price(price, store: store) }
+        case .route(let stops): paper { route(stops) }
+        case .link: paper { link }
+        }
+    }
+
+    private func paper(@ViewBuilder _ content: () -> some View) -> some View {
+        Color(hex: glance.paper.color)
             .overlay(alignment: .topLeading) {
-                VStack(alignment: .leading, spacing: size == .card ? 6 : 10) {
-                    if !isPoster { Spacer(minLength: 0) }
-                    if let eyebrow {
-                        Text(eyebrow).font(.subheadline.weight(.semibold))
-                    }
-                    // A page has room for the whole name.
-                    Text(size == .page ? item.title : ShortTitle.make(item.title))
-                        .font(.system(size: (isPoster ? size.type * 1.15 : size.type) * scale, weight: .heavy).width(.condensed))
-                        .lineSpacing(-2)
-                        .lineLimit(isPoster ? 6 : 4)
-                        .minimumScaleFactor(0.5)
-                        .multilineTextAlignment(.leading)
-                        .accessibilityAddTraits(.isHeader)
-                    if isPoster { Spacer(minLength: 0) }
-                    footer
-                }
-                .foregroundStyle(image == nil ? poster.ink : .white)
-                .padding(size.padding)
-                .padding(.top, topInset)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                content()
+                    .foregroundStyle(ink)
+                    .padding(14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            .clipped()
-            // Past this the name no longer fits a cover. It's in the accessibility label in full.
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .task(id: item.imageURL) {
-                hasNoPicture = false
-                let loaded = await ImageStore.shared.image(for: item.id, from: item.imageURL)
-                if Task.isCancelled { return }
-                withAnimation(.easeOut(duration: 0.2)) {
-                    image = loaded
-                    hasNoPicture = loaded == nil
+            .dynamicTypeSize(.large)
+    }
+
+    private func words(_ lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: -7 * scale) {
+            ForEach(lines, id: \.self) { line in
+                Text(line).font(.name(31 * scale)).tracking(-0.4).lineLimit(1).minimumScaleFactor(0.6)
+            }
+        }
+    }
+
+    private func sentence(_ text: String, size: CGFloat, line: CGFloat) -> some View {
+        NameText(text: text, size: size * scale, line: line * scale, tracking: -0.4, maxLines: 6, minimumScale: 0.6,
+                 ink: UIColor(hex: glance.paper.ink), growsWithText: false)
+    }
+
+    private func price(_ price: String, store: String?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let store { Text(store).font(.subheadline.weight(.semibold)).lineLimit(1) }
+            Spacer(minLength: 0)
+            Text(price).font(.price(84 * scale)).tracking(-3).lineLimit(1).minimumScaleFactor(0.4).padding(.bottom, -14 * scale)
+        }
+    }
+
+    private func route(_ stops: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(stops.enumerated()), id: \.offset) { index, stop in
+                HStack(spacing: 10) {
+                    RouteDot(isEnd: index == 0 || index == stops.count - 1, ink: ink)
+                        .background {
+                            // From the middle of one dot to the middle of the next.
+                            if index < stops.count - 1 {
+                                ink.opacity(0.5).frame(width: 2).frame(height: 40 * scale).offset(y: 20 * scale)
+                            }
+                        }
+                    Text(stop).font(.name(20 * scale)).lineLimit(1).minimumScaleFactor(0.6)
                 }
+                .frame(height: 40 * scale)
+            }
+        }
+    }
+
+    private var link: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 5) {
+                Image(systemName: platform == .web || platform == .text ? "link" : "play.fill").imageScale(.small)
+                Text(platform == .web || platform == .text ? "Web" : platform.displayName).lineLimit(1)
+            }
+            .font(.footnote.weight(.semibold))
+            Spacer(minLength: 0)
+            NameText(text: SavedDate.short(savedAt, now: AppConfig.now), size: 64 * scale, line: 58 * scale, tracking: -1.5, maxLines: 2, minimumScale: 0.5,
+                     ink: UIColor(hex: glance.paper.ink), growsWithText: false)
+        }
+    }
+}
+
+/// Filled at the start and the end, open on the way.
+struct RouteDot: View {
+    let isEnd: Bool
+    let ink: Color
+    var hole = Color(hex: Paper.sea.color)
+
+    var body: some View {
+        Circle().fill(isEnd ? ink : hole).overlay(Circle().strokeBorder(ink, lineWidth: 2)).frame(width: 12, height: 12)
+    }
+}
+
+private struct MapCover<Fallback: View>: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
+    let id: UUID
+    let category: ItemCategory
+    let latitude: Double
+    let longitude: Double
+    @ViewBuilder let fallback: Fallback
+
+    @State private var size = CGSize.zero
+    @State private var map: UIImage?
+    @State private var failed = false
+
+    private var request: MapRequest? {
+        guard size.width >= 1, size.height >= 1 else { return nil }
+        return MapRequest(latitude: latitude, longitude: longitude, width: Int(size.width), height: Int(size.height), isDark: scheme == .dark, scale: displayScale)
+    }
+
+    var body: some View {
+        Color.panel
+            .overlay {
+                if failed {
+                    fallback
+                } else if let map = map ?? request.flatMap(ImageStore.cachedMap) {
+                    // At its own size, so Apple's name in the corner is never cut off.
+                    Image(uiImage: map)
+                }
+            }
+            .overlay { if !failed { MapPin(category: category) } }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .task(id: request) {
+                guard let request else { return }
+                let drawn = await ImageStore.shared.map(request, for: id)
+                if Task.isCancelled { return }
+                map = drawn
+                failed = drawn == nil
             }
     }
 }
 
-/// The line at the bottom of a cover in the library.
-struct CoverCaption: View {
-    let item: Item
+struct MapPin: View {
+    let category: ItemCategory
 
     var body: some View {
-        HStack(spacing: 5) {
-            if item.status == .pending {
-                ProgressView().controlSize(.mini)
-                Text("Reading…")
-            } else {
-                Image(systemName: item.isDone ? "checkmark.circle.fill" : item.category.symbolName).imageScale(.small)
-                Text(item.isDone ? item.category.doneLabel : item.subtitle).lineLimit(1)
-            }
-        }
-        .font(.caption.weight(.semibold))
+        Image(systemName: category == .place ? "fork.knife" : category.symbolName)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 34, height: 34)
+            .background(Color.brand, in: .circle)
+            .overlay(Circle().strokeBorder(.white, lineWidth: 3))
+            .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
     }
 }

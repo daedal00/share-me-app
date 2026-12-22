@@ -1,10 +1,11 @@
 import Foundation
+import ShareMeKit
 import StoreKit
 
 enum ProPlan: String, CaseIterable, Identifiable {
     case yearly = "shareme.pro.yearly"
     case monthly = "shareme.pro.monthly"
-    /// A lower yearly price, offered once after onboarding. It renews at the same price.
+    /// A lower yearly price, offered once while its switch is on. It renews at the same price.
     case welcome = "shareme.pro.yearly.welcome"
 
     var id: String { rawValue }
@@ -107,7 +108,7 @@ final class ProStore {
         do {
             try await AppStore.sync()
             await refresh()
-            message = isPro ? "ShareMe Pro is back." : "No ShareMe Pro subscription was found for this Apple Account."
+            message = isPro ? "\(AppInfo.name) Pro is back." : "No \(AppInfo.name) Pro subscription was found for this Apple Account."
         } catch StoreKitError.userCancelled {
             // Nothing to say.
         } catch {

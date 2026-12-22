@@ -9,6 +9,21 @@ enum LibraryFilter: Hashable {
     case collection(UUID)
 }
 
+/// A page on top of the library.
+enum Route: Hashable {
+    case item(Item)
+    /// A recipe, with cooking already started.
+    case cooking(Item)
+    case search
+
+    var item: Item? {
+        switch self {
+        case .item(let item), .cooking(let item): return item
+        case .search: return nil
+        }
+    }
+}
+
 struct LibraryView: View {
     @Environment(\.modelContext) private var context
     @Environment(InboxProcessor.self) private var processor
@@ -23,32 +38,35 @@ struct LibraryView: View {
 
     @State private var filter: LibraryFilter = .all
     @State private var organizing: Item?
-    @State private var searchText = ""
     @State private var showingAdd = false
     @State private var showingSettings = false
     @State private var showingGroceries = false
     @State private var showingInstagram = false
     @State private var showingAIQuestion = false
     @State private var catchingUp: CatchUpBatch?
-    @State private var path: [Item] = []
+    @State private var path: [Route] = []
+    @State private var paywall: PaywallReason?
+    @State private var movement = Movement()
+    @State private var screen = Viewport()
+    /// What the hero looks like, once it's there.
+    @State private var heroLook: HeroLook?
+    @State private var heroIsPast = false
+    /// The color of the back button, which belongs to the stack and not to the page it's on.
+    @State private var backTint: Color?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var width
     @State private var shownAt = Date.now
 
     /// Everything except an item that was just deleted and can still be brought back.
     private var items: [Item] { allItems.filter { $0.id != undoableDelete.pending?.id } }
 
-    private var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespaces).isEmpty }
-
     private var visibleItems: [Item] {
-        let filtered: [Item]
         switch filter {
-        case .all: filtered = items
-        case .favorites: filtered = items.filter(\.isFavorite)
-        case .category(let category): filtered = items.filter { $0.category == category }
-        case .collection(let id): filtered = items.filter { $0.collections?.contains { $0.id == id } == true }
+        case .all: return items
+        case .favorites: return items.filter(\.isFavorite)
+        case .category(let category): return items.filter { $0.category == category }
+        case .collection(let id): return items.filter { $0.collections?.contains { $0.id == id } == true }
         }
-        let query = searchText.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else { return filtered }
-        return filtered.filter { $0.searchableText.localizedCaseInsensitiveContains(query) }
     }
 
     private var openCollection: ItemCollection? {
@@ -58,111 +76,159 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            Group {
-                if items.isEmpty {
-                    EmptyLibraryView(onAdd: { showingAdd = true }, onConnectInstagram: { showingInstagram = true })
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            FilterBar(selection: $filter, items: items, collections: Features.isOn(.collections) ? collections : [])
-                            if filter == .all, !isSearching, deepReader.isWaitingForAnswer {
-                                AIQuestionRow { showingAIQuestion = true }.padding(.horizontal)
-                            }
-                            if filter == .all, !isSearching, Features.isOn(.picks) {
-                                RediscoveryRow(items: items, shownAt: shownAt, onCatchUp: catchUp)
-                            }
-                            if let openCollection {
-                                CollectionHeader(collection: openCollection) { filter = .all }
-                                    .padding(.horizontal)
-                            }
-                            if visibleItems.isEmpty, openCollection != nil, !isSearching {
-                                ContentUnavailableView("Nothing Here Yet", systemImage: "rectangle.stack",
-                                                       description: Text("Touch and hold anything in your library, then choose Collections."))
-                                    .padding(.top, 40)
-                            } else if visibleItems.isEmpty {
-                                noResults
-                            } else {
-                                grid
-                            }
-                        }
-                        .padding(.bottom, 24)
-                    }
-                    .scrollDismissesKeyboard(.immediately)
-                    .refreshable { processor.drain(into: context) }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // An inset, not an overlay, so it sits above the search field that iOS 26 puts at the bottom.
-            .safeAreaInset(edge: .bottom) {
-                if let pending = undoableDelete.pending {
-                    UndoBanner(title: pending.title) { undoableDelete.undo() }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            .background(Color.page)
-            .navigationTitle("ShareMe")
-            .searchable(text: $searchText, prompt: "Search recipes, places, links")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { showingSettings = true } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .accessibilityLabel("Settings")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if Features.isOn(.groceries) {
-                        Button { showingGroceries = true } label: {
-                            Image(systemName: groceries.isEmpty ? "cart" : "cart.fill")
-                        }
-                        .accessibilityLabel("Groceries")
-                        .accessibilityIdentifier("groceriesButton")
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingAdd = true } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("Add Link")
-                    .accessibilityIdentifier("addButton")
-                }
-            }
-            .navigationDestination(for: Item.self) { item in
-                ItemDetailView(item: item)
-            }
-            .sheet(isPresented: $showingAdd) {
-                AddLinkSheet()
-                    .presentationDetents([.medium, .large])
-            }
-            .sheet(isPresented: $showingSettings) {
-                SettingsView()
-            }
-            .sheet(isPresented: $showingInstagram) { ConnectInstagramView() }
-            .sheet(isPresented: $showingAIQuestion) {
-                if let reader = deepReader.reader { AIQuestionView(reader: reader) { processor.readWaiting(in: context) } }
-            }
-            .sheet(item: $catchingUp) { CatchUpView(items: $0.items) }
-            .onChange(of: router.itemToOpen, initial: true) { _, id in open(id) }
-            .onChange(of: router.showsCatchUp, initial: true) { _, wanted in
-                guard wanted else { return }
-                router.showsCatchUp = false
-                catchUp()
-            }
-            .sheet(item: $organizing) { CollectionPicker(item: $0) }
-            .sheet(isPresented: $showingGroceries) {
-                GroceryListView()
-            }
-            .animation(.snappy, value: filter)
-            .animation(.snappy, value: items.count)
+            root
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // An inset, so the last row can scroll clear of it.
+                .safeAreaInset(edge: .bottom) { bottomBar }
+                .background(Color.page)
+                .onGeometryChange(for: Viewport.self) { Viewport($0) } action: { screen = $0 }
+                .navigationDestination(for: Route.self) { page($0).tint(Color.brand) }
+                .modifier(sheets)
+                .modifier(SalesPrompt(isIdle: isIdle, movement: movement, paywall: $paywall))
+                .tint(Color.brand)
+                .animation(.snappy, value: filter)
+                .animation(.snappy, value: items.count)
+        }
+        .tint(backTint ?? Color.brand)
+        .onChange(of: router.itemToOpen, initial: true) { _, id in open(id) }
+        .onChange(of: router.catchUpOn, initial: true) { _, named in
+            guard let named else { return }
+            router.catchUpOn = nil
+            catchUp(startingWith: named)
         }
         // The same item can be open more than once. Every page showing it has to go before its data does.
-        .onChange(of: undoableDelete.pending?.id) { _, id in path.removeAll { $0.id == id } }
+        .onChange(of: undoableDelete.pending?.id) { _, id in path.removeAll { $0.item.map { $0.id == id } ?? false } }
         .onChange(of: isShown) { _, shown in if shown { shownAt = .now } }
     }
 
+    private var sheets: LibrarySheets {
+        LibrarySheets(showingAdd: $showingAdd, showingSettings: $showingSettings, showingInstagram: $showingInstagram,
+                      showingAIQuestion: $showingAIQuestion, showingGroceries: $showingGroceries, catchingUp: $catchingUp, organizing: $organizing)
+    }
+
+    // MARK: Parts
+
+    @ViewBuilder
+    private func page(_ route: Route) -> some View {
+        switch route {
+        case .item(let item): ItemDetailView(item: item, backTint: $backTint)
+        case .cooking(let item): ItemDetailView(item: item, isCooking: true, backTint: $backTint)
+        case .search: SearchView(items: items).onAppear { backTint = nil }
+        }
+    }
+
+    @ViewBuilder
+    private var root: some View {
+        if items.isEmpty {
+            EmptyLibraryView(topInset: screen.topInset, heroIsPast: $heroIsPast, onAdd: { showingAdd = true },
+                             onSample: { processor.add(ShareInput(text: PracticeRecipe.text), into: context) },
+                             onConnectInstagram: { showingInstagram = true })
+                .toolbar { settingsButton(heroIsPast ? nil : .brand) }
+        } else {
+            library
+        }
+    }
+
+    private func settingsButton(_ look: HeroLook?) -> some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button { showingSettings = true } label: { BarIcon(symbol: "gearshape", look: look) }
+                .accessibilityLabel("Settings")
+        }
+    }
+
+    private var library: some View {
+        // Changes when the library comes back on screen, so the picks are chosen again for the time it is by then.
+        _ = shownAt
+        let today = filter == .all && Features.isOn(.picks) ? Today(items: items, now: AppConfig.now) : Today()
+        let hasHero = !today.hero.isEmpty
+        let barLook = hasHero && !heroIsPast ? heroLook : nil
+        return ScrollViewReader { proxy in
+            scroll(today)
+                .onChange(of: filter) { _, new in
+                    // Home's own rows go away with a filter on, so start from the tabs and not from wherever that leaves us.
+                    if new != .all { proxy.scrollTo(Self.tabs, anchor: .top) }
+                }
+        }
+        .ignoresSafeArea(.container, edges: hasHero ? .top : [])
+        .barOverHero(title: "Your saves", look: barLook, showsLine: hasHero)
+        .toolbar { settingsButton(barLook) }
+    }
+
+    private static let tabs = "tabs"
+
+    private func scroll(_ today: Today) -> some View {
+        let hasHero = !today.hero.isEmpty
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if hasHero {
+                    let barBottom = screen.topInset
+                    TodayHero(today: today, screen: screen, look: $heroLook, open: { path.append(.item($0)) }, cook: { path.append(.cooking($0)) })
+                        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY <= barBottom } action: { heroIsPast = $0 }
+                }
+                if filter == .all, deepReader.isWaitingForAnswer {
+                    AIQuestionRow { showingAIQuestion = true }.padding(.horizontal, Metrics.margin).padding(.top, hasHero ? 22 : 0)
+                }
+                TodayRows(today: today, onCatchUp: catchUp)
+                FilterBar(selection: $filter, items: items, collections: Features.isOn(.collections) ? collections : [])
+                    .padding(.top, today.isEmpty ? 0 : 14)
+                    .id(Self.tabs)
+                saves.padding(.top, 20)
+            }
+            .padding(.bottom, 24)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { [movement] _ in movement.last = .now }
+        }
+        .refreshable { processor.drain(into: context) }
+    }
+
+    private var saves: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let openCollection {
+                CollectionHeader(collection: openCollection) { filter = .all }.padding(.horizontal, Metrics.margin)
+            }
+            rows(visibleItems)
+        }
+    }
+
+    @ViewBuilder
+    private func rows(_ visibleItems: [Item]) -> some View {
+        if visibleItems.isEmpty {
+            ContentUnavailableView("Nothing Here Yet", systemImage: "rectangle.stack",
+                                   description: openCollection == nil ? nil : Text("Touch and hold anything in your library, then choose Collections."))
+                .padding(.top, 40)
+        } else {
+            let columns = LibraryRows.columns(for: typeSize, width)
+            LibraryRows(sections: LibraryLayout.sections(visibleItems, columns: columns, date: { $0.createdAt }, leads: { $0.imageURLString != nil }),
+                        columns: columns) { organizing = $0 }
+        }
+    }
+
+    @ViewBuilder
+    private var bottomBar: some View {
+        VStack(spacing: 8) {
+            if let pending = undoableDelete.pending {
+                UndoBanner(title: pending.title) { undoableDelete.undo() }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if !items.isEmpty || !groceries.isEmpty {
+                HomeBar(groceries: Features.isOn(.groceries) ? groceries.count : nil, onGroceries: { showingGroceries = true },
+                        onSearch: { path.append(.search) }, onAdd: { showingAdd = true })
+            }
+        }
+    }
+
+    // MARK: Actions
+
     private var isShown: Bool { scenePhase == .active && path.isEmpty }
 
-    private func catchUp() {
-        let ids = Rediscovery.forgotten(in: items.filter { $0.status != .pending }.map(\.candidate), now: AppConfig.now).prefix(CatchUpView.batch)
+    /// Home is showing and nothing is going on.
+    private var isIdle: Bool {
+        let isCovered = showingAdd || showingSettings || showingGroceries || showingInstagram || showingAIQuestion || organizing != nil || catchingUp != nil
+        return isShown && !isCovered && filter == .all && undoableDelete.pending == nil && !processor.isProcessing && !deepReader.isWaitingForAnswer
+    }
+
+    private func catchUp(startingWith named: [UUID] = []) {
+        let ids = Rediscovery.catchUp(in: items.filter { $0.status != .pending }.map(\.candidate), startingWith: named, now: AppConfig.now,
+                                      limit: CatchUpView.batch)
         let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let batch = ids.compactMap { byID[$0] }
         guard !batch.isEmpty else { return }
@@ -176,48 +242,35 @@ struct LibraryView: View {
         router.itemToOpen = nil
         guard let item = items.first(where: { $0.id == id }) else { return }
         (showingAdd, showingSettings, showingGroceries, showingInstagram) = (false, false, false, false)
-        (organizing, catchingUp, showingAIQuestion) = (nil, nil, false)
-        path = [item]
+        (organizing, catchingUp, showingAIQuestion, paywall) = (nil, nil, false, nil)
+        path = [.item(item)]
     }
+}
 
-    /// Grouped by when things were saved, once there's more than one group to show.
-    private var grid: some View {
-        let groups = isSearching ? [] : DateSection.group(visibleItems) { $0.createdAt }
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: Metrics.gridSpacing)],
-                         spacing: Metrics.gridSpacing) {
-            if groups.count < 2 {
-                cards(visibleItems)
-            } else {
-                ForEach(groups, id: \.section) { group in
-                    Section {
-                        cards(group.items)
-                    } header: {
-                        Text(group.section.title())
-                            .font(.display(.title2))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, group.section == groups.first?.section ? 0 : 12)
-                            .accessibilityAddTraits(.isHeader)
-                    }
-                }
+private struct LibrarySheets: ViewModifier {
+    @Environment(\.modelContext) private var context
+    @Environment(InboxProcessor.self) private var processor
+    @Environment(DeepReader.self) private var deepReader
+    @Binding var showingAdd: Bool
+    @Binding var showingSettings: Bool
+    @Binding var showingInstagram: Bool
+    @Binding var showingAIQuestion: Bool
+    @Binding var showingGroceries: Bool
+    @Binding var catchingUp: CatchUpBatch?
+    @Binding var organizing: Item?
+
+    func body(content: Content) -> some View {
+        content
+            // Full height from the start: the keyboard is up at once, and a shorter sheet would jump, with Add under the finger.
+            .sheet(isPresented: $showingAdd) { AddLinkSheet() }
+            .sheet(isPresented: $showingSettings) { SettingsView() }
+            .sheet(isPresented: $showingInstagram) { ConnectInstagramView() }
+            .sheet(isPresented: $showingAIQuestion) {
+                if let reader = deepReader.reader { AIQuestionView(reader: reader) { processor.readWaiting(in: context) } }
             }
-        }
-        .padding(.horizontal)
-    }
-
-    private func cards(_ items: [Item]) -> some View {
-        ForEach(items) { item in
-            NavigationLink(value: item) {
-                ItemCard(item: item)
-            }
-            .buttonStyle(CardButtonStyle())
-            .contextMenu { ItemMenu(item: item) { organizing = item } }
-        }
-    }
-
-    private var noResults: some View {
-        ContentUnavailableView.search(text: searchText)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 60)
+            .sheet(isPresented: $showingGroceries) { GroceryListView() }
+            .sheet(item: $catchingUp) { CatchUpView(items: $0.items) }
+            .sheet(item: $organizing) { CollectionPicker(item: $0) }
     }
 }
 
@@ -228,14 +281,6 @@ struct CatchUpBatch: Identifiable {
 }
 
 /// Subtle press feedback, like App Store cards.
-struct CardButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.8), value: configuration.isPressed)
-    }
-}
-
 /// Shared actions for long-press menus and the detail screen.
 struct ItemMenu: View {
     @Environment(\.modelContext) private var context

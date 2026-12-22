@@ -13,18 +13,20 @@ struct AIQuestionView: View {
     var body: some View {
         let question = AIQuestion(for: reader)
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text(question.title)
                     .font(.display(.largeTitle))
                     .accessibilityAddTraits(.isHeader)
-                TipRow(symbol: "paperplane", title: "What’s sent", detail: question.what)
-                TipRow(symbol: "server.rack", title: "Who gets it", detail: question.who)
-                TipRow(symbol: "text.viewfinder", title: "Why", detail: question.why)
-                TipRow(symbol: "clock", title: "When", detail: question.when)
+                    .padding(.bottom, 12)
+                TipRow(title: "What’s sent", detail: question.what)
+                TipRow(title: "Who gets it", detail: question.who)
+                TipRow(title: "Why", detail: question.why)
+                TipRow(title: "When", detail: question.when)
                 Text("If you say no, everything else works the same. You can change this in Settings, under Reading & Privacy.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 16)
             }
             .padding(24)
             .frame(maxWidth: 560)
@@ -38,13 +40,12 @@ struct AIQuestionView: View {
     /// The same size and style, so neither is the obvious one to tap.
     private var answers: some View {
         VStack(spacing: 10) {
-            Button { answer(true) } label: { Text("Allow").font(.headline).frame(maxWidth: .infinity, minHeight: 28) }
+            Button { answer(true) } label: { Text("Allow") }
                 .accessibilityIdentifier("allowAI")
-            Button { answer(false) } label: { Text("Not Now").font(.headline).frame(maxWidth: .infinity, minHeight: 28) }
+            Button { answer(false) } label: { Text("Not Now") }
                 .accessibilityIdentifier("declineAI")
         }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
+        .buttonStyle(.quiet)
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
         .frame(maxWidth: 560)
@@ -66,19 +67,18 @@ struct AIQuestionRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                Image(systemName: "text.viewfinder").font(.title3).foregroundStyle(.tint)
+                Image(systemName: "text.viewfinder").font(.title3).foregroundStyle(Color.accentText)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("A post needs a closer look").font(.headline).foregroundStyle(Color.primary)
-                    Text("Choose whether AI can read it. Nothing has been sent.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("A post needs a closer look").font(.headline).foregroundStyle(Color.ink)
+                    Text("Choose whether AI can read it. Nothing has been sent.").font(.subheadline).foregroundStyle(Color.inkSecondary)
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                Chevron()
             }
-            .padding(16)
-            .background(Color.panel, in: .rect(cornerRadius: Metrics.cardRadius, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowButtonStyle(minHeight: 72))
+        .overlay(alignment: .top) { Hairline() }
         .accessibilityIdentifier("aiQuestion")
     }
 }
