@@ -10,13 +10,34 @@ struct ItemDetailView: View {
     @Environment(UndoableDelete.self) private var undoableDelete
     @Environment(\.requestReview) private var requestReview
     @Bindable var item: Item
+    /// The back button's color, which has to suit what's behind it.
+    @Binding var backTint: Color?
 
     @State private var editingTitle = false
     @State private var draftTitle = ""
     @State private var organizing = false
     @State private var recipeStart: RecipeStart?
-    @State private var topInset: CGFloat = 0
+    @State private var screen = Viewport()
+    @State private var heroLook: HeroLook?
+    @State private var heroIsPast = false
+    @State private var isCooking: Bool
+    @State private var finishedCooking = false
+    @State private var planIsSilent = false
+    @State private var pickingTime = false
     @FocusState private var noteFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let steps = "steps"
+
+    init(item: Item, isCooking: Bool = false, backTint: Binding<Color?>) {
+        self.item = item
+        _isCooking = State(initialValue: isCooking)
+        _backTint = backTint
+    }
+
+    private var barLook: HeroLook? { heroIsPast ? nil : heroLook }
+    private var details: ItemDetails { item.digest.details }
+    private var canPlan: Bool { !item.isDone && (Features.isOn(.planning) || item.plannedFor != nil) }
 
     var body: some View {
         // Reading anything from an item that's gone would crash.
@@ -28,96 +49,36 @@ struct ItemDetailView: View {
     }
 
     private var content: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                PostHero(item: item, topInset: topInset)
-                header
-                    .padding(.horizontal)
-                VStack(spacing: 10) {
-                    actions
-                    if !item.isDone, Features.isOn(.planning) || item.plannedFor != nil { PlanRow(item: item) }
+        ScrollViewReader { proxy in
+            page
+                .floatingAtBottom {
+                    // Out of the way of the keyboard.
+                    if !noteFocused { actionBar(proxy) }
                 }
-                .padding(.horizontal)
-
-                Group {
-                    switch item.category {
-                    case .recipe: RecipeSection(item: item) { recipeStart = $0 }
-                    case .place: PlaceSection(item: item)
-                    case .product: ProductSection(item: item)
-                    case .trip: TripSection(item: item)
-                    case .idea: IdeaSection(item: item)
-                    }
-                    AddCaptionCard(item: item)
-                    DeepReadCard(item: item)
-                    noteSection
-                    if !item.rawText.isEmpty { captionSection }
+                .task {
+                    guard isCooking else { return }
+                    // Once the page has slid in.
+                    try? await Task.sleep(for: .seconds(0.5))
+                    withAnimation(.smooth) { proxy.scrollTo(Self.steps, anchor: belowBar) }
                 }
-                .padding(.horizontal)
-                if Features.isOn(.moreLikeThis) { MoreLikeThis(item: item) }
-                SuggestionCard(item: item).padding(.horizontal)
-            }
-            .padding(.bottom, 32)
         }
-        .ignoresSafeArea(.container, edges: .top)
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
         .background(Color.page)
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { item.markOpened() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    item.isFavorite.toggle()
-                } label: {
-                    Image(systemName: item.isFavorite ? "star.fill" : "star")
-                        .foregroundStyle(item.isFavorite ? AnyShapeStyle(.yellow) : AnyShapeStyle(.tint))
-                }
-                .accessibilityLabel(item.isFavorite ? "Unfavorite" : "Favorite")
-                .sensoryFeedback(.impact(weight: .light), trigger: item.isFavorite)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { draftTitle = item.title; editingTitle = true } label: {
-                        Label("Rename", systemImage: "pencil")
-                    }
-                    if item.category == .recipe, Features.isOn(.editDetails) {
-                        Button { recipeStart = .typing } label: { Label("Edit Recipe", systemImage: "square.and.pencil") }
-                    }
-                    if Features.isOn(.collections) { Button { organizing = true } label: { Label("Collections", systemImage: "rectangle.stack.badge.plus") } }
-                    Button { processor.reparse(item, in: context) } label: {
-                        Label("Read Again", systemImage: "arrow.clockwise")
-                    }
-                    .disabled(item.sourceURL == nil && item.rawText.isEmpty)
-                    Menu {
-                        ForEach(ItemCategory.allCases) { category in
-                            Button {
-                                processor.move(item, to: category, in: context)
-                            } label: {
-                                Label(category.displayName, systemImage: category.symbolName)
-                            }
-                            .disabled(category == item.category)
-                        }
-                    } label: {
-                        Label("Move To", systemImage: "folder")
-                    }
-                    Divider()
-                    Button(role: .destructive) {
-                        // LibraryView closes every page showing it.
-                        undoableDelete.delete(item, in: context)
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .accessibilityLabel("More")
-            }
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { noteFocused = false }
-            }
+        .barOverHero(title: item.digest.glance.name, look: barLook)
+        // Only an arrow for going back. The name of the last page wouldn't be readable over a picture.
+        .toolbarRole(.editor)
+        .toolbar { toolbar }
+        .onGeometryChange(for: Viewport.self) { Viewport($0) } action: { screen = $0 }
+        .onChange(of: barLook, initial: true) { _, look in backTint = look.map { BarIcon.ink($0) } ?? .ink }
+        .onAppear {
+            item.markOpened()
+            backTint = barLook.map { BarIcon.ink($0) } ?? .ink
+            UIApplication.shared.isIdleTimerDisabled = isCooking
         }
+        .onChange(of: isCooking) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .sheet(isPresented: $organizing) { CollectionPicker(item: item) }
         // Here and not in RecipeSection, which goes away if reading the post changes its category.
+        .sheet(isPresented: $pickingTime) { PlanSheet(item: item, onChoose: plan) }
         .sheet(item: $recipeStart) { RecipeEditor(item: item, start: $0) }
         .alert("Rename", isPresented: $editingTitle) {
             TextField("Title", text: $draftTitle)
@@ -127,64 +88,128 @@ struct ItemDetailView: View {
                 if !trimmed.isEmpty { item.rename(to: trimmed) }
             }
         }
+        .confirmationDialog("All done?", isPresented: $finishedCooking, titleVisibility: .visible) {
+            Button("Mark as Cooked") { toggleDone() }
+            Button("Not Yet", role: .cancel) {}
+        }
     }
 
-    // MARK: Sections
+    /// The page runs behind the navigation bar, so its very top is no place to scroll to.
+    private var belowBar: UnitPoint { UnitPoint(x: 0.5, y: max(screen.topInset - 20, 0) / max(screen.height, 1)) }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: item.platform.symbolName)
-                Text([item.author, item.platform.displayName].compactMap { $0 }.joined(separator: " · "))
-                Text("·")
-                Text(item.createdAt, format: .relative(presentation: .named))
-            }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
+    // MARK: Page
 
-            if item.status == .pending {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Reading the post…").font(.footnote).foregroundStyle(.secondary)
+    private var page: some View {
+        let barBottom = screen.topInset
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ItemHero(item: item, screen: screen, look: $heroLook)
+                    .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY <= barBottom } action: { heroIsPast = $0 }
+                Group {
+                    if !item.isLinkOnly, let problem = item.readProblem {
+                        Text(problem).foregroundStyle(Color.inkSecondary).padding(.top, 20)
+                    }
+                    if item.isLinkOnly { LinkOnlySection(item: item) { recipeStart = $0 } } else { categorySection }
+                    // A place has it under its address. A link has nothing to be done with yet, so it's in the menu.
+                    if item.category != .place, !item.isLinkOnly { DoneRow(item: item, onToggle: toggleDone).padding(.top, 24) }
+                    PlanNote(item: item, isSilent: planIsSilent)
+                    if !item.isLinkOnly { AddCaptionCard(item: item) }
+                    DeepReadCard(item: item)
+                    noteSection
+                    if !item.rawText.isEmpty { captionSection }
                 }
-                .padding(.top, 2)
-            } else if item.status == .failed {
-                Text(ReadRetry.hasGivenUp(failures: item.readFailures)
-                     ? "Couldn’t read this post. To try once more, choose Read Again."
-                     : "Couldn’t reach this post. ShareMe will try again.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 2)
+                .padding(.horizontal, Metrics.margin)
+                if Features.isOn(.moreLikeThis) { MoreLikeThis(item: item) }
+                SuggestionCard(item: item).padding(.horizontal, Metrics.margin).padding(.top, 24)
+            }
+            .foregroundStyle(Color.ink)
+            .padding(.bottom, 32)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    @ViewBuilder
+    private var categorySection: some View {
+        switch item.category {
+        case .recipe: RecipeSection(item: item, isCooking: isCooking, stepsID: Self.steps) { recipeStart = $0 }
+        case .place: PlaceSection(item: item, onToggleDone: toggleDone)
+        case .product: ProductSection(product: details.product ?? ProductDetails())
+        case .trip: TripSection(trip: details.trip ?? TripDetails())
+        case .idea: IdeaSection(item: item)
+        }
+    }
+
+    // MARK: Actions
+
+    @ViewBuilder
+    private func actionBar(_ proxy: ScrollViewProxy) -> some View {
+        let recipe = details.recipe ?? RecipeDetails()
+        let hasMain = item.category == .recipe ? !recipe.steps.isEmpty : hasMainAction
+        if !item.isLinkOnly, hasMain || canPlan {
+            ActionBar {
+                if hasMain, item.category == .recipe {
+                    Button(isCooking ? "Done Cooking" : "Start Cooking") { cook(proxy) }
+                        .buttonStyle(.main)
+                        .accessibilityHint(isCooking ? "" : "Shows larger steps and keeps the screen on")
+                        .accessibilityIdentifier("cook")
+                } else if hasMain {
+                    mainAction.buttonStyle(.main)
+                }
+                // Without a main action it is one, unless the page is asking for the recipe.
+                let isMain = !hasMain && !(item.category == .recipe && recipe.ingredients.isEmpty)
+                if canPlan { PlanButton(item: item, kind: isMain ? .main : .quiet, fills: !hasMain, isSilent: $planIsSilent) }
             }
         }
     }
 
-    private var actions: some View {
-        HStack(spacing: 10) {
-            if let url = item.sourceURL {
-                Button { openURL(url) } label: {
-                    Label(openLabel, systemImage: item.category == .product ? "bag" : "arrow.up.right")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-            }
+    private var hasMainAction: Bool {
+        item.category == .place || item.sourceURL != nil || (item.category == .trip && details.trip?.routeURL != nil)
+    }
 
-            Button {
-                withAnimation(.snappy) { item.markDone(!item.isDone) }
-                if item.isDone {
-                    askForReviewIfEarned()
-                    Task { _ = await Reminders.plan(item, for: nil) }
-                }
-            } label: {
-                Label(item.category.doneLabel, systemImage: item.isDone ? "checkmark.circle.fill" : "circle")
-                    .frame(maxWidth: item.sourceURL == nil ? .infinity : nil)
+    @ViewBuilder
+    private var mainAction: some View {
+        switch item.category {
+        case .place:
+            let place = details.place ?? PlaceDetails()
+            Button { place.openInMaps(named: item.title, openURL) } label: {
+                ActionLabel("Directions", symbol: "location.fill")
             }
-            .buttonStyle(.bordered)
-            .tint(item.isDone ? .green : .secondary)
-            .sensoryFeedback(.success, trigger: item.isDone) { _, new in new }
+            .disabled(place.searchQuery == nil && place.latitude == nil)
+        case .trip:
+            if let url = details.trip?.routeURL { Button("Open Route in Maps") { openURL(url) } } else { openPost }
+        case .product, .idea, .recipe:
+            openPost
         }
-        .controlSize(.large)
+    }
+
+    @ViewBuilder
+    private var openPost: some View {
+        if let url = item.sourceURL { Button(openLabel) { openURL(url) } }
+    }
+
+    private var openLabel: String {
+        if item.category == .product, item.platform == .web, let store = details.product?.store { return "View at \(store)" }
+        return item.platform.openLabel
+    }
+
+    private func toggleDone() {
+        withAnimation(reduceMotion ? Feel.calm : .snappy) { item.markDone(!item.isDone) }
+        if item.isDone {
+            askForReviewIfEarned()
+            Task { _ = await Reminders.plan(item, for: nil) }
+        }
+    }
+
+    private func plan(_ date: Date?) {
+        Task { planIsSilent = await !Reminders.plan(item, for: date) }
+    }
+
+    private func cook(_ proxy: ScrollViewProxy) {
+        withAnimation(.smooth) {
+            isCooking.toggle()
+            if isCooking { proxy.scrollTo(Self.steps, anchor: belowBar) }
+        }
+        if !isCooking, !item.isDone { finishedCooking = true }
     }
 
     /// Asks once someone has actually used a few things they saved. iOS decides whether to show it.
@@ -194,38 +219,124 @@ struct ItemDetailView: View {
         requestReview()
     }
 
-    private var openLabel: String {
-        if item.category == .product, item.platform == .web, let store = item.details.product?.store {
-            return "View at \(store)"
+    // MARK: Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        // One capsule for both. iOS 26 draws it for a group.
+        if #available(iOS 26.0, *) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                favorite
+                more
+            }
+        } else {
+            ToolbarItem(placement: .topBarTrailing) {
+                HStack(spacing: 0) {
+                    favorite
+                    more
+                }
+                .background(barLook.map { AnyShapeStyle(BarIcon.backing($0)) } ?? AnyShapeStyle(.regularMaterial), in: .capsule)
+            }
         }
-        return item.platform.openLabel
+        ToolbarItemGroup(placement: .keyboard) {
+            Spacer()
+            Button("Done") { noteFocused = false }
+        }
     }
 
+    private var favorite: some View {
+        Button { item.isFavorite.toggle() } label: {
+            BarIcon(symbol: item.isFavorite ? "star.fill" : "star", look: barLook, hasBacking: false, isOn: item.isFavorite)
+        }
+        .accessibilityLabel(item.isFavorite ? "Unfavorite" : "Favorite")
+        .sensoryFeedback(.impact(weight: .light), trigger: item.isFavorite)
+    }
+
+    private var more: some View {
+        Menu {
+            if let url = item.sourceURL {
+                Button { openURL(url) } label: { Label(item.platform.openLabel, systemImage: "arrow.up.right.square") }
+            }
+            if item.category == .recipe, let recipe = details.recipe, !recipe.ingredients.isEmpty {
+                ShareLink(item: recipe.shareText(title: item.title, scale: item.servingsScale)) { Label("Share List", systemImage: "square.and.arrow.up") }
+                if !item.checkedIngredients.isEmpty {
+                    Button { withAnimation { item.checkedIngredients = [] } } label: { Label("Clear Check Marks", systemImage: "circle") }
+                }
+            }
+            if item.isLinkOnly {
+                if canPlan {
+                    Menu {
+                        PlanOptions(isPlanned: item.plannedFor != nil, onPickDate: { pickingTime = true }, onChoose: plan)
+                    } label: {
+                        Label("Plan It", systemImage: "calendar")
+                    }
+                }
+                Button(action: toggleDone) { Label(item.category.doneLabel, systemImage: item.isDone ? "checkmark.circle.fill" : "circle") }
+            }
+            Divider()
+            Button { draftTitle = item.title; editingTitle = true } label: {
+                Label("Rename", systemImage: "pencil")
+            }
+            if item.category == .recipe, Features.isOn(.editDetails) {
+                Button { recipeStart = .typing } label: { Label("Edit Recipe", systemImage: "square.and.pencil") }
+            }
+            if Features.isOn(.collections) { Button { organizing = true } label: { Label("Collections", systemImage: "rectangle.stack.badge.plus") } }
+            Button { processor.reparse(item, in: context) } label: {
+                Label("Read Again", systemImage: "arrow.clockwise")
+            }
+            .disabled(item.sourceURL == nil && item.rawText.isEmpty)
+            Menu {
+                ForEach(ItemCategory.allCases) { category in
+                    Button {
+                        processor.move(item, to: category, in: context)
+                    } label: {
+                        Label(category.displayName, systemImage: category.symbolName)
+                    }
+                    .disabled(category == item.category)
+                }
+            } label: {
+                Label("Move To", systemImage: "folder")
+            }
+            Divider()
+            Button(role: .destructive) {
+                // LibraryView closes every page showing it.
+                undoableDelete.delete(item, in: context)
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        } label: {
+            BarIcon(symbol: "ellipsis", look: barLook, hasBacking: false)
+        }
+        .accessibilityLabel("More")
+    }
+
+    // MARK: Note and caption
+
     private var noteSection: some View {
-        SectionCard(title: "Note") {
-            TextField("Add a note", text: Binding(
+        PageSection("Note") {
+            TextField("Why did you save it?", text: Binding(
                 get: { item.note ?? "" },
                 set: { item.note = $0.isEmpty ? nil : $0 }
             ), axis: .vertical)
             .lineLimit(1...8)
             .focused($noteFocused)
+            .fieldStyle(isFocused: noteFocused)
         }
     }
 
     private var captionSection: some View {
-        SectionCard {
-            DisclosureGroup {
-                Text(item.rawText)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 8)
-            } label: {
-                Text("Original Caption").font(.headline)
-            }
-            .tint(.primary)
+        DisclosureGroup {
+            Text(item.rawText)
+                .font(.callout)
+                .foregroundStyle(Color.inkSecondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 14)
+        } label: {
+            Text("Original Caption").font(.body.weight(.semibold)).foregroundStyle(Color.ink).frame(minHeight: 52)
         }
+        .tint(Color.inkSecondary)
+        .overlay(alignment: .bottom) { Hairline() }
     }
 }
 
@@ -243,23 +354,16 @@ private struct DeepReadCard: View {
 
     var body: some View {
         if deepReader.isAvailable, item.status != .pending, !(item.category == .recipe && item.recipeIsEdited), ReadQuality.assess(item.parsed) != .complete {
-            SectionCard(title: "Missing Something?") {
+            PageSection("Missing something?") {
                 Text(message ?? "Deep Read uses AI to take a closer look at this post, and fills in what it finds.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
                 Button(action: readIfAllowed) {
-                    HStack(spacing: 8) {
-                        if isReading { ProgressView() } else { Image(systemName: "text.viewfinder") }
-                        Text(isReading ? "Reading…" : "Deep Read")
-                    }
-                    .frame(maxWidth: .infinity)
+                    ActionLabel(isReading ? "Reading…" : "Deep Read", symbol: "text.viewfinder", isBusy: isReading)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .disabled(isReading)
+                .buttonStyle(.quiet)
+                .busy(isReading)
                 .accessibilityIdentifier("deepRead")
                 if let remaining = deepReader.remaining, !deepReader.isAutomatic {
-                    Text("\(remaining) free this month").font(.footnote).foregroundStyle(.secondary)
+                    Text("\(remaining) free this month").font(.footnote).foregroundStyle(Color.inkSecondary)
                 }
             }
             .sheet(item: $paywall) { PaywallView(reason: $0) }
@@ -276,6 +380,7 @@ private struct DeepReadCard: View {
 
     /// Someone who said no before and taps this again is asked again, since they're the one asking for it.
     private func readIfAllowed() {
+        guard !isReading else { return }
         if deepReader.isAllowed { read() } else { asking = true }
     }
 

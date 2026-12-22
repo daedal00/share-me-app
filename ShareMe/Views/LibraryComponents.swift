@@ -1,26 +1,121 @@
 import SwiftUI
 import ShareMeKit
 
+/// A cover with its name and facts underneath.
 struct ItemCard: View {
     let item: Item
+    var height: CGFloat = 214
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        CoverView(item: item) { CoverCaption(item: item) }
-            .aspectRatio(0.8, contentMode: .fit)
-            .overlay(alignment: .topTrailing) {
-                if item.isFavorite {
-                    Image(systemName: "star.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(7)
-                        .background(.black.opacity(0.45), in: .circle)
-                        .padding(8)
+        VStack(alignment: .leading, spacing: 1) {
+            CoverView(item: item, height: height).padding(.bottom, 8)
+            Text(item.status == .pending ? item.title : item.digest.glance.name)
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(Color.ink)
+                .lineLimit(2)
+            facts
+                .font(.subheadline)
+                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
+    }
+
+    @ViewBuilder
+    private var facts: some View {
+        if item.status == .pending {
+            Text("Reading…").foregroundStyle(Color.inkSecondary)
+        } else if item.isDone {
+            Label { Text(item.category.doneLabel) } icon: { Image(systemName: "checkmark").foregroundStyle(Color.done) }
+                .labelStyle(TightLabelStyle())
+                .foregroundStyle(Color.inkSecondary)
+        } else if item.isFavorite {
+            Label { factsText } icon: { Image(systemName: "star.fill").imageScale(.small).foregroundStyle(Color.ink) }
+                .labelStyle(TightLabelStyle())
+        } else {
+            factsText
+        }
+    }
+
+    private var factsText: some View {
+        Text(item.isLinkOnly ? item.missingPart : item.digest.subtitle)
+            .foregroundStyle(item.isLinkOnly ? Color.accentText : Color.inkSecondary)
+    }
+
+    static func label(for item: Item) -> String {
+        "\(item.category.displayName): \(item.title). \(item.digest.subtitle)\(item.isDone ? ". \(item.category.doneLabel)" : "")"
+    }
+}
+
+private struct TightLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
+/// A card that opens its item.
+struct SavedLink: View {
+    let item: Item
+    var height: CGFloat = 214
+    var label: String?
+
+    var body: some View {
+        NavigationLink(value: Route.item(item)) { ItemCard(item: item, height: height) }
+            .buttonStyle(PressScaleStyle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label ?? ItemCard.label(for: item))
+            .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Saves in rows: a large one first, then two across, and never a hole.
+struct LibraryRows: View {
+    let sections: [LibraryLayout.Section<Item>]
+    let columns: Int
+    /// Off where the results speak for themselves.
+    var showsCount = true
+    let onOrganize: (Item) -> Void
+
+    static func columns(for typeSize: DynamicTypeSize, _ width: UserInterfaceSizeClass?) -> Int {
+        if typeSize.isAccessibilitySize { return width == .regular ? 2 : 1 }
+        return width == .regular ? 4 : 2
+    }
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: Metrics.rowGap) {
+            ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
+                if let title = section.title {
+                    HStack(alignment: .firstTextBaseline) {
+                        SectionTitle(title)
+                        Spacer()
+                        if index == 0, showsCount {
+                            Text("\(section.count) saves").font(.subheadline).foregroundStyle(Color.inkSecondary)
+                        }
+                    }
+                    .padding(.top, index == 0 ? 0 : 12)
+                    .padding(.bottom, 12 - Metrics.rowGap)
+                }
+                ForEach(section.rows, id: \.items[0].id) { row in
+                    HStack(alignment: .top, spacing: Metrics.columnGap) {
+                        ForEach(row.items) { item in
+                            SavedLink(item: item, height: height(of: row))
+                                .contextMenu { ItemMenu(item: item) { onOrganize(item) } }
+                        }
+                    }
                 }
             }
-            .clipShape(.rect(cornerRadius: Metrics.cardRadius, style: .continuous))
-            .contentShape(.rect(cornerRadius: Metrics.cardRadius, style: .continuous))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(item.category.displayName): \(item.title). \(item.subtitle)\(item.isDone ? ". \(item.category.doneLabel)" : "")")
+        }
+        .padding(.horizontal, Metrics.margin)
+    }
+
+    private func height(of row: LibraryLayout.Row<Item>) -> CGFloat {
+        if row.isLead { return columns > 2 ? 360 : 232 }
+        return row.items.count < columns ? 150 : 214
     }
 }
 
@@ -28,6 +123,9 @@ struct FilterBar: View {
     @Binding var selection: LibraryFilter
     let items: [Item]
     var collections: [ItemCollection] = []
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var tabs
 
     private var categoriesInUse: [ItemCategory] {
         AppConfig.categoryOrder.filter { category in items.contains { $0.category == category } }
@@ -36,127 +134,238 @@ struct FilterBar: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    chip(.all, title: "All", symbol: nil, count: items.count)
+                HStack(spacing: 22) {
+                    tab(.all, title: "All", count: items.count)
                     if items.contains(where: \.isFavorite) {
-                        chip(.favorites, title: "Favorites", symbol: "star.fill", count: items.filter(\.isFavorite).count)
+                        tab(.favorites, title: "Favorites", symbol: "star.fill", count: items.filter(\.isFavorite).count)
                     }
                     // What people name themselves comes before what was sorted for them.
                     ForEach(collections) { collection in
-                        chip(.collection(collection.id), title: collection.name, symbol: "rectangle.stack",
-                             count: items.filter { $0.collections?.contains { $0.id == collection.id } == true }.count)
+                        tab(.collection(collection.id), title: collection.name,
+                            count: items.filter { $0.collections?.contains { $0.id == collection.id } == true }.count)
                     }
                     ForEach(categoriesInUse) { category in
-                        chip(.category(category), title: category.pluralName, symbol: category.symbolName,
-                             count: items.filter { $0.category == category }.count)
+                        tab(.category(category), title: category.pluralName, count: items.filter { $0.category == category }.count)
                     }
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, Metrics.margin)
+                .animation(reduceMotion ? Feel.calm : Feel.select, value: selection)
             }
-            // Bring a chip that was cut off fully into view.
+            // Bring a tab that was cut off fully into view.
             .onChange(of: selection) { _, new in withAnimation(.snappy) { proxy.scrollTo(new, anchor: .center) } }
         }
+        .background(alignment: .bottom) { Hairline() }
         .sensoryFeedback(.selection, trigger: selection)
     }
 
-    private func chip(_ filter: LibraryFilter, title: String, symbol: String?, count: Int) -> some View {
+    private func tab(_ filter: LibraryFilter, title: String, symbol: String? = nil, count: Int) -> some View {
         let isSelected = selection == filter
         return Button {
             selection = filter
         } label: {
-            HStack(spacing: 6) {
-                if let symbol { Image(systemName: symbol).imageScale(.small) }
-                Text(title)
-                Text("\(count)")
-                    .monospacedDigit()
-                    .foregroundStyle(isSelected ? AnyShapeStyle(Color.page.opacity(0.7)) : AnyShapeStyle(.secondary))
+            HStack(alignment: .top, spacing: 3) {
+                HStack(spacing: 5) {
+                    if let symbol { Image(systemName: symbol).imageScale(.small) }
+                    Text(title)
+                }
+                .font(.display(.title2))
+                if isSelected { Text("\(count)").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Color.inkSecondary).transition(.opacity) }
             }
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .foregroundStyle(isSelected ? Color.page : Color.primary)
-            .background {
-                Capsule().fill(isSelected ? Color.primary : Color.panel)
-            }
+            .foregroundStyle(isSelected ? Color.ink : Color.inkSecondary)
+            .frame(minHeight: 48)
+            .overlay(alignment: .bottom) { if isSelected { underline } }
+            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(FadeStyle())
         .id(filter)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(count)")
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    @ViewBuilder
+    private var underline: some View {
+        let isStrong = contrast == .increased
+        let line = (isStrong ? Color.ink : .brand).frame(height: isStrong ? 4 : 3)
+        if reduceMotion { line } else { line.matchedGeometryEffect(id: "line", in: tabs) }
+    }
+}
+
+/// Groceries, search and adding, within reach of a thumb.
+struct HomeBar: View {
+    nonisolated static let height: CGFloat = 60
+
+    /// Nil hides groceries.
+    let groceries: Int?
+    let onGroceries: () -> Void
+    let onSearch: () -> Void
+    let onAdd: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let groceries {
+                Button(action: onGroceries) {
+                    Image(systemName: "cart")
+                        .font(.system(size: 20, weight: .medium))
+                        .frame(width: 56, height: 56)
+                        .overlay(alignment: .topTrailing) {
+                            if groceries > 0 { badge(groceries) }
+                        }
+                        .contentShape(.capsule)
+                }
+                .modifier(FloatingCapsule())
+                .accessibilityLabel("Groceries")
+                .accessibilityValue(groceries > 0 ? "\(groceries) to buy" : "")
+                .accessibilityIdentifier("groceriesButton")
+                .accessibilityShowsLargeContentViewer { Label("Groceries", systemImage: "cart") }
+            }
+            Button(action: onSearch) {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass").fontWeight(.medium)
+                    Text("Search your saves").lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Color.inkSecondary)
+                .padding(.horizontal, 20)
+                .frame(maxWidth: .infinity)
+                .frame(height: 56)
+                .contentShape(.capsule)
+            }
+            .modifier(FloatingCapsule())
+            .accessibilityLabel("Search your saves")
+            .accessibilityIdentifier("searchButton")
+            .accessibilityShowsLargeContentViewer { Label("Search", systemImage: "magnifyingglass") }
+            Button(action: onAdd) {
+                Image(systemName: "plus").font(.system(size: 21, weight: .medium)).frame(width: 56, height: 56).contentShape(.capsule)
+            }
+            .modifier(FloatingCapsule())
+            .accessibilityLabel("Add Link")
+            .accessibilityIdentifier("addButton")
+            .accessibilityShowsLargeContentViewer { Label("Add Link", systemImage: "plus") }
+        }
+        .buttonStyle(FadeStyle())
+        .foregroundStyle(Color.ink)
+        // Bars don't grow with text. Touching and holding shows the label large instead.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .frame(maxWidth: 520)
+        .padding(.horizontal, 16)
+        .frame(height: Self.height, alignment: .top)
+    }
+
+    private func badge(_ count: Int) -> some View {
+        Text("\(count)")
+            .font(.system(size: 11, weight: .bold).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 5)
+            .frame(minWidth: 18, minHeight: 18)
+            .background(Color.brand, in: .capsule)
+            .offset(x: -7, y: 8)
     }
 }
 
 /// First-run screen: teaches the one gesture that matters.
 struct EmptyLibraryView: View {
     @Environment(InstagramInbox.self) private var instagram
-    var onAdd: () -> Void
-    var onConnectInstagram: () -> Void
+    let topInset: CGFloat
+    @Binding var heroIsPast: Bool
+    let onAdd: () -> Void
+    let onSample: () -> Void
+    let onConnectInstagram: () -> Void
+
+    /// How far the picture of the share sheet reaches into the hero.
+    private static let overlap: CGFloat = 76
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 28) {
-                VStack(spacing: 12) {
-                    Image(systemName: "square.and.arrow.down.on.square")
-                        .font(.system(size: 52, weight: .light))
-                        .foregroundStyle(.tint)
-                    Text("Share it to yourself")
-                        .font(.display(.title2))
-                    Text("Recipes, restaurants, things to buy and trips to take. Save them from any app and ShareMe sorts them for you.")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
+            VStack(alignment: .leading, spacing: 0) {
+                hero
+                ShareRowPicture().padding(.top, -Self.overlap)
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("Don’t see it? Swipe to the end of the row and tap More.\n\nOften only the link comes across. Add the text with a screenshot or a paste to get the ingredients and steps.")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.inkSecondary)
+                    buttons
                 }
-                .padding(.top, 40)
-
-                VStack(alignment: .leading, spacing: 18) {
-                    StepRow(number: 1, symbol: "square.and.arrow.up", text: "Tap **Share** on a reel, video or web page.")
-                    StepRow(number: 2, symbol: "app.badge", text: "Choose **ShareMe**. Scroll the app row and tap More if you don’t see it.")
-                    StepRow(number: 3, symbol: "checklist", text: "It appears here, with ingredients, maps and prices pulled out.")
-                }
-                .padding(20)
-                .background(Color.panel, in: .rect(cornerRadius: Metrics.cardRadius, style: .continuous))
-
-                Button(action: onAdd) {
-                    Label("Paste a Link", systemImage: "doc.on.clipboard")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .accessibilityIdentifier("emptyAddButton")
-
-                if instagram.isAvailable, !instagram.isConnected {
-                    Button(action: onConnectInstagram) {
-                        Label("Save by Sending on Instagram", systemImage: "paperplane").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .padding(.top, -16)
-                    .accessibilityIdentifier("emptyInstagramButton")
-                }
+                .padding(.horizontal, Metrics.margin)
+                .padding(.top, 22)
+                .padding(.bottom, 24)
+                .frame(maxWidth: Metrics.textWidth, alignment: .leading)
             }
-            .padding(.horizontal, 24)
-            .frame(maxWidth: 520)
-            .frame(maxWidth: .infinity)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .barOverHero(title: AppInfo.name, look: heroIsPast ? nil : .brand)
+    }
+
+    private var hero: some View {
+        let barBottom = topInset
+        return VStack(alignment: .leading, spacing: 16) {
+            Text(AppInfo.name).font(.name(29)).frame(height: 44)
+            NameText(text: "Your next dinner starts with Share", size: 64, line: 58, tracking: -1.5, ink: .white)
+            Text("On a reel, a video or a web page, tap Share, then \(AppInfo.name).").fontWeight(.medium)
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: Metrics.textWidth, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Metrics.margin)
+        // In line with the button in the bar.
+        .padding(.top, max(topInset - 44, 0))
+        .padding(.bottom, Self.overlap + 56)
+        .background {
+            // Tall enough to stay behind the clock when pulled down.
+            Color.brand.padding(.top, -600)
+        }
+        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY <= barBottom } action: { heroIsPast = $0 }
+    }
+
+    private var buttons: some View {
+        VStack(spacing: 0) {
+            Button(action: onAdd) { ActionLabel("Paste a Link", symbol: "link") }
+                .buttonStyle(.main)
+                .accessibilityIdentifier("emptyAddButton")
+                .padding(.bottom, 8)
+            Button(action: onSample) { OptionLabel(text: "Try a Sample Recipe", symbol: "fork.knife", leadsOn: false) }
+                .buttonStyle(.option)
+                .accessibilityIdentifier("sampleRecipeButton")
+            if instagram.isAvailable, !instagram.isConnected {
+                Button(action: onConnectInstagram) { OptionLabel(text: "Save by Sending on Instagram", symbol: "paperplane") }
+                    .buttonStyle(.option)
+                    .accessibilityIdentifier("emptyInstagramButton")
+            }
         }
     }
 }
 
-private struct StepRow: View {
-    let number: Int
-    let symbol: String
-    let text: LocalizedStringKey
-
+/// The app row of the share sheet, with only our own icon drawn in.
+private struct ShareRowPicture: View {
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol)
-                .font(.title3)
-                .foregroundStyle(.tint)
-                .frame(width: 32)
-            Text(text)
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .top, spacing: 12) {
+            app("Messages") { Self.tile }
+            app("Mail") { Self.tile }
+            app(AppInfo.name, isOurs: true) { Color(hex: 0xF6CF45).overlay { AppMark().fill(Color(hex: 0xC5321A)) } }
+            app("Notes") { Self.tile }
+            app("More") { Self.tile.overlay { Image(systemName: "ellipsis").foregroundStyle(Color.ink) } }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text("Step \(number). ") + Text(text))
+        .padding(.leading, 15)
+        .padding(.vertical, 16)
+        .fixedSize()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(light: 0xFFFFFF, dark: 0x1A1A1C))
+        .clipShape(.rect(topLeadingRadius: 22, bottomLeadingRadius: 22, style: .continuous))
+        .shadow(color: .black.opacity(0.18), radius: 20, y: 8)
+        .padding(.leading, Metrics.margin)
+        // A picture: the words around it say the same.
+        .dynamicTypeSize(.large)
+        .accessibilityHidden(true)
+    }
+
+    private static let tile = Color(light: 0xD3D3D8, dark: 0x3A3A3D)
+
+    private func app(_ name: String, isOurs: Bool = false, @ViewBuilder icon: () -> some View) -> some View {
+        VStack(spacing: 6) {
+            icon().frame(width: 60, height: 60).clipShape(.rect(cornerRadius: 14, style: .continuous))
+            Text(name).font(.system(size: 12, weight: isOurs ? .bold : .regular)).foregroundStyle(Color.ink).lineLimit(1).frame(maxWidth: 66)
+        }
+        .frame(width: 60)
     }
 }
 

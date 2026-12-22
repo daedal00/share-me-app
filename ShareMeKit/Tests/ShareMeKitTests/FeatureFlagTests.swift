@@ -13,9 +13,27 @@ final class FeatureFlagTests: XCTestCase {
         XCTAssertTrue(set.isOn(.picks))
     }
 
+    /// What someone gets from the App Store before our service has said anything, or if there isn't one.
+    func testReleaseDefaults() {
+        let release = FeatureSet(build: .release)
+        XCTAssertEqual(Feature.allCases.filter { !release.isOn($0) }, [.instagram, .pro, .welcomeOffer, .suggestions])
+        XCTAssertEqual(FeatureSet(), release, "forgetting to say which build it is must not turn anything on")
+        XCTAssertEqual(Feature.allCases.filter { !FeatureSet(build: .development).isOn($0) }, [.welcomeOffer, .suggestions])
+    }
+
+    func testOnlyOurServiceTurnsThemOnInRelease() {
+        for feature in [Feature.instagram, .pro, .welcomeOffer, .suggestions] {
+            XCTAssertFalse(FeatureSet(build: .release, own: [feature: true]).isOn(feature), feature.rawValue)
+            XCTAssertTrue(FeatureSet(build: .release, hosted: [feature: true]).isOn(feature), feature.rawValue)
+            XCTAssertTrue(FeatureSet(build: .release, hosted: [feature: true], own: [:]).isOn(feature), feature.rawValue)
+        }
+        // Their server may not have Instagram set up.
+        XCTAssertFalse(FeatureSet(build: .release, hosted: [.instagram: true], own: [.instagram: false]).isOn(.instagram))
+    }
+
     func testOwnServerCantUnlockPro() throws {
         let reply = try XCTUnwrap(FeatureSet.decodeRemote(Data(#"{"features":{"pro":false,"picks":false}}"#.utf8)))
-        var set = FeatureSet(own: reply)
+        var set = FeatureSet(build: .development, own: reply)
         XCTAssertTrue(set.isOn(.pro), "someone's own server gave away Pro")
         XCTAssertFalse(set.isOn(.picks), "it still decides everything else")
         set.hosted = [.pro: false, .catchUp: false]

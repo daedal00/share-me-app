@@ -74,14 +74,15 @@ enum Reminders {
         for week in 0..<weeksAhead {
             guard let next = Calendar.current.nextDate(after: date, matching: DateComponents(hour: 18, minute: 0, weekday: 5), matchingPolicy: .nextTime) else { return }
             date = next
-            let picks = Rediscovery.reminderPicks(from: candidates, now: next).compactMap { titles[$0.id] }
+            let ids = Rediscovery.reminderPicks(from: candidates, now: next).map(\.id)
+            let picks = ids.compactMap { titles[$0] }
             guard let first = picks.first else { continue }
             let content = UNMutableNotificationContent()
             content.title = picks.count == 1 ? "Something you saved is waiting" : "\(picks.count) things you saved are waiting"
             content.body = picks.count == 1 ? first : picks.joined(separator: " · ")
             content.sound = .default
             content.categoryIdentifier = category
-            content.userInfo = [catchUpKey: true]
+            content.userInfo = [catchUpKey: ids.map(\.uuidString)]
             let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: next)
             try? await center.add(UNNotificationRequest(identifier: weekly + "\(week)", content: content,
                                                         trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
@@ -94,16 +95,17 @@ enum Reminders {
 @Observable
 final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     var itemToOpen: UUID?
-    var showsCatchUp = false
+    /// What the weekly notification named.
+    var catchUpOn: [UUID]?
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler done: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
         let item = (info[Reminders.itemKey] as? String).flatMap(UUID.init(uuidString:))
-        let catchUp = info[Reminders.catchUpKey] as? Bool == true
+        let catchUp = (info[Reminders.catchUpKey] as? [String])?.compactMap(UUID.init(uuidString:))
         Task { @MainActor in
             if let item { itemToOpen = item }
-            if catchUp { showsCatchUp = true }
+            if let catchUp { catchUpOn = catchUp }
         }
         done() // the system expects this on the thread it called on
     }

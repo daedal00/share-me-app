@@ -324,6 +324,7 @@ final class RegressionTests: XCTestCase {
         XCTAssertEqual(item.category, .recipe)
         XCTAssertEqual(item.title, "Eggs, avocado & chili flakes")
         XCTAssertEqual(RecipeParser.dishName(from: ["1 1/2 cups of flour", "a pinch of salt"]), "Flour & salt")
+        XCTAssertEqual(RecipeParser.dishName(from: ["1 or 2 chiles", "2 to 3 cups rice", "orzo"]), "Chiles, rice & orzo")
     }
 
     func testPlaceSummaryDropsPinAndLink() {

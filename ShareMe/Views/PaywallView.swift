@@ -1,9 +1,10 @@
+import SwiftData
 import SwiftUI
 import ShareMeKit
 
-/// Why the paywall opened, so it can lead with what the person was trying to do.
+/// Why the paywall opened, so it can lead with what the person was trying to do. `saves` is the one time it opens by itself.
 enum PaywallReason: String, Identifiable {
-    case onboarding, settings, groceries, scaling, deepRead, suggestions
+    case saves, settings, groceries, scaling, deepRead, suggestions
 
     var id: String { rawValue }
 
@@ -13,7 +14,7 @@ enum PaywallReason: String, Identifiable {
         case .scaling: return "Cook for any number"
         case .deepRead: return "Read more of what you save"
         case .suggestions: return "Just your saves"
-        case .onboarding, .settings:
+        case .saves, .settings:
             switch AppConfig.interests.first {
             case .recipe: return "Cook what you save"
             case nil, .place, .product, .trip, .idea: return "Get more from what you save"
@@ -22,28 +23,26 @@ enum PaywallReason: String, Identifiable {
     }
 }
 
-struct ProFeature: Identifiable {
-    let symbol: String
+/// What Pro adds. Only things that work in this build: Deep Read needs a server, so without one it isn't sold.
+private struct ProFeature: Identifiable {
+    let reason: PaywallReason
     let title: String
     let detail: String
     var id: String { title }
 
-    /// Only things that work in this build. Deep Read needs a server, so without one it isn't sold.
     @MainActor
     static func all(removesSuggestions: Bool) -> [ProFeature] {
-        var features = [
-            ProFeature(symbol: "person.2", title: "Recipe scaling", detail: "Halve, double or triple the ingredients."),
-        ]
+        var features: [ProFeature] = []
         if Features.isOn(.groceries) {
-            features.insert(
-            ProFeature(symbol: "cart", title: "Combined grocery list", detail: "Add several recipes. Amounts are totaled and sorted by aisle."), at: 0)
+            features.append(ProFeature(reason: .groceries, title: "Combined grocery list", detail: "One list for every recipe, added up and sorted by aisle."))
         }
+        features.append(ProFeature(reason: .scaling, title: "Recipe scaling", detail: "Halve, double or triple any recipe."))
         if Features.isOn(.deepRead), AppConfig.hostedURL != nil {
-            features.append(ProFeature(symbol: "text.viewfinder", title: "Automatic Deep Read",
-                                       detail: "Posts with messy captions are sorted out for you by AI, up to 300 a month. It asks before the first one."))
+            features.append(ProFeature(reason: .deepRead, title: "Automatic Deep Read",
+                                       detail: "AI reads text that’s hard to follow, up to 300 posts a month. It asks before the first one."))
         }
         if removesSuggestions {
-            features.append(ProFeature(symbol: "xmark.circle", title: "No sponsored suggestions", detail: "Only the things you saved."))
+            features.append(ProFeature(reason: .suggestions, title: "No sponsored suggestions", detail: "No sponsored suggestions under your saves."))
         }
         return features
     }
@@ -55,6 +54,7 @@ struct PaywallView: View {
     let reason: PaywallReason
     @Environment(SuggestionStore.self) private var suggestions
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(ProStore.self) private var store
     @State private var selected: ProPlan = .yearly
 
@@ -64,56 +64,83 @@ struct PaywallView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("ShareMe Pro")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.tint)
-                        Text(reason.headline)
-                            .font(.display(.largeTitle))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    VStack(alignment: .leading, spacing: 18) {
-                        ForEach(ProFeature.all(removesSuggestions: suggestions.hasAny)) { feature in
-                            FeatureRow(feature: feature)
-                        }
-                    }
-
+                VStack(alignment: .leading, spacing: 24) {
+                    NameText(text: reason.headline, size: 46, line: 43)
+                    whatYouGet
                     if store.isPro {
-                        Label("You have ShareMe Pro", systemImage: "checkmark.circle.fill")
-                            .font(.headline)
-                            .foregroundStyle(.green)
+                        Label("You have \(AppInfo.name) Pro", systemImage: "checkmark").font(.headline).foregroundStyle(Color.done)
                     } else if offers.isEmpty {
                         unavailable
                     } else {
-                        VStack(spacing: 10) {
-                            ForEach(offers) { offer in
-                                PlanCard(offer: offer, isSelected: offer.plan == selected) { selected = offer.plan }
-                            }
-                        }
-                        .sensoryFeedback(.selection, trigger: selected)
-                        if let days = offer?.trialDays, let price = offer?.price {
-                            TrialTimeline(days: days, price: price)
-                        }
+                        plans
                     }
+                    // Pinned, it would cover most of a screen with text this large.
+                    if typeSize.isAccessibilitySize, !store.isPro { footer }
                 }
-                .padding(24)
-                .frame(maxWidth: 560)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
+                .frame(maxWidth: Metrics.textWidth)
                 .frame(maxWidth: .infinity)
-                .animation(.snappy, value: selected)
             }
             .background(Color.page)
-            .safeAreaInset(edge: .bottom) { if !store.isPro { footer } }
+            .safeAreaInset(edge: .bottom) {
+                if !typeSize.isAccessibilitySize, !store.isPro { footer.padding(.horizontal, 24).frame(maxWidth: .infinity).background(Color.page) }
+            }
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                    Button { dismiss() } label: { BarIcon(symbol: "xmark", look: nil, resting: .panel) }
                         .accessibilityLabel("Close")
                         .accessibilityIdentifier("closePaywall")
                 }
             }
             .task { await store.loadProducts() }
+            .onAppear {
+                // Seen after the fifth save, so it needn't come up by itself any more.
+                if AppConfig.savesMade >= SalesMoment.saves, !store.offers.isEmpty { AppConfig.salesScreenShown = true }
+            }
             .storeMessage(store)
+        }
+    }
+
+    // MARK: Parts
+
+    @ViewBuilder
+    private var whatYouGet: some View {
+        let features = ProFeature.all(removesSuggestions: suggestions.hasAny)
+        switch reason {
+        case .deepRead, .suggestions:
+            VStack(spacing: 0) {
+                // What they tapped goes first.
+                ForEach(features.filter { $0.reason == reason } + features.filter { $0.reason != reason }) { TipRow(title: $0.title, detail: $0.detail) }
+            }
+        case .saves, .settings, .groceries, .scaling:
+            VStack(alignment: .leading, spacing: 14) {
+                let showsList = reason != .scaling && Features.isOn(.groceries)
+                if showsList { GroceryExample() } else { ScalingExample() }
+                Text(features.map { showsList && $0.reason == .groceries ? "Amounts added up and sorted by aisle." : $0.detail }.joined(separator: "\n")).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var plans: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        layout {
+            ForEach(offers) { offer in
+                PlanTile(offer: offer, isSelected: offer.plan == selected) { selected = offer.plan }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true) // as tall as the taller one
+        .sensoryFeedback(.selection, trigger: selected)
+        VStack(alignment: .leading, spacing: 14) {
+            if let days = offer?.trialDays, let price = offer?.price, let period = offer?.period {
+                TrialTimeline(days: days, price: price, period: period)
+            }
+            Text("To cancel, open the Settings app, tap your name, then Subscriptions.\(offer?.trialDays == nil ? "" : " Cancel at least a day before the trial ends and you pay nothing.")")
+                .font(.subheadline)
+                .foregroundStyle(Color.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -124,45 +151,122 @@ struct PaywallView: View {
                 Text("Loading prices…")
             } else {
                 Text("Prices aren’t available right now.")
-                Button("Try Again") { Task { await store.loadProducts() } }
+                Button("Try Again") { Task { await store.loadProducts() } }.buttonStyle(WordButtonStyle(fills: false))
             }
         }
         .font(.callout)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.inkSecondary)
     }
 
     private var footer: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 6) {
             if let offer {
                 Button {
                     Task { if await store.purchase(offer.plan) { dismiss() } }
                 } label: {
-                    Group {
-                        if store.isPurchasing { ProgressView() } else { Text(offer.trialDays == nil ? "Subscribe" : "Start Free Trial") }
-                    }
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 28)
+                    ActionLabel(store.isPurchasing ? "Waiting for the App Store…" : offer.trialDays == nil ? "Subscribe" : "Start Free Trial",
+                                isBusy: store.isPurchasing, spinner: .white)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(store.isPurchasing)
+                .buttonStyle(ActionButtonStyle(kind: .main, height: 56))
+                .busy(store.isPurchasing)
                 .accessibilityIdentifier("purchaseButton")
-
                 Text(offer.terms)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.inkSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
             }
             LegalLinks()
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 12)
-        .frame(maxWidth: 560)
-        .frame(maxWidth: .infinity)
-        .background(.bar)
+        .padding(.top, 10)
+        .frame(maxWidth: Metrics.textWidth)
     }
 }
+
+// MARK: - What it does, shown
+
+/// The start of a combined list: their own, once two recipes are on it, or an example.
+private struct GroceryExample: View {
+    @Query(sort: \GroceryEntry.createdAt) private var entries: [GroceryEntry]
+
+    private struct Line: Identifiable {
+        let amount: String
+        let name: String
+        let source: String
+        var id: String { name }
+    }
+
+    private static let example = [Line(amount: "1¼ cups", name: "Butter", source: "Orzo + cookies"),
+                                  Line(amount: "1", name: "Lemon", source: "Orzo"), Line(amount: "2", name: "Eggs", source: "Cookies")]
+
+    private var lines: [Line] {
+        let open = entries.filter { !$0.isChecked && $0.recipeID != nil }
+        guard Set(open.map(\.recipeID)).count > 1 else { return Self.example }
+        let titles = Dictionary(open.map { ($0.id, ShortTitle.make($0.recipeTitle ?? "")) }, uniquingKeysWith: { first, _ in first })
+        let lines = GroceryList.rows(from: open.map { GroceryList.Entry(id: $0.id, text: $0.text) }).map { row in
+            let recipes = Set(row.entryIDs.compactMap { titles[$0] })
+            return (count: recipes.count, line: Line(amount: row.amount ?? "", name: row.title, source: recipes.count > 1 ? "\(recipes.count) recipes" : recipes.first ?? ""))
+        }
+        // The ones that were added up say the most.
+        return (lines.filter { $0.count > 1 } + lines.filter { $0.count <= 1 }).prefix(3).map(\.line)
+    }
+
+    var body: some View {
+        let lines = lines
+        PaperList {
+            ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
+                PaperRow(amount: line.amount, name: line.name, note: line.source, isLast: index == lines.count - 1)
+            }
+        }
+    }
+}
+
+private struct ScalingExample: View {
+    var body: some View {
+        PaperList {
+            PaperRow(amount: "1 cup", name: "Orzo", note: "Serves 2", isLast: false)
+            PaperRow(amount: "2 cups", name: "Orzo", note: "Serves 4", isLast: true)
+        }
+    }
+}
+
+private struct PaperList<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) { content }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 5)
+            .foregroundStyle(Color(hex: Paper.lemon.ink))
+            .background(Color(hex: Paper.lemon.color), in: .rect(cornerRadius: 18, style: .continuous))
+    }
+}
+
+private struct PaperRow: View {
+    let amount: String
+    let name: String
+    let note: String
+    let isLast: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        layout {
+            Text(amount).fontWeight(.semibold).frame(width: typeSize.isAccessibilitySize ? nil : 72, alignment: .leading)
+            Text(name).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            Text(note).font(.subheadline).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+        .overlay(alignment: .bottom) {
+            if !isLast { Color(hex: Paper.lemon.ink).opacity(0.25).frame(height: 1) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Prices
 
 extension PlanOffer {
     var terms: String {
@@ -172,7 +276,7 @@ extension PlanOffer {
     }
 }
 
-/// Shown once, right after the first paywall is closed. No countdown and no wheel to spin: the price is real,
+/// Shown once, right after the first paywall is closed, and only while its own switch is on. No countdown and no wheel to spin: the price is real,
 /// it renews at the same price, and "only once" is literally how it works.
 struct WelcomeOfferView: View {
     @Environment(\.dismiss) private var dismiss
@@ -185,112 +289,69 @@ struct WelcomeOfferView: View {
 
     var body: some View {
         if let offer = store.offers[.welcome] {
-            VStack(spacing: 20) {
-                VStack(spacing: 8) {
-                    Text("A welcome price")
-                        .font(.display(.title))
-                    Text(saving.map { "ShareMe Pro for \($0)% less than the regular yearly plan, for as long as you stay subscribed. We only offer this once." }
-                         ?? "We only offer this once.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 28)
-
-                VStack(spacing: 2) {
-                    Text("\(offer.price) per \(offer.period)")
-                        .font(.system(.largeTitle, weight: .bold))
-                    if let regular = store.offers[.yearly]?.price {
-                        Text("Regular price \(regular) per year").font(.footnote).foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    PageTitle("A welcome price", saving.map { "\(AppInfo.name) Pro for \($0)% less than the regular yearly plan, for as long as you stay subscribed. We only offer this once." }
+                              ?? "We only offer this once.")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(offer.price) per \(offer.period)").font(.title.bold())
+                        if let regular = store.offers[.yearly]?.price {
+                            Text("Regular price \(regular) per year").font(.subheadline).foregroundStyle(Color.inkSecondary)
+                        }
                     }
-                }
-
-                VStack(spacing: 10) {
-                    Button {
-                        Task { if await store.purchase(.welcome) { dismiss() } }
-                    } label: {
-                        Text("Subscribe").font(.headline).frame(maxWidth: .infinity, minHeight: 28)
+                    VStack(spacing: 10) {
+                        Button("Subscribe") { Task { if await store.purchase(.welcome) { dismiss() } } }
+                            .buttonStyle(.main)
+                            .busy(store.isPurchasing)
+                        Button("No Thanks") { dismiss() }
+                            .buttonStyle(.quiet)
+                            .accessibilityIdentifier("declineOffer")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .disabled(store.isPurchasing)
-
-                    Button("No Thanks") { dismiss() }
-                        .font(.headline)
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("declineOffer")
-                }
-
-                VStack(spacing: 10) {
-                    Text("No free trial. \(offer.terms)")
+                    Text("No free trial. \(offer.terms) To cancel, open the Settings app, tap your name, then Subscriptions.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
+                        .foregroundStyle(Color.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    LegalLinks()
+                    LegalLinks().frame(maxWidth: .infinity)
                 }
+                .padding(24)
+                .padding(.top, 8)
+                .frame(maxWidth: Metrics.textWidth)
+                .frame(maxWidth: .infinity)
             }
-            .padding(24)
-            .frame(maxWidth: 480)
+            .scrollBounceBehavior(.basedOnSize)
             .storeMessage(store)
         }
     }
 }
 
-private struct FeatureRow: View {
-    let feature: ProFeature
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            Image(systemName: feature.symbol)
-                .font(.title2)
-                .foregroundStyle(.tint)
-                .frame(width: 34)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(feature.title).font(.headline)
-                Text(feature.detail).font(.subheadline).foregroundStyle(.secondary)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct PlanCard: View {
+private struct PlanTile: View {
     let offer: PlanOffer
     let isSelected: Bool
     let action: () -> Void
+    @ScaledMetric(relativeTo: .largeTitle) private var priceSize: CGFloat = 40
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.title2)
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(offer.plan == .monthly ? "Monthly" : "Yearly").font(.subheadline.weight(.medium))
-                    if let trialDays = offer.trialDays {
-                        Text("\(trialDays) days free first").font(.footnote).foregroundStyle(.secondary)
-                    }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(offer.plan == .monthly ? "Monthly" : "Yearly").font(.headline)
+                    Spacer(minLength: 4)
+                    CheckCircle(isOn: isSelected, size: 24)
                 }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(offer.price) / \(offer.period)").font(.title3.weight(.semibold))
-                    if let monthly = offer.monthlyEquivalent {
-                        Text("\(monthly) a month").font(.footnote).foregroundStyle(.secondary)
-                    }
+                // What's charged is larger than anything else about the price, as Apple asks.
+                Text(offer.price).font(.name(priceSize)).lineLimit(1).minimumScaleFactor(0.6).padding(.top, 4)
+                Text("a \(offer.period)").font(.subheadline)
+                if let monthly = offer.monthlyEquivalent {
+                    Text("\(monthly) a month").font(.subheadline).foregroundStyle(Color.inkSecondary)
+                }
+                if let trialDays = offer.trialDays {
+                    Text("\(trialDays) days free first").font(.subheadline.weight(.semibold)).padding(.top, 6)
                 }
             }
-            .padding(16)
-            .background(Color.panel, in: .rect(cornerRadius: Metrics.cardRadius, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
-                    .strokeBorder(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), lineWidth: 2)
-            }
-            .contentShape(.rect)
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(Color.ink)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TileStyle(isSelected: isSelected))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -300,31 +361,26 @@ private struct PlanCard: View {
 private struct TrialTimeline: View {
     let days: Int
     let price: String
+    let period: String
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            row("lock.open", "Today", "Everything in Pro is on. You pay nothing.", last: false)
+        VStack(alignment: .leading, spacing: 8) {
+            row("Today", "Everything in Pro is on. You pay nothing.")
             if days > TrialReminder.daysBefore {
-                row("bell", "Day \(days - TrialReminder.daysBefore)", "We remind you, if you allow notifications.", last: false)
+                row("Day \(days - TrialReminder.daysBefore)", "We remind you, if you allow notifications.")
             }
-            row("creditcard", "Day \(days)", "You’re charged \(price) for the year, unless you’ve cancelled.", last: true)
+            row("Day \(days)", "You’re charged \(price) for the \(period), unless you’ve cancelled.")
         }
     }
 
-    private func row(_ symbol: String, _ title: String, _ detail: String, last: Bool) -> some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(spacing: 4) {
-                Image(systemName: symbol).font(.body.weight(.medium)).foregroundStyle(.tint).frame(width: 34, height: 24)
-                if !last { Capsule().fill(.quaternary).frame(width: 2).frame(maxHeight: .infinity) }
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(detail).font(.subheadline).foregroundStyle(.secondary)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.bottom, last ? 0 : 18)
+    private func row(_ title: String, _ detail: String) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        return layout {
+            Text(title).fontWeight(.semibold).frame(minWidth: 56, alignment: .leading)
+            Text(detail).fixedSize(horizontal: false, vertical: true)
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .font(.callout)
         .accessibilityElement(children: .combine)
     }
 }
@@ -333,18 +389,20 @@ private struct LegalLinks: View {
     @Environment(ProStore.self) private var store
 
     var body: some View {
-        HStack(spacing: 18) {
-            Button("Restore Purchases") { Task { await store.restore() } }
-            Link("Terms", destination: AppConfig.termsURL)
-            if let privacy = AppConfig.privacyURL { Link("Privacy", destination: privacy) }
+        ActionRow {
+            Button("Restore Purchases") { Task { await store.restore() } }.frame(minWidth: 44, minHeight: 44)
+            Link("Terms", destination: AppConfig.termsURL).frame(minWidth: 44, minHeight: 44)
+            if let privacy = AppConfig.privacyURL { Link("Privacy", destination: privacy).frame(minWidth: 44, minHeight: 44) }
         }
+        .buttonStyle(FadeStyle())
         .font(.footnote)
+        .foregroundStyle(Color.ink)
     }
 }
 
 private extension View {
     func storeMessage(_ store: ProStore) -> some View {
-        alert("ShareMe Pro", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
+        alert("\(AppInfo.name) Pro", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(store.message ?? "")

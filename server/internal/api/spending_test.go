@@ -266,3 +266,21 @@ func TestTextAnswersFollowTheSameRules(t *testing.T) {
 		t.Errorf("hanging up: %d calls, month %d, day %d", calls.Load(), month, day)
 	}
 }
+
+// One person trying over and over while the model is down must not use up everyone's day.
+func TestRepeatedFailuresStopCountingAsOurs(t *testing.T) {
+	s, _, used := spendingServer(t, Limits{FreeMonthly: 5, Daily: 50}, failWith(500))
+	for i := range 40 {
+		post(s, fmt.Sprintf(`{"text":"%d: a long enough caption about lemon orzo with parmesan and basil"}`, i), "X-App-Transaction", "app-ann")
+	}
+	if month, day := used("ann"); month != 5 || day != maxFailures+5 {
+		t.Errorf("month %d, day %d", month, day)
+	}
+}
+
+func TestBusyIsNotCharged(t *testing.T) {
+	s := &Server{Extractor: fakeExtractor{err: extract.ErrBusy}, Open: true, Logger: quiet}
+	if rec := post(s, `{"text":"a"}`); rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
+		t.Errorf("got %d", rec.Code)
+	}
+}

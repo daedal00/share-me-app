@@ -47,7 +47,10 @@ final class ShareModel {
     }
 
     var phase: Phase = .reading
-    var preview: ParsedItem?
+    var preview: ParsedItem? {
+        didSet { glance = preview.map { Glance($0) } }
+    }
+    private(set) var glance: Glance?
     var category: ItemCategory?
     /// The page hasn't said anything yet. If it can't be reached now, the app finds out later.
     var isLooking = true

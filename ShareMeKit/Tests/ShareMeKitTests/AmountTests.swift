@@ -57,6 +57,24 @@ final class AmountTests: XCTestCase {
         }
     }
 
+    func testUnscaledLinesSaySoOnlyWhenItMatters() {
+        XCTAssertEqual(IngredientLine("1 or 2 chiles").scalingNote(for: 0.5), "Amount for 1×")
+        XCTAssertNil(IngredientLine("1 or 2 chiles").scalingNote(for: 1))
+        XCTAssertNil(IngredientLine("2 cups flour").scalingNote(for: 2))
+        XCTAssertNil(IngredientLine("a handful of basil").scalingNote(for: 3))
+        // The UI test relies on this caption.
+        let parsed = RecipeParser.split("Ingredients: 2 eggs, 1 or 2 chiles, 1 avocado. Toast the bread and smash the avocado on top.")
+        XCTAssertEqual(parsed?.recipe.ingredients, ["2 eggs", "1 or 2 chiles", "1 avocado"])
+    }
+
+    func testTheNoteGoesAlongToGroceries() {
+        let lines = ["1 or 2 chiles, sliced", "Juice of 1 lemon", "2 cups flour"].map { IngredientLine($0).scaledWithNote(by: 2) }
+        XCTAssertEqual(lines, ["1 or 2 chiles, sliced (amount for 1×)", "Juice of 1 lemon (amount for 1×)", "4 cups flour"])
+        let rows = GroceryList.rows(from: (lines + ["1 lemon"]).map { GroceryList.Entry(id: UUID(), text: $0) })
+        XCTAssertEqual(rows.map(\.title), [lines[0], lines[1], "Flour", "Lemon"])
+        XCTAssertEqual(IngredientLine("1 or 2 chiles").scaledWithNote(by: 1), "1 or 2 chiles")
+    }
+
     /// Numbers a person would never type, which must not crash anything.
     func testNoNumberIsTooBig() {
         let nines = String(repeating: "9", count: 400)

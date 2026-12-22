@@ -7,6 +7,7 @@ struct GroceryListView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \GroceryEntry.createdAt) private var entries: [GroceryEntry]
+    @FocusState private var isTyping: Bool
     @State private var newItem = ""
     @State private var exportMessage: String?
 
@@ -25,32 +26,31 @@ struct GroceryListView: View {
             let open = rows(checked: false)
             let done = rows(checked: true)
             List {
-                Section {
-                    HStack {
-                        Image(systemName: "plus.circle.fill").foregroundStyle(.tint)
-                        TextField("Add an item", text: $newItem)
-                            .submitLabel(.done)
-                            .onSubmit(add)
-                            .accessibilityIdentifier("groceryField")
-                    }
-                } footer: {
-                    if !recipes.isEmpty { Text("For \(recipes)") }
+                VStack(alignment: .leading, spacing: 14) {
+                    if !recipes.isEmpty { Text("For \(recipes)").foregroundStyle(Color.inkSecondary) }
+                    TextField("Add an item", text: $newItem)
+                        .submitLabel(.done)
+                        .onSubmit(add)
+                        .focused($isTyping)
+                        .accessibilityIdentifier("groceryField")
+                        .fieldStyle(isFocused: isTyping)
                 }
+                .modifier(PlainRow())
 
                 ForEach(Aisle.allCases) { aisle in
                     let inAisle = open.filter { $0.aisle == aisle }
                     if !inAisle.isEmpty {
-                        Section(aisle.rawValue) {
-                            ForEach(inAisle) { row($0, checked: false) }
-                        }
+                        heading(aisle.rawValue)
+                        ForEach(inAisle) { row($0, checked: false) }
                     }
                 }
                 if !done.isEmpty {
-                    Section("In the Cart") {
-                        ForEach(done) { row($0, checked: true) }
-                    }
+                    heading("In the Cart")
+                    ForEach(done) { row($0, checked: true) }
                 }
             }
+            .listStyle(.plain)
+            .background(Color.page)
             .animation(.snappy, value: entries.map(\.isChecked))
             .overlay {
                 if entries.isEmpty {
@@ -73,7 +73,7 @@ struct GroceryListView: View {
                             .disabled(done.isEmpty)
                         Button(role: .destructive) { remove { _ in true } } label: { Label("Clear All", systemImage: "trash") }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        BarIcon(symbol: "ellipsis", look: nil, resting: .panel)
                     }
                     .accessibilityLabel("List Options")
                     .disabled(entries.isEmpty)
@@ -87,28 +87,27 @@ struct GroceryListView: View {
         }
     }
 
+    private func heading(_ text: String) -> some View {
+        SectionTitle(text).padding(.top, 28).padding(.bottom, 2).modifier(PlainRow())
+    }
+
     private func row(_ row: GroceryList.Row, checked: Bool) -> some View {
         Button {
             for entry in entries where row.entryIDs.contains(entry.id) { entry.isChecked = !checked }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(checked ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
-                Text(row.title)
-                    .strikethrough(checked, color: .secondary)
-                    .foregroundStyle(checked ? .secondary : .primary)
-                Spacer()
-                if let amount = row.amount {
-                    Text(amount).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
-                }
+                GroceryColumns(amount: row.amount, name: row.title)
+                    .strikethrough(checked)
+                    .foregroundStyle(checked ? Color.inkSecondary : Color.ink)
+                CheckCircle(isOn: checked)
             }
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowButtonStyle())
+        .modifier(PlainRow())
         .sensoryFeedback(.selection, trigger: checked)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(checked ? .isSelected : [])
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([row.title, row.amount].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(checked ? [.isButton, .isSelected] : .isButton)
         .swipeActions {
             Button(role: .destructive) { remove { row.entryIDs.contains($0.id) } } label: { Label("Delete", systemImage: "trash") }
         }
@@ -138,5 +137,34 @@ struct GroceryListView: View {
                 exportMessage = error.localizedDescription
             }
         }
+    }
+}
+
+/// A list row that lines up with the rest of the page. The list is only there for swiping rows away.
+private struct PlainRow: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .listRowInsets(EdgeInsets(top: 0, leading: Metrics.margin, bottom: 0, trailing: Metrics.margin))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.page)
+    }
+}
+
+private struct GroceryColumns: View {
+    let amount: String?
+    let name: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let isTall = typeSize.isAccessibilitySize
+        let layout = isTall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        layout {
+            if amount != nil || !isTall {
+                Text(amount ?? "").fontWeight(.semibold).monospacedDigit().frame(width: isTall ? nil : 90, alignment: .leading)
+            }
+            Text(name)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -15,37 +15,46 @@ struct AddLinkSheet: View {
 
     private var canSave: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
+    /// Joins what's already there: a link and its post's text belong together.
+    private func add(_ more: String) {
+        let current = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !TextTools.contains(current, more) else { return }
+        text = current.isEmpty ? more : current + "\n" + more
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
                     TextField("Paste a link or type a note", text: $text, axis: .vertical)
                         .lineLimit(3...8)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .focused($focused)
                         .accessibilityIdentifier("addLinkField")
+                        .fieldStyle(isFocused: focused)
+                    Text("A link saves the post. For the ingredients and steps, add its text too, pasted or from a screenshot.")
+                        .font(.footnote)
+                        .foregroundStyle(Color.inkSecondary)
                     PasteButton(payloadType: String.self) { strings in
-                        if let first = strings.first { text = first }
+                        if let first = strings.first { add(first) }
                     }
-                    .buttonBorderShape(.capsule)
+                    .pasteStyle()
                     .labelStyle(.titleAndIcon)
                     PhotosPicker(selection: $screenshot, matching: .images) {
-                        if readingScreenshot {
-                            HStack(spacing: 10) {
-                                ProgressView()
-                                Text("Reading…")
-                            }
-                        } else {
-                            Label("Choose a Screenshot", systemImage: "camera.viewfinder")
-                        }
+                        OptionLabel(text: readingScreenshot ? "Reading…" : "Choose a Screenshot", symbol: "photo")
                     }
-                    .disabled(readingScreenshot)
-                } footer: {
-                    Text("ShareMe reads the post or page and sorts it into Recipes, Places, Shopping, Trips or Ideas.")
+                    .buttonStyle(.option)
+                    .busy(readingScreenshot)
                 }
+                .padding(.horizontal, Metrics.margin)
+                .padding(.vertical, 12)
+                .frame(maxWidth: Metrics.textWidth)
+                .frame(maxWidth: .infinity)
             }
-            .navigationTitle("Add to ShareMe")
+            .background(Color.page)
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("Add to \(AppInfo.name)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -67,7 +76,7 @@ struct AddLinkSheet: View {
                 Task {
                     readingScreenshot = true
                     if let data = try? await picked.loadTransferable(type: Data.self), let found = await ScreenshotReader.text(in: data) {
-                        text = found
+                        add(found)
                     } else {
                         screenshotFailed = true
                     }
@@ -78,7 +87,7 @@ struct AddLinkSheet: View {
             .alert("No Text Found", isPresented: $screenshotFailed) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("ShareMe couldn’t read any text in that picture.")
+                Text("\(AppInfo.name) couldn’t read any text in that picture.")
             }
         }
     }

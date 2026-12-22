@@ -59,6 +59,7 @@ final class HostileTextTests: XCTestCase {
             time("groceries") { _ = GroceryList.rows(from: [GroceryList.Entry(id: UUID(), text: text), GroceryList.Entry(id: UUID(), text: "1 cup " + text)]) }
             time("dish name") { _ = RecipeParser.dishName(from: [text]) }
             time("short title") { _ = ShortTitle.make(text) }
+            time("cover") { _ = Glance(ParsedItem(category: .recipe, title: text, platform: .text, details: ItemDetails(recipe: RecipeDetails(ingredients: [text, "1 cup " + text])))) }
             time("screenshot") { _ = ScreenshotText.caption(from: [text, text]) }
             time("draft") { _ = RecipeDraft(RecipeDetails(ingredients: [text], steps: [text])).recipe }
         }

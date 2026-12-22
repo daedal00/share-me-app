@@ -1,152 +1,103 @@
 import SwiftData
 import SwiftUI
 import MapKit
-import PhotosUI
 import ShareMeKit
 
 // MARK: - Recipe
 
 struct RecipeSection: View {
     @Bindable var item: Item
+    let isCooking: Bool
+    /// Where the page scrolls to when cooking starts.
+    let stepsID: String
     let onEdit: (RecipeStart) -> Void
     @Environment(\.modelContext) private var context
     @Environment(ProStore.self) private var store
     @Query private var groceries: [GroceryEntry]
-    @State private var cookMode = false
     @State private var paywall: PaywallReason?
-    @State private var screenshots: [PhotosPickerItem] = []
 
-    private var recipe: RecipeDetails { item.details.recipe ?? RecipeDetails() }
-    private var ingredients: [String] { recipe.ingredients.map { IngredientLine($0).scaled(by: item.servingsScale) } }
+    private var recipe: RecipeDetails { item.digest.details.recipe ?? RecipeDetails() }
+    private var ingredients: [String] { recipe.ingredients.map { IngredientLine($0).scaledWithNote(by: item.servingsScale) } }
     private var isOnList: Bool { groceries.contains { $0.recipeID == item.id } }
+    private var servings: Fact? { recipe.servings.map { Facts.servings(IngredientLine($0).scaled(by: item.servingsScale)) } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            let chips = [("person.2", recipe.servings.map { IngredientLine($0).scaled(by: item.servingsScale) }), ("clock", recipe.totalTime)].compactMap { pair in pair.1.map { (pair.0, $0) } }
-            if !chips.isEmpty {
-                HStack(spacing: 8) {
-                    ForEach(chips, id: \.1) { MetaChip(symbol: $0.0, text: $0.1) }
-                }
-            }
-
-            if recipe.isEmpty || (recipe.ingredients.isEmpty && Features.isOn(.editDetails)) {
-                SectionCard(title: "Ingredients") {
-                    Text(item.status == .pending
-                         ? "Reading the recipe…"
-                         : "No ingredient list in the caption. The recipe may be in the video itself.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    if Features.isOn(.editDetails) { waysToAdd }
-                }
-            }
-
-            if !recipe.ingredients.isEmpty {
-                SectionCard(title: "Ingredients", trailing: "\(item.checkedIngredients.count) of \(recipe.ingredients.count)") {
-                    Picker("Amount", selection: scale) {
-                        Text("½×").tag(0.5)
-                        Text("1×").tag(1.0)
-                        Text("2×").tag(2.0)
-                        Text("3×").tag(3.0)
-                    }
-                    .pickerStyle(.segmented)
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(ingredients.enumerated()), id: \.offset) { index, ingredient in
-                            IngredientRow(text: ingredient, isChecked: item.checkedIngredients.contains(index)) {
-                                toggle(index)
-                            }
-                            if index < recipe.ingredients.count - 1 { Divider().padding(.leading, 34) }
-                        }
-                    }
-                    if Features.isOn(.groceries) {
-                    Button(action: addToGroceries) {
-                        Label(isOnList ? "On Your Grocery List" : "Add to Groceries", systemImage: isOnList ? "checkmark" : "cart.badge.plus")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .disabled(isOnList)
-                    .sensoryFeedback(.success, trigger: isOnList) { _, new in new }
-                    .accessibilityIdentifier("addToGroceries")
-                    }
-                    HStack {
-                        ShareLink(item: ingredientList) {
-                            Label("Share List", systemImage: "square.and.arrow.up")
-                        }
-                        Spacer()
-                        if !item.checkedIngredients.isEmpty {
-                            Button("Clear") { withAnimation { item.checkedIngredients = [] } }
-                        }
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .padding(.top, 4)
-                }
-            }
-
+        VStack(alignment: .leading, spacing: 0) {
+            FactsRow(facts: facts)
+            if recipe.isEmpty || (recipe.ingredients.isEmpty && Features.isOn(.editDetails)) { missing }
+            if !recipe.ingredients.isEmpty { ingredientSection }
             if !recipe.steps.isEmpty {
-                SectionCard(title: "Steps") {
-                    VStack(alignment: .leading, spacing: 16) {
-                        ForEach(Array(recipe.steps.enumerated()), id: \.offset) { index, step in
-                            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                Text("\(index + 1)")
-                                    .font(.subheadline.weight(.bold).monospacedDigit())
-                                    .foregroundStyle(item.category.tint)
-                                    .frame(width: 22, alignment: .leading)
-                                Text(step)
-                                    .font(cookMode ? .title3 : .body)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
+                Color.clear.frame(height: 0).id(stepsID)
+                PageSection("Steps") {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if item.servingsScale != 1 {
+                            Text("Any amounts in the steps are for 1×.").font(.footnote).foregroundStyle(Color.inkSecondary)
                         }
+                        ForEach(Array(recipe.steps.enumerated()), id: \.offset) { StepRow(number: $0.offset + 1, text: $0.element, isLarge: isCooking) }
                     }
-                    Toggle(isOn: $cookMode.animation(.snappy)) {
-                        Label("Cook Mode", systemImage: "frying.pan")
-                    }
-                    .tint(Color.brand)
-                    .padding(.top, 4)
-                    Text("Keeps the screen on and makes steps larger.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
         }
-        .onChange(of: cookMode) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .sheet(item: $paywall) { PaywallView(reason: $0) }
     }
 
-    private var waysToAdd: some View {
-        VStack(spacing: 10) {
-            Button { onEdit(.pasting) } label: {
-                Label("Paste Recipe", systemImage: "doc.on.clipboard").frame(maxWidth: .infinity)
-            }
-            .accessibilityIdentifier("pasteRecipe")
-            PhotosPicker(selection: $screenshots, maxSelectionCount: RecipeEditor.maximumScreenshots, selectionBehavior: .ordered, matching: .images) {
-                Label("Choose a Screenshot", systemImage: "camera.viewfinder").frame(maxWidth: .infinity)
-            }
-            .accessibilityIdentifier("chooseRecipeScreenshot")
-            Button { onEdit(.typing) } label: {
-                Label("Type It In", systemImage: "keyboard").frame(maxWidth: .infinity)
-            }
-            .accessibilityIdentifier("typeRecipe")
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
-        .onChange(of: screenshots) { _, picked in
-            guard !picked.isEmpty else { return }
-            screenshots = []
-            onEdit(.screenshots(picked))
+    private var facts: [Fact] {
+        [recipe.totalTime.map(Facts.time), recipe.ingredients.isEmpty ? servings : nil, recipe.ingredients.isEmpty ? nil : Facts.count(recipe.ingredients.count, "ingredient", "ingredients")]
+            .compactMap { $0 }
+    }
+
+    private var missing: some View {
+        PageSection("Ingredients") {
+            // When the link couldn't be read, the page already says so.
+            if item.readProblem == nil { Text(item.status == .pending ? "Reading the recipe…" : "This post didn’t include the recipe. It may be in the video itself.") }
+            if Features.isOn(.editDetails) { RecipeWays(onEdit: onEdit).padding(.top, 8) }
         }
     }
 
-    private var scale: Binding<Double> {
-        Binding {
-            item.servingsScale
-        } set: { new in
-            if new == 1 || store.unlocksEverything { withAnimation(.snappy) { item.servingsScale = new } } else { paywall = .scaling }
+    private var ingredientSection: some View {
+        PageSection("Ingredients", trailing: { stepper }) {
+            VStack(spacing: 0) {
+                ForEach(Array(recipe.ingredients.enumerated()), id: \.offset) { index, text in
+                    IngredientRow(line: IngredientLine(text), scale: item.servingsScale, isChecked: item.checkedIngredients.contains(index)) { toggle(index) }
+                }
+                if Features.isOn(.groceries) {
+                    Button(action: addToGroceries) {
+                        OptionLabel(text: isOnList ? "On Your Grocery List" : "Add to Groceries", symbol: isOnList ? "checkmark" : "cart",
+                                    color: isOnList ? .ink : .accentText, symbolColor: isOnList ? .done : nil, isBold: true, leadsOn: false)
+                    }
+                    .buttonStyle(.option)
+                    .busy(isOnList)
+                    .sensoryFeedback(.success, trigger: isOnList) { _, new in new }
+                    .accessibilityIdentifier("addToGroceries")
+                }
+            }
         }
+    }
+
+    private static let amounts = [0.5, 1, 2, 3]
+
+    private var stepper: some View {
+        // An amount from an older version may be in between.
+        let below = Self.amounts.last { $0 < item.servingsScale }
+        let above = Self.amounts.first { $0 > item.servingsScale }
+        return AmountStepper(text: servingsLabel, value: item.servingsScale, canDecrease: below != nil, canIncrease: above != nil) { step in
+            if let new = step < 0 ? below : above { scale(to: new) }
+        }
+    }
+
+    /// "Serves 2", "12 cookies", or how many times the recipe when it doesn't say.
+    private var servingsLabel: String {
+        guard let servings else { return item.servingsScale == 0.5 ? "½×" : "\(item.servingsScale.formatted())×" }
+        return servings.label.hasPrefix("serving") ? "Serves \(servings.value)" : servings.spoken
+    }
+
+    private func scale(to new: Double) {
+        if new == 1 || store.unlocksEverything { withAnimation(.snappy) { item.servingsScale = new } } else { paywall = .scaling }
     }
 
     /// One recipe at a time is free; combining several is Pro.
     private func addToGroceries() {
+        guard !isOnList else { return }
         let hasOtherRecipe = groceries.contains { $0.recipeID != nil && $0.recipeID != item.id }
         guard store.unlocksEverything || !hasOtherRecipe else {
             paywall = .groceries
@@ -156,10 +107,6 @@ struct RecipeSection: View {
         for (index, line) in ingredients.enumerated() {
             context.insert(GroceryEntry(text: line, recipe: item, createdAt: now.addingTimeInterval(Double(index) / 1000)))
         }
-    }
-
-    private var ingredientList: String {
-        "\(item.title)\n\n" + ingredients.map { "• \($0)" }.joined(separator: "\n")
     }
 
     private func toggle(_ index: Int) {
@@ -172,112 +119,185 @@ struct RecipeSection: View {
 }
 
 private struct IngredientRow: View {
-    let text: String
+    let line: IngredientLine
+    let scale: Double
     let isChecked: Bool
     let toggle: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: 12) {
-                Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(isChecked ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
-                    .contentTransition(.symbolEffect(.replace))
-                Text(text)
-                    .strikethrough(isChecked, color: .secondary)
-                    .foregroundStyle(isChecked ? .secondary : .primary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                columns
+                    .strikethrough(isChecked)
+                    .animation(Feel.calm, value: isChecked)
+                    .foregroundStyle(isChecked ? Color.inkSecondary : Color.ink)
                     .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                CheckCircle(isOn: isChecked)
             }
-            .padding(.vertical, 10)
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .tint(Color.brand)
+        .buttonStyle(RowButtonStyle())
         .sensoryFeedback(.selection, trigger: isChecked)
-        .accessibilityAddTraits(isChecked ? .isSelected : [])
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([line.scaled(by: scale), line.scalingNote(for: scale)].compactMap { $0 }.joined(separator: ". "))
+        .accessibilityAddTraits(isChecked ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var columns: some View {
+        let text = line.columns(scaledBy: scale)
+        // The amount gets a line of its own once the text is too large for two columns.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        return layout {
+            if text.amount != nil || !typeSize.isAccessibilitySize {
+                Text(text.amount ?? "")
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .frame(width: typeSize.isAccessibilitySize ? nil : 82, alignment: .leading)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text.name)
+                if let note = line.scalingNote(for: scale) {
+                    Text(note).font(.footnote).foregroundStyle(Color.inkSecondary).strikethrough(false)
+                }
+            }
+        }
+    }
+}
+
+private struct StepRow: View {
+    let number: Int
+    let text: String
+    let isLarge: Bool
+    @ScaledMetric(relativeTo: .largeTitle) private var scale: CGFloat = 1
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text("\(number)")
+                .font(.name(38 * min(scale, 1.3)))
+                .foregroundStyle(Color.accentText)
+                .frame(minWidth: 44, alignment: .leading)
+            Text(text)
+                .font(isLarge ? .title2 : .title3)
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 12)
+        .overlay(alignment: .bottom) { Hairline() }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension RecipeDetails {
+    /// The ingredient list as plain text, for sending to someone.
+    func shareText(title: String, scale: Double) -> String {
+        let lines = ingredients.map { "• " + IngredientLine($0).scaledWithNote(by: scale) }
+        return "\(title)\n\n" + lines.joined(separator: "\n")
     }
 }
 
 // MARK: - Place
 
 struct PlaceSection: View {
-    @Bindable var item: Item
+    let item: Item
+    let onToggleDone: () -> Void
     @Environment(\.openURL) private var openURL
     @State private var resolving = false
+    @State private var copied = false
 
-    private var place: PlaceDetails { item.details.place ?? PlaceDetails() }
-
-    private var coordinate: CLLocationCoordinate2D? {
-        guard let lat = place.latitude, let lon = place.longitude else { return nil }
-        return CLLocationCoordinate2D(latitude: lat, longitude: lon)
-    }
+    private var place: PlaceDetails { item.digest.details.place ?? PlaceDetails() }
 
     var body: some View {
-        SectionCard {
-            if let coordinate {
-                Map(initialPosition: .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 800, longitudinalMeters: 800)),
-                    interactionModes: []) {
-                    Marker(place.name ?? item.title, systemImage: "fork.knife", coordinate: coordinate)
-                        .tint(Color.brand)
-                }
-                .frame(height: 180)
-                .clipShape(.rect(cornerRadius: Metrics.innerRadius, style: .continuous))
-                .onTapGesture { openInMaps() }
-                .accessibilityLabel("Map of \(place.name ?? item.title)")
+        VStack(alignment: .leading, spacing: 0) {
+            if let coordinate = place.coordinate {
+                map(coordinate).padding(.horizontal, -Metrics.margin)
             } else if resolving {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Finding on the map…").font(.callout).foregroundStyle(.secondary)
+                    Text("Finding it on the map…").foregroundStyle(Color.inkSecondary)
                 }
+                .padding(.vertical, 20)
             }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(place.name ?? item.title).font(.headline)
-                if let address = place.address ?? place.city {
-                    Text(address).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
-                }
-                if let kind = place.kind {
-                    Text(kind).font(.subheadline).foregroundStyle(.secondary)
-                }
+            if let address = (place.address ?? place.city)?.nonEmpty { addressRow(address) }
+            DoneRow(item: item, onToggle: onToggleDone).padding(.top, -1)
+            if let summary = item.summary?.nonEmpty {
+                PageSection("From the post") { Text("“\(summary)”").textSelection(.enabled) }
             }
-
-            HStack(spacing: 10) {
-                Button(action: openInMaps) {
-                    Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Color.brand)
-                .disabled(place.searchQuery == nil && coordinate == nil)
-
-                if let address = place.address {
-                    Button {
-                        UIPasteboard.general.string = address
-                    } label: {
-                        Label("Copy Address", systemImage: "doc.on.doc")
-                            .labelStyle(.iconOnly)
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel("Copy Address")
-                }
-            }
-            .controlSize(.large)
         }
         .task(id: item.id) {
-            guard coordinate == nil, place.searchQuery != nil else { return }
+            guard place.coordinate == nil, place.searchQuery != nil else { return }
             resolving = true
             await InboxProcessor.resolveCoordinates(for: item)
             resolving = false
         }
     }
 
-    private func openInMaps() {
+    private func map(_ coordinate: CLLocationCoordinate2D) -> some View {
+        Map(initialPosition: .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 800, longitudinalMeters: 800)), interactionModes: []) {
+            Annotation(place.name ?? item.title, coordinate: coordinate) { MapPin(category: .place) }.annotationTitles(.hidden)
+        }
+        .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        .frame(height: 196)
+        .onTapGesture { place.openInMaps(named: item.title, openURL) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Map of \(place.name ?? item.title)")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { place.openInMaps(named: item.title, openURL) }
+    }
+
+    private func addressRow(_ address: String) -> some View {
+        // "69 Grand St, Brooklyn" on two lines.
+        let parts = address.split(separator: ",", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(parts.first ?? address).fontWeight(.semibold)
+                if parts.count > 1 { Text(parts[1]).font(.subheadline).foregroundStyle(Color.inkSecondary) }
+            }
+            .textSelection(.enabled)
+            Spacer(minLength: 0)
+            if place.address != nil {
+                Button { copy(address) } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .contentTransition(.symbolEffect(.replace))
+                        .foregroundStyle(copied ? Color.done : Color.accentText)
+                        .frame(width: 44, height: 44, alignment: .trailing)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(FadeStyle())
+                .sensoryFeedback(.success, trigger: copied) { _, new in new }
+                .accessibilityLabel(copied ? "Copied" : "Copy Address")
+            }
+        }
+        .padding(.vertical, 10)
+        .frame(minHeight: 64)
+        .overlay(alignment: .bottom) { Hairline() }
+    }
+
+    private func copy(_ address: String) {
+        UIPasteboard.general.string = address
+        withAnimation { copied = true }
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            withAnimation { copied = false }
+        }
+    }
+}
+
+extension PlaceDetails {
+    var coordinate: CLLocationCoordinate2D? {
+        guard let latitude, let longitude else { return nil }
+        return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    @MainActor
+    func openInMaps(named title: String, _ openURL: OpenURLAction) {
         if let coordinate {
             let mapItem = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
-            mapItem.name = place.name ?? item.title
+            mapItem.name = name ?? title
             mapItem.openInMaps(launchOptions: nil)
-        } else if let query = place.searchQuery?.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+        } else if let query = searchQuery?.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
                   let url = URL(string: "https://maps.apple.com/?q=\(query)") {
             openURL(url)
         }
@@ -287,87 +307,68 @@ struct PlaceSection: View {
 // MARK: - Product
 
 struct ProductSection: View {
-    @Bindable var item: Item
-
-    private var product: ProductDetails { item.details.product ?? ProductDetails() }
+    let product: ProductDetails
 
     var body: some View {
-        SectionCard {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(product.price ?? "No price yet")
-                        .font(product.price == nil ? .headline : .largeTitle.weight(.bold))
-                        .foregroundStyle(product.price == nil ? .secondary : .primary)
-                        .monospacedDigit()
-                    let seller = [product.brand, product.store].compactMap { $0 }.joined(separator: " · ")
-                    if !seller.isEmpty {
-                        Text(seller).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-            }
+        if product.price == nil {
+            Text("No price in the post.").foregroundStyle(Color.inkSecondary).padding(.top, 22)
         }
+        FactsRow(facts: facts)
+    }
+
+    private var facts: [Fact] {
+        let brand = product.brand == product.store ? nil : product.brand
+        return [fact("price", product.price), fact("store", product.store), fact("brand", brand)].compactMap { $0 }
+    }
+
+    private func fact(_ label: String, _ value: String?) -> Fact? {
+        guard let value = value?.nonEmpty else { return nil }
+        return Fact(value: value, label: label, spoken: "\(label.capitalized): \(value)")
     }
 }
 
 // MARK: - Trip
 
 struct TripSection: View {
-    @Bindable var item: Item
-    @Environment(\.openURL) private var openURL
-
-    private var trip: TripDetails { item.details.trip ?? TripDetails() }
+    let trip: TripDetails
 
     var body: some View {
-        SectionCard(title: "Route", trailing: trip.durationDays.map { $0 == 1 ? "1 day" : "\($0) days" }) {
+        FactsRow(facts: facts)
+        PageSection("Route") {
             if trip.stops.isEmpty {
-                Text("No stops listed in the caption.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                Text("No stops listed in the caption.").foregroundStyle(Color.inkSecondary)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(trip.stops.enumerated()), id: \.offset) { index, stop in
-                        HStack(alignment: .top, spacing: 14) {
-                            VStack(spacing: 0) {
-                                Circle()
-                                    .fill(index == 0 || index == trip.stops.count - 1 ? item.category.tint : Color(.systemFill))
-                                    .overlay(Circle().stroke(item.category.tint, lineWidth: 2))
-                                    .frame(width: 12, height: 12)
-                                    .padding(.top, 4)
-                                if index < trip.stops.count - 1 {
-                                    Rectangle()
-                                        .fill(item.category.tint.opacity(0.35))
-                                        .frame(width: 2)
-                                        .frame(maxHeight: .infinity)
-                                }
-                            }
-                            Text(stop)
-                                .font(.body)
-                                .padding(.bottom, index < trip.stops.count - 1 ? 18 : 0)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-
-                if let url = routeURL {
-                    Button { openURL(url) } label: {
-                        Label("Open Route in Maps", systemImage: "map")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color.brand)
-                    .controlSize(.large)
-                    .padding(.top, 4)
+                    ForEach(Array(trip.stops.enumerated()), id: \.offset) { stop(at: $0.offset, $0.element) }
                 }
             }
         }
     }
 
-    /// Apple Maps understands a start and an end; intermediate stops are listed above.
-    private var routeURL: URL? {
-        let places = trip.stops.map { stop in
-            stop.replacingOccurrences(of: #"^Day \d+:?\s*"#, with: "", options: .regularExpression)
-        }.filter { !$0.isEmpty }
+    private var facts: [Fact] {
+        [trip.durationDays.map { Facts.count($0, "day", "days") }, trip.stops.isEmpty ? nil : Facts.count(trip.stops.count, "stop", "stops")].compactMap { $0 }
+    }
+
+    private func stop(at index: Int, _ text: String) -> some View {
+        let isLast = index == trip.stops.count - 1
+        return HStack(alignment: .top, spacing: 16) {
+            RouteDot(isEnd: index == 0 || isLast, ink: .ink, hole: .page).padding(.top, 5)
+            Text(text)
+                .fontWeight(index == 0 || isLast ? .semibold : .regular)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, isLast ? 0 : 22)
+        }
+        .background(alignment: .topLeading) {
+            // Behind the dots, from this one to the next.
+            if !isLast { Color.controlRing.frame(width: 2).padding(.leading, 5).padding(.top, 12) }
+        }
+    }
+}
+
+extension TripDetails {
+    /// Apple Maps understands a start and an end. The stops in between are listed on the page.
+    var routeURL: URL? {
+        let places = stops.map(TripStop.name).filter { !$0.isEmpty }
         guard places.count >= 2,
               let start = places.first?.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let end = places.last?.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return nil }
@@ -381,10 +382,9 @@ struct IdeaSection: View {
     let item: Item
 
     var body: some View {
-        if let summary = item.summary, item.rawText.isEmpty {
-            SectionCard {
-                Text(summary).font(.body)
-            }
+        // With the caption there, it says the same thing in full.
+        if let text = item.rawText.nonEmpty == nil ? item.summary?.nonEmpty : nil {
+            Text(text).textSelection(.enabled).padding(.top, 22)
         }
     }
 }

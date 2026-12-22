@@ -91,7 +91,7 @@ public enum GroceryList {
             let line = IngredientLine(inWords?[2] ?? entry.text)
             let purchase = line.purchase
             let name = displayName(purchase?.name ?? "")
-            guard let purchase, !IngredientLine.hasAmount(name) else {
+            guard let purchase, !IngredientLine.hasAmount(name), !entry.text.hasSuffix(IngredientLine.writtenNote) else {
                 // Adding this to another line could give a wrong amount, so it gets a row of its own.
                 let key = entry.id.uuidString
                 if groups[key] == nil { order.append(key) }

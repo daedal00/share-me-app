@@ -35,7 +35,7 @@ func DetectPlatform(raw string) string {
 	if raw == "" || err != nil || u.Host == "" {
 		return "text"
 	}
-	host := strings.ToLower(u.Hostname())
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".") // the dot changes nothing about where it leads
 	is := func(domain string) bool { return host == domain || strings.HasSuffix(host, "."+domain) }
 	switch {
 	case is("instagram.com") || is("instagr.am"):

@@ -1,12 +1,16 @@
-# Everything the builds download is pinned, so something has to say when a pin is old.
+# Everything the builds download is pinned, so something has to say when a pin is old. Once a month and together,
+# since each pull request runs the Mac tests.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    groups: { all: { patterns: ["*"] } }
   - package-ecosystem: gomod
     directory: /server
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    groups: { all: { patterns: ["*"] } }
   - package-ecosystem: docker
     directory: /server
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    groups: { all: { patterns: ["*"] } }
