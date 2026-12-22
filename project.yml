@@ -76,6 +76,8 @@ targets:
     platform: iOS
     sources:
       - ShareMeTests
+      # Runs here too, to check Apple's encryption against the same fixed values as Linux.
+      - ShareMeKit/Tests/ShareMeKitTests/SharedVectorTests.swift
     dependencies:
       - target: ShareMe
     settings:

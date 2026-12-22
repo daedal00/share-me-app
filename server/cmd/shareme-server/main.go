@@ -25,6 +25,15 @@
 //	SHAREME_FEATURES      show or hide parts of the app, like "catchUp=off,suggestions=on"
 //	SHAREME_SUGGESTIONS   JSON file of sponsored suggestions (default none)
 //
+// Shared collections, which are off unless the first is set:
+//
+//	SHAREME_SHARED=on         let people share collections; the server can't read what's in them
+//	SHAREME_SHARED_DATA       their own database file (default shared.db)
+//	SHAREME_SHARED_BACKUP     file that gets a fresh copy of it every hour, and within a minute or so of someone's access
+//	                          ending, for you to encrypt and send elsewhere. Restoring that copy needs nothing else
+//	SHAREME_SHARED_RESTORED   after restoring a copy made any other way, such as a disk snapshot, set this to
+//	                          something new, like the date. Phones then repeat what the copy had missed
+//
 // Saving by Instagram message (all four, or none):
 //
 //	INSTAGRAM_USERNAME      the account people send posts to, without the @
@@ -50,6 +59,7 @@ import (
 	"github.com/daedal00/share_me/server/internal/appstore"
 	"github.com/daedal00/share_me/server/internal/extract"
 	"github.com/daedal00/share_me/server/internal/instagram"
+	"github.com/daedal00/share_me/server/internal/shared"
 	"github.com/daedal00/share_me/server/internal/store"
 )
 
@@ -121,6 +131,23 @@ func run(logger *slog.Logger) error {
 			return fmt.Errorf("SHAREME_SUGGESTIONS: %w", err)
 		}
 	}
+	backup := os.Getenv("SHAREME_SHARED_BACKUP")
+	switch on := os.Getenv("SHAREME_SHARED"); on {
+	case "", "off":
+	case "on":
+		if server.Shared, err = shared.Open(env("SHAREME_SHARED_DATA", "shared.db"), os.Getenv("SHAREME_SHARED_RESTORED")); err != nil {
+			return fmt.Errorf("open shared collections: %w", err)
+		}
+		defer server.Shared.Close()
+		if err := checkBackup(backup, env("SHAREME_DATA", "shareme.db"), env("SHAREME_SHARED_DATA", "shared.db")); err != nil {
+			return err
+		}
+		if backup == "" {
+			logger.Warn("SHAREME_SHARED_BACKUP isn't set: losing this disk would lose every shared collection")
+		}
+	default:
+		return fmt.Errorf("SHAREME_SHARED must be on or off, got %q", on)
+	}
 	ig, err := instagramClient(server, db, logger)
 	if err != nil {
 		return err
@@ -151,6 +178,14 @@ func run(logger *slog.Logger) error {
 			if err := db.Sweep(); err != nil {
 				logger.Error("sweep", "err", err)
 			}
+			if server.Shared != nil {
+				if err := server.Shared.Sweep(); err != nil {
+					logger.Error("sweep shared collections", "err", err)
+				}
+				if used := server.Shared.Used(); used > server.Shared.MaxFile/10*8 {
+					logger.Warn("shared collections are filling up: past the limit nobody can start one", "used", used, "limit", server.Shared.MaxFile)
+				}
+			}
 			if ig != nil {
 				if err := ig.Renew(ctx, time.Now()); err != nil {
 					logger.Error("renew instagram token", "err", err)
@@ -163,6 +198,10 @@ func run(logger *slog.Logger) error {
 			}
 		}
 	}()
+
+	if server.Shared != nil && backup != "" {
+		go backUp(ctx, server.Shared, backup, logger)
+	}
 
 	failed := make(chan error, 1)
 	go func() {
@@ -177,6 +216,48 @@ func run(logger *slog.Logger) error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	return httpServer.Shutdown(shutdown)
+}
+
+// checkBackup refuses a path that would put the backup over a database in use. Call it once those exist.
+func checkBackup(path string, live ...string) error {
+	if path == "" {
+		return nil
+	}
+	for _, target := range []string{path, path + ".part"} { // the second is where it's written first
+		there, err := os.Stat(target)
+		if err != nil {
+			continue
+		}
+		for _, name := range live {
+			if used, err := os.Stat(name); err == nil && os.SameFile(there, used) {
+				return fmt.Errorf("SHAREME_SHARED_BACKUP can't be %s, which is in use", name)
+			}
+		}
+	}
+	return nil
+}
+
+// backUp copies the shared collections every hour, and soon after someone's access ends. At most once a minute: it copies
+// everything.
+func backUp(ctx context.Context, db *shared.Store, path string, logger *slog.Logger) {
+	tick := time.NewTicker(time.Hour)
+	defer tick.Stop()
+	for {
+		if err := db.Backup(path); err != nil {
+			logger.Error("back up shared collections", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Minute):
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		case <-db.Important:
+		}
+	}
 }
 
 // instagramClient turns on saving by direct message when it's fully configured.
