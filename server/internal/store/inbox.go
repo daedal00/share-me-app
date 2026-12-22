@@ -87,7 +87,8 @@ func randomCode() (string, error) {
 }
 
 // SenderCode returns the one-time code that connects sender, for that account's own chat and nobody else.
-// Asking again within its life gives the same one, so it doesn't matter which message the person reads.
+// Asking again within its life gives the same one, so it doesn't matter which message the person reads. That
+// doesn't make it last longer, or a code someone else has seen could be kept alive.
 func (s *Store) SenderCode(sender string) (code string, err error) {
 	fresh, err := randomCode()
 	if err != nil {
@@ -99,9 +100,10 @@ func (s *Store) SenderCode(sender string) (code string, err error) {
 		if s.get(b, "sender|"+sender, &customer) {
 			return ErrAlreadyLinked
 		}
-		if !s.get(b, "asked|"+sender, &code) {
-			code = fresh
+		if s.get(b, "asked|"+sender, &code) {
+			return nil
 		}
+		code = fresh
 		if err := s.put(b, "asked|"+sender, code, codeLife); err != nil {
 			return err
 		}
@@ -153,8 +155,14 @@ func (s *Store) Disconnect(sender string) error {
 	})
 }
 
+// forget also cancels a code that hasn't been used, in case someone else has it.
 func (s *Store) forget(b *bolt.Bucket, sender string) error {
-	for _, k := range append(keys(b, queuePrefix(sender)), []byte("sender|"+sender)) {
+	gone := append(keys(b, queuePrefix(sender)), []byte("sender|"+sender), []byte("asked|"+sender))
+	var code string
+	if s.get(b, "asked|"+sender, &code) {
+		gone = append(gone, []byte("connect|"+code))
+	}
+	for _, k := range gone {
 		if err := b.Delete(k); err != nil {
 			return err
 		}

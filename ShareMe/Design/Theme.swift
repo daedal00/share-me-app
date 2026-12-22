@@ -13,20 +13,6 @@ extension ItemCategory {
         }
     }
 
-    /// Paper and ink for posts without a picture. Every pair has a contrast of at least 5 to 1.
-    private var posters: [Poster] {
-        switch self {
-        case .recipe: return [Poster(0xB92D16, 0xFFE9A8), Poster(0xFFD45C, 0x6B1410), Poster(0x4A5A1F, 0xF3F0C4)]
-        case .place: return [Poster(0x0F4A3A, 0xA9F0CF), Poster(0xFFB3C7, 0x5E1030)]
-        case .product: return [Poster(0x1F3FBF, 0xCFE3FF), Poster(0xBFDDFF, 0x12265E)]
-        case .trip: return [Poster(0x0B5563, 0xE9F58A), Poster(0xE9F58A, 0x0B5563)]
-        case .idea: return [Poster(0x47215E, 0xE6C8FF), Poster(0xD3BDFF, 0x36164F)]
-        }
-    }
-
-    /// The same item always gets the same poster.
-    func poster(for id: UUID) -> Poster { posters[Int(id.uuid.0 ^ id.uuid.15) % posters.count] }
-
     /// The verb for the "done" toggle on an item.
     var doneLabel: String {
         switch self {
@@ -35,6 +21,16 @@ extension ItemCategory {
         case .product: return "Bought"
         case .trip: return "Done"
         case .idea: return "Done"
+        }
+    }
+
+    /// What's missing from a save that's only a link.
+    var missingPart: String {
+        switch self {
+        case .recipe: return "Add the recipe"
+        case .place: return "Add the place"
+        case .trip: return "Add the stops"
+        case .product, .idea: return "Add the details"
         }
     }
 }
@@ -61,40 +57,84 @@ extension SourcePlatform {
     }
 }
 
-struct Poster {
-    let paper: Color
-    let ink: Color
-
-    init(_ paper: UInt32, _ ink: UInt32) {
-        self.paper = Color(light: paper, dark: paper)
-        self.ink = Color(light: ink, dark: ink)
+extension UIColor {
+    convenience init(hex: UInt32) {
+        self.init(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
+
+    static let ink = UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? 0xF6F6F6 : 0x121212) }
 }
 
 extension Color {
+    init(hex: UInt32) { self.init(uiColor: UIColor(hex: hex)) }
+
     init(light: UInt32, dark: UInt32) {
-        func color(_ hex: UInt32) -> UIColor {
-            UIColor(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-        }
-        self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? color(dark) : color(light) })
+        self.init(uiColor: UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? dark : light) })
     }
 
+    /// `strong` replaces it for people who turned on Increase Contrast.
+    private init(light: UInt32, dark: UInt32, strong: (light: UInt32, dark: UInt32)) {
+        self.init(uiColor: UIColor { traits in
+            let isStrong = traits.accessibilityContrast == .high
+            if traits.userInterfaceStyle == .dark { return UIColor(hex: isStrong ? strong.dark : dark) }
+            return UIColor(hex: isStrong ? strong.light : light)
+        })
+    }
+
+    static let page = Color(light: 0xFFFFFF, dark: 0x000000)
+    static let ink = Color(uiColor: .ink)
+    static let inkSecondary = Color(light: 0x5F5F64, dark: 0xA3A3A9, strong: (0x121212, 0xF6F6F6))
+    static let line = Color(light: 0xE3E3E6, dark: 0x2C2C2F, strong: (0x8B8B90, 0x8B8B90))
+    /// Fields, and rows under a finger.
+    static let panel = Color(light: 0xF3F3F4, dark: 0x1A1A1C)
     /// The one color for things to tap. In code, and set as the tint at the root, because the running app
     /// showed system blue when it was left to the asset catalog's accent color.
-    static let brand = Color(light: 0xD9381E, dark: 0xE8492C)
-    /// Plain, so the pictures and posters are the color on screen.
-    static let page = Color(.systemBackground)
-    static let panel = Color(.secondarySystemBackground)
+    static let brand = Color(hex: 0xD9381E)
+    /// The same color, for words on the page.
+    static let accentText = Color(light: 0xC42F16, dark: 0xFF8266)
+    static let done = Color(light: 0x1F7A43, dark: 0x62C987)
+    static let controlRing = Color(hex: 0x8B8B90)
+
+    // Controls.
+    static let brandPressed = Color(hex: 0xBD2F18)
+    /// Secondary buttons, which stand off the page instead of being gray.
+    static let raised = Color(light: 0xFFFFFF, dark: 0x242427)
+    static let raisedPressed = Color(light: 0xEAEAEA, dark: 0x373739)
+    static let raisedEdge = Color(black: 0.1, white: 0.16)
+    static let controlOff = Color(light: 0xE9E9EB, dark: 0x2A2A2D)
+    /// What a choice slides along, and the choice.
+    static let track = Color(light: 0xEBEBED, dark: 0x1F1F22)
+    static let thumb = Color(light: 0xFFFFFF, dark: 0x48484C)
+    static let switchOn = Color(light: 0x1F7A43, dark: 0x2F8F55)
+    /// Behind a symbol under a finger.
+    static let touch = Color(black: 0.09, white: 0.12)
+
+    /// Black on light, white on dark.
+    private init(black: CGFloat, white: CGFloat) {
+        self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: white) : UIColor(white: 0, alpha: black) })
+    }
+}
+
+/// How controls move.
+enum Feel {
+    static let press = Animation.spring(response: 0.18, dampingFraction: 0.9)
+    static let release = Animation.spring(response: 0.35, dampingFraction: 0.6)
+    static let select = Animation.spring(response: 0.32, dampingFraction: 0.82)
+    static let bite = Animation.spring(response: 0.38, dampingFraction: 0.58)
+    /// For Reduce Motion: colors still change, nothing moves.
+    static let calm = Animation.easeOut(duration: 0.15)
 }
 
 extension Font {
-    /// The app's voice: tight, heavy system type for names and headings. Everything else is regular system text.
+    /// The app's voice: tight, heavy system type for names, headings and big numbers. Everything else is regular system text.
     static func display(_ style: Font.TextStyle) -> Font { .system(style, weight: .heavy).width(.condensed) }
+    static func name(_ size: CGFloat) -> Font { .system(size: size, weight: .heavy).width(.condensed) }
+    static func price(_ size: CGFloat) -> Font { .system(size: size, weight: .heavy).width(.compressed) }
 }
 
 @MainActor
 enum Appearance {
-    /// Gives the library's large title the same type as the rest of the headings.
+    /// Gives large titles the same type as the rest of the headings.
     static func apply() {
         let font = UIFont.systemFont(ofSize: 38, weight: .heavy, width: .condensed)
         UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: font)]
@@ -102,47 +142,14 @@ enum Appearance {
 }
 
 enum Metrics {
+    static let margin: CGFloat = 20
+    static let coverRadius: CGFloat = 14
     static let cardRadius: CGFloat = 16
-    static let heroRadius: CGFloat = 24
+    static let heroRadius: CGFloat = 26
     static let innerRadius: CGFloat = 12
-    static let gridSpacing: CGFloat = 12
-}
-
-/// A quiet surface for the details under a cover.
-struct SectionCard<Content: View>: View {
-    var title: String?
-    var trailing: String?
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let title {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(.display(.title2))
-                    Spacer()
-                    if let trailing {
-                        Text(trailing).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
-                    }
-                }
-            }
-            content
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.panel, in: .rect(cornerRadius: Metrics.cardRadius, style: .continuous))
-    }
-}
-
-/// A small capsule label, e.g. "4 servings".
-struct MetaChip: View {
-    let symbol: String
-    let text: String
-
-    var body: some View {
-        Label(text, systemImage: symbol)
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(Color(.tertiarySystemFill), in: .capsule)
-    }
+    static let columnGap: CGFloat = 12
+    static let rowGap: CGFloat = 24
+    static let sectionGap: CGFloat = 36
+    /// Text over a full-width picture stops here on an iPad.
+    static let textWidth: CGFloat = 560
 }

@@ -8,7 +8,11 @@ final class Features {
     static let shared = Features()
     static func isOn(_ feature: Feature) -> Bool { shared.set.isOn(feature) }
 
-    private(set) var set = FeatureSet()
+    #if DEBUG
+    private(set) var set = FeatureSet(build: .development)
+    #else
+    private(set) var set = FeatureSet(build: .release)
+    #endif
     private static let hostedKey = "hostedFeatures", ownKey = "ownFeatures", ownServerKey = "ownFeaturesServer"
     private static let localKey = "localFeatures", checkedKey = "featuresCheckedAt"
     private var defaults: UserDefaults { AppConfig.sharedDefaults }

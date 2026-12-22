@@ -19,6 +19,9 @@ struct CatchUpView: View {
     @State private var weeklyFailed = false
     @State private var applied = false
     @State private var isDone = false
+    @State private var confirmingDelete = false
+    @State private var drag: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Short enough to finish in one sitting.
     static let batch = 12
@@ -27,9 +30,7 @@ struct CatchUpView: View {
         NavigationStack {
             Group {
                 if decisions.count < items.count {
-                    card(items[decisions.count])
-                        .id(decisions.count)
-                        .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
+                    cards.transition(.opacity)
                 } else {
                     summary
                 }
@@ -42,83 +43,166 @@ struct CatchUpView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if !decisions.isEmpty {
-                        Button("Back") { withAnimation(.snappy) { _ = decisions.popLast() } }
+                        Button("Back") { withAnimation(motion) { _ = decisions.popLast() } }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
-                        isDone = true
-                        dismiss()
+                        // The last page has already said so.
+                        if letGo > 0, decisions.count < items.count { confirmingDelete = true } else { finish(deleting: true) }
                     }
                     .fontWeight(.semibold)
+                    .confirmationDialog("Delete what you let go?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                        Button(letGo == 1 ? "Delete 1 Save" : "Delete \(letGo) Saves", role: .destructive) { finish(deleting: true) }
+                        Button(letGo == 1 ? "Leave It for Later" : "Leave Them for Later") { finish(deleting: false) }
+                    } message: {
+                        Text("This can’t be undone.")
+                    }
                 }
             }
             .sensoryFeedback(.selection, trigger: decisions.count)
+            .sensoryFeedback(.impact(weight: .light), trigger: abs(drag) > Self.threshold) { _, isPast in isPast }
         }
         .onDisappear(perform: apply)
     }
 
-    private func card(_ item: Item) -> some View {
-        VStack(spacing: 20) {
-            CoverView(item: item, size: .large, eyebrow: item.category.displayName) {
-                Text("\(item.subtitle) · Saved \(item.createdAt.formatted(.relative(presentation: .named)))")
-                    .font(.subheadline.weight(.semibold))
-            }
-            .frame(maxWidth: .infinity, minHeight: 200, maxHeight: 520)
-            .clipShape(.rect(cornerRadius: Metrics.heroRadius, style: .continuous))
-            .accessibilityElement(children: .combine)
+    private var letGo: Int { decisions.filter { $0 == .letGo }.count }
 
-            VStack(spacing: 12) {
-                if Features.isOn(.planning) {
+    private func finish(deleting: Bool) {
+        isDone = deleting
+        dismiss()
+    }
+
+    // MARK: Cards
+
+    /// Let go of past here, a card leaves.
+    private static let threshold: CGFloat = 110
+    /// How much further down each card behind the first one reaches.
+    private static let step: CGFloat = 11.5
+
+    private var motion: Animation { reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.35, dampingFraction: 0.85) }
+
+    private var cards: some View {
+        VStack(spacing: 20) {
+            progress
+            GeometryReader { proxy in
+                ZStack(alignment: .top) {
+                    // The one just dealt with, so it can leave and come back, the one in front, and two behind it.
+                    let current = decisions.count
+                    ForEach(items[max(current - 1, 0)..<min(current + 3, items.count)].reversed()) { item in
+                        card(item, depth: depth(of: item), size: CGSize(width: proxy.size.width, height: max(proxy.size.height - Self.step * 2, 0)))
+                    }
+                }
+            }
+            .frame(minHeight: 200, maxHeight: 560 + Self.step * 2)
+            choices
+        }
+        .padding(.horizontal, Metrics.margin)
+        .padding(.top, 8)
+        .padding(.bottom, 16)
+    }
+
+    private var progress: some View {
+        HStack(spacing: 4) {
+            ForEach(items.indices, id: \.self) { Capsule().fill($0 <= decisions.count ? Color.ink : Color.line) }
+        }
+        .frame(height: 4)
+        .accessibilityHidden(true) // the title says it
+    }
+
+    /// 0 is in front, and -1 has been dealt with.
+    private func depth(of item: Item) -> Int { (items.firstIndex { $0.id == item.id } ?? 0) - decisions.count }
+
+    private func card(_ item: Item, depth: Int, size: CGSize) -> some View {
+        let isFront = depth == 0
+        let behind = CGFloat(max(depth, 0))
+        let offset = isFront ? drag : depth < 0 && !reduceMotion ? exit(size.width) : 0
+        return SavedHero(item: item, size: .card(size.height)) { look in
+            VStack(alignment: .leading, spacing: 8) {
+                NameText(text: item.digest.glance.name, size: 52, line: 48, ink: UIColor(hex: look.inkHex), spoken: item.title)
+                Text(item.digest.subtitle).font(.callout.weight(.medium))
+                Text("Saved \(SavedDate.phrase(item.createdAt, now: AppConfig.now))").font(.subheadline)
+            }
+        }
+        .frame(width: size.width, height: size.height, alignment: .bottom)
+        .clipShape(.rect(cornerRadius: Metrics.heroRadius, style: .continuous))
+        .shadow(color: .black.opacity(isFront ? 0.22 : 0), radius: 15, y: 8)
+        .scaleEffect(1 - behind * 30 / max(size.width, 1), anchor: .bottom)
+        .offset(y: behind * Self.step)
+        .rotationEffect(.degrees(reduceMotion ? 0 : Double(max(min(offset / 40, 8), -8))), anchor: .bottom)
+        .offset(x: offset)
+        .opacity(depth < 0 ? 0 : 1)
+        .gesture(swipe, including: isFront ? .all : .none)
+        .allowsHitTesting(isFront)
+        .accessibilityElement(children: .combine)
+        .accessibilityHidden(!isFront)
+        .accessibilityAction(named: "Keep") { decide(.keep) }
+        .accessibilityAction(named: "Let Go") { decide(.letGo) }
+        .transition(.opacity)
+    }
+
+    /// Where the last card went: left when it was let go, right otherwise.
+    private func exit(_ width: CGFloat) -> CGFloat { (decisions.last == .letGo ? -1 : 1) * (width + 60) }
+
+    private var swipe: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { drag = $0.translation.width }
+            .onEnded { value in
+                let isFlick = abs(value.predictedEndTranslation.width) > 300 && value.predictedEndTranslation.width * value.translation.width > 0
+                if abs(value.translation.width) > Self.threshold || isFlick {
+                    decide(value.translation.width < 0 ? .letGo : .keep)
+                } else {
+                    withAnimation(motion) { drag = 0 }
+                }
+            }
+    }
+
+    private var choices: some View {
+        ActionRow {
+            Button { decide(.letGo) } label: { Text("Let Go") }
+                .buttonStyle(ActionButtonStyle(kind: .quiet, height: 56))
+                .accessibilityIdentifier("catchUpLetGo")
+            if Features.isOn(.planning) {
                 Menu {
                     PlanOptions(isPlanned: false) { date in if let date { decide(.plan(date)) } }
                 } label: {
-                    Text("Plan It").font(.headline).frame(maxWidth: .infinity, minHeight: 28)
+                    Text("Plan It")
                 }
-                .buttonStyle(.borderedProminent)
+                .menuStyle(.button)
+                .buttonStyle(ActionButtonStyle(kind: .main, height: 56))
                 .accessibilityIdentifier("catchUpPlan")
-                }
-                HStack(spacing: 12) {
-                    Button { decide(.letGo) } label: { Text("Let Go").frame(maxWidth: .infinity, minHeight: 28) }
-                        .accessibilityIdentifier("catchUpLetGo")
-                    Button { decide(.keep) } label: { Text("Keep").frame(maxWidth: .infinity, minHeight: 28) }
-                        .accessibilityIdentifier("catchUpKeep")
-                }
-                .buttonStyle(.bordered)
-                .tint(.primary)
-                .font(.headline)
             }
-            .controlSize(.large)
+            Button { decide(.keep) } label: { Text("Keep") }
+                .buttonStyle(ActionButtonStyle(kind: .quiet, height: 56))
+                .accessibilityIdentifier("catchUpKeep")
         }
-        .padding(20)
     }
 
     private var summary: some View {
         let kept = decisions.filter { $0 == .keep }.count
-        let gone = decisions.filter { $0 == .letGo }.count
+        let gone = letGo
         let planned = decisions.count - kept - gone
-        return VStack(spacing: 24) {
+        return VStack(alignment: .leading, spacing: 24) {
             Spacer()
-            Image(systemName: "checkmark.circle").font(.system(size: 56, weight: .light)).foregroundStyle(.tint)
-            VStack(spacing: 8) {
-                Text("All caught up").font(.display(.title))
+            VStack(alignment: .leading, spacing: 8) {
+                NameText(text: "All caught up", size: 52, line: 48)
                 Text([(planned, "planned"), (kept, "kept"), (gone, "let go")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: " · "))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.inkSecondary)
                 if gone > 0 {
-                    Text("What you let go is deleted when you tap Done.").font(.footnote).foregroundStyle(.secondary)
+                    Text("What you let go is deleted when you tap Done.").font(.footnote).foregroundStyle(Color.inkSecondary)
                 }
             }
             Spacer()
             if Features.isOn(.weeklyReminder) {
-            VStack(alignment: .leading, spacing: 8) {
-                Toggle("Remind Me Weekly", isOn: Binding(get: { weekly }, set: setWeekly))
-                Text(weeklyFailed ? "Notifications are off for ShareMe. You can turn them on in the Settings app."
-                     : "One notification on Thursdays with a few saves worth opening. It stops if you stay away.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(16)
-            .background(Color.panel, in: .rect(cornerRadius: Metrics.cardRadius, style: .continuous))
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("Remind Me Weekly", isOn: Binding(get: { weekly }, set: setWeekly)).switchStyle()
+                    Text(weeklyFailed ? "Notifications are off for \(AppInfo.name). You can turn them on in the Settings app."
+                         : "One notification on Thursdays with a few saves worth opening. It stops if you stay away.")
+                        .font(.footnote)
+                        .foregroundStyle(Color.inkSecondary)
+                }
+                .padding(.top, 16)
+                .overlay(alignment: .top) { Hairline() }
             }
         }
         .multilineTextAlignment(.leading)
@@ -126,7 +210,11 @@ struct CatchUpView: View {
     }
 
     private func decide(_ decision: Decision) {
-        withAnimation(.snappy) { decisions.append(decision) }
+        guard decisions.count < items.count else { return }
+        withAnimation(motion) {
+            decisions.append(decision)
+            drag = 0
+        }
     }
 
     private func setWeekly(_ on: Bool) {

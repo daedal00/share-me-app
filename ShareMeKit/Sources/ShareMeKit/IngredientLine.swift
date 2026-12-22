@@ -91,17 +91,33 @@ public struct IngredientLine: Hashable, Sendable {
     /// It has an amount that `scaled` leaves alone, because it could mean two things. The person has to be told.
     public var needsScalingByHand: Bool { amount == nil && Self.hasAmount(original) }
 
+    /// What to say beside a line that keeps the amount as written while the rest of the recipe changes.
+    public func scalingNote(for factor: Double) -> String? { factor != 1 && needsScalingByHand ? "Amount for 1×" : nil }
+
+    /// `scaled`, with the note at the end, for lists that leave the recipe behind.
+    public func scaledWithNote(by factor: Double) -> String {
+        scaled(by: factor) + (scalingNote(for: factor) == nil ? "" : Self.writtenNote)
+    }
+
+    static let writtenNote = " (amount for 1×)"
+
     public func scaled(by factor: Double) -> String {
-        guard factor != 1, factor.isFinite, factor > 0, let amount else { return original }
+        guard factor != 1, factor.isFinite, factor > 0, amount != nil else { return original }
+        let (start, rest) = columns(scaledBy: factor)
+        return (start ?? "") + (rest.hasPrefix(",") ? "" : " ") + rest
+    }
+
+    /// The two columns of an ingredient list: "½ cup" and "parmesan". Without an amount it's all name.
+    public func columns(scaledBy factor: Double) -> (amount: String?, name: String) {
+        guard let amount else { return (nil, original) }
+        guard factor.isFinite, factor > 0 else { return columns(scaledBy: 1) }
         let start = Self.scaled(amount, upperAmount, unit, by: factor)
-        var rest = name
-        if let unit, Self.isMeasure.matches(unit) {
-            rest = Self.furtherAmount.replacing(in: name) { groups in
-                guard let low = groups[1].flatMap({ Self.value($0, unit: groups[3]) }) else { return nil }
-                return Self.scaled(low, groups[2].flatMap { Self.value($0, unit: groups[3]) }, groups[3], by: factor)
-            }
+        guard factor != 1, let unit, Self.isMeasure.matches(unit) else { return (start, name) }
+        let rest = Self.furtherAmount.replacing(in: name) { groups in
+            guard let low = groups[1].flatMap({ Self.value($0, unit: groups[3]) }) else { return nil }
+            return Self.scaled(low, groups[2].flatMap { Self.value($0, unit: groups[3]) }, groups[3], by: factor)
         }
-        return start + (rest.hasPrefix(",") ? "" : " ") + rest
+        return (start, rest)
     }
 
     private static func scaled(_ low: Double, _ high: Double?, _ unit: String?, by factor: Double) -> String {

@@ -45,9 +45,9 @@ final class RediscoveryTests: XCTestCase {
             return picks([plain, pictured], now).first?.id == pictured.id
         }
         XCTAssertGreaterThan(pictureFirst.count, 14)
-        XCTAssertEqual(Rediscovery.headline(for: picks([plain], date(22, 17))), "What’s for Dinner?")
-        XCTAssertEqual(Rediscovery.headline(for: picks([plain], date(22, 9))), "Today’s Picks")
-        XCTAssertEqual(Rediscovery.headline(for: []), "Today’s Picks")
+        XCTAssertEqual(Rediscovery.headline(for: picks([plain], date(22, 17))), "Dinner tonight")
+        XCTAssertEqual(Rediscovery.headline(for: picks([plain], date(22, 9))), "Today’s picks")
+        XCTAssertEqual(Rediscovery.headline(for: []), "Today’s picks")
     }
 
     func testLeavesOutWhatDoesNotNeedBringingBack() {
@@ -136,7 +136,7 @@ final class RediscoveryTests: XCTestCase {
         let now = date(22, 17)
 
         XCTAssertEqual(picks([today], now), [.init(id: today.id, reason: .tonight)])
-        XCTAssertEqual(Rediscovery.headline(for: picks([place, today], now)), "What’s for Dinner?")
+        XCTAssertEqual(Rediscovery.headline(for: picks([place, today], now)), "Dinner tonight")
         let one = picks([today, place, old[0], yesterday], now).map(\.id)
         XCTAssertEqual(one.first, old[0].id)
         XCTAssertEqual(Set(one[1...2]), [today.id, yesterday.id])
@@ -156,7 +156,7 @@ final class RediscoveryTests: XCTestCase {
         let result = picks([cookies, unread], date(22, 17))
         XCTAssertEqual(Set(result.map(\.id)), [cookies.id, unread.id])
         XCTAssertEqual(result.map(\.reason), [.neverOpened, .neverOpened])
-        XCTAssertEqual(Rediscovery.headline(for: result), "Today’s Picks")
+        XCTAssertEqual(Rediscovery.headline(for: result), "Today’s picks")
         XCTAssertEqual(picks([], date(22, 17)), [])
     }
 
@@ -169,7 +169,7 @@ final class RediscoveryTests: XCTestCase {
         let result = picks([other, late, fresh, chosen], date(22, 20, 50))
         XCTAssertEqual(result, [.init(id: chosen.id, reason: .tonightsDinner), .init(id: late.id, reason: .plannedToday),
                                 .init(id: other.id, reason: .neverOpened)])
-        XCTAssertEqual(Rediscovery.headline(for: result), "Dinner’s Planned")
+        XCTAssertEqual(Rediscovery.headline(for: result), "Tonight")
         XCTAssertEqual(picks([chosen], date(22, 23, 59)).first?.reason, .tonightsDinner)
         XCTAssertEqual(picks([chosen], date(23, 0)).first?.reason, .plannedEarlier)
 
@@ -220,6 +220,19 @@ final class RediscoveryTests: XCTestCase {
         let recent = Rediscovery.Candidate(category: .idea, savedAt: date(20, 9))
         let planned = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9), plannedFor: date(30, 9))
         XCTAssertEqual(Rediscovery.forgotten(in: [old, opened, recent, planned, older], now: date(22, 9)), [older.id, old.id])
+    }
+
+    func testCatchUpStartsWithWhatTheNotificationNamed() {
+        let old = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9))
+        let named = Rediscovery.Candidate(category: .idea, savedAt: date(19, 9))
+        let done = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9), isDone: true)
+        func ids(_ first: [UUID], limit: Int = 5) -> [UUID] {
+            Rediscovery.catchUp(in: [old, named, done], startingWith: first, now: date(22, 9), limit: limit)
+        }
+        XCTAssertEqual(ids([]), [old.id])
+        XCTAssertEqual(ids([named.id, done.id, UUID()]), [named.id, old.id])
+        XCTAssertEqual(ids([old.id]), [old.id])
+        XCTAssertEqual(ids([named.id], limit: 1), [named.id])
     }
 
     func testPlanOptions() {

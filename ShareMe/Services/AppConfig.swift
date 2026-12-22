@@ -83,12 +83,6 @@ enum AppConfig {
         set { sharedDefaults.set(newValue, forKey: "onboardingDone") }
     }
 
-    /// The welcome price is offered once per install, as it says on the screen.
-    static var welcomeOfferShown: Bool {
-        get { sharedDefaults.bool(forKey: "welcomeOfferShown") }
-        set { sharedDefaults.set(newValue, forKey: "welcomeOfferShown") }
-    }
-
     static var weeklyReminder: Bool {
         get { !isUITesting && sharedDefaults.bool(forKey: "weeklyReminder") }
         set { sharedDefaults.set(newValue, forKey: "weeklyReminder") }
@@ -103,6 +97,34 @@ enum AppConfig {
     static var categoryOrder: [ItemCategory] {
         let first = interests
         return first + ItemCategory.allCases.filter { !first.contains($0) }
+    }
+
+    // MARK: Selling
+
+    /// UI tests start over each time.
+    private static let selling: UserDefaults = {
+        let name = "selling-in-tests"
+        guard isUITesting, let test = UserDefaults(suiteName: name) else { return sharedDefaults }
+        test.removePersistentDomain(forName: name)
+        return test
+    }()
+
+    /// How many posts have been saved on this phone, deleted ones too, but not the sample recipe.
+    static var savesMade: Int {
+        get { selling.integer(forKey: "savesMade") }
+        set { selling.set(newValue, forKey: "savesMade") }
+    }
+
+    /// The sales screen came up by itself, which it does once.
+    static var salesScreenShown: Bool {
+        get { selling.bool(forKey: "salesScreenShown") }
+        set { selling.set(newValue, forKey: "salesScreenShown") }
+    }
+
+    /// The welcome price is offered once per install, as it says on the screen.
+    static var welcomeOfferShown: Bool {
+        get { selling.bool(forKey: "welcomeOfferShown") }
+        set { selling.set(newValue, forKey: "welcomeOfferShown") }
     }
 
     private static func info(_ key: String) -> String? {

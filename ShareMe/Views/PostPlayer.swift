@@ -2,52 +2,15 @@ import SwiftUI
 import WebKit
 import ShareMeKit
 
-/// The cover at the top of an item, edge to edge. The post itself plays in the same place.
-struct PostHero: View {
+/// The post itself, in the site's own player, with ways out of it.
+struct PostPlayer: View {
     @Environment(\.openURL) private var openURL
     let item: Item
-    /// The height of the status and navigation bars, which the cover goes behind.
-    let topInset: CGFloat
-    @State private var isShowing = false
+    let post: PostEmbed
+    let onHide: () -> Void
     @State private var failed = false
 
     var body: some View {
-        let post = Features.isOn(.playPosts) ? PostEmbed(for: item.sourceURL) : nil
-        if isShowing, let post {
-            player(post)
-                .padding(.horizontal)
-                .padding(.top, topInset + 8)
-        } else {
-            CoverView(item: item, size: .page, eyebrow: item.category.displayName, topInset: topInset) {
-                if let post {
-                    Button(action: show) {
-                        Label(label(post), systemImage: symbol(post))
-                            .font(.headline)
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 20)
-                            .frame(minHeight: 48)
-                            .background(.white, in: .capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, 6)
-                    .accessibilityIdentifier("showPost")
-                }
-            }
-            .frame(height: 400 + topInset)
-        }
-    }
-
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous) }
-
-    private func label(_ post: PostEmbed) -> String { post.isVideo ? "Watch Here" : "View Post" }
-    private func symbol(_ post: PostEmbed) -> String { post.isVideo ? "play.fill" : "photo" }
-
-    private func show() {
-        failed = false
-        withAnimation(.snappy) { isShowing = true }
-    }
-
-    private func player(_ post: PostEmbed) -> some View {
         VStack(spacing: 8) {
             ZStack {
                 Color.panel
@@ -55,9 +18,7 @@ struct PostHero: View {
                     ContentUnavailableView {
                         Label("Can’t Show This Post", systemImage: "eye.slash")
                     } description: {
-                        Text("It may be private or removed. Everything ShareMe saved from it is still here.")
-                    } actions: {
-                        if let url = item.sourceURL { Button(item.platform.openLabel) { openURL(url) } }
+                        Text("It may be private or removed. Everything \(AppInfo.name) saved from it is still here.")
                     }
                 } else {
                     ProgressView()
@@ -66,11 +27,15 @@ struct PostHero: View {
             }
             .aspectRatio(post.aspectRatio, contentMode: .fit)
             .frame(maxHeight: 600)
-            .clipShape(shape)
-            Button("Hide") { withAnimation(.snappy) { isShowing = false } }
-                .font(.subheadline)
-                .frame(minHeight: 32)
-                .accessibilityIdentifier("hidePost")
+            .clipShape(.rect(cornerRadius: Metrics.coverRadius, style: .continuous))
+            // Players sometimes ask people to sign in, so the way to the post itself is always here.
+            HStack {
+                Button("Hide", action: onHide).frame(minHeight: 44).accessibilityIdentifier("hidePost")
+                Spacer()
+                if let url = item.sourceURL { Button(item.platform.openLabel) { openURL(url) }.frame(minHeight: 44) }
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.accentText)
         }
         .frame(maxWidth: .infinity)
     }

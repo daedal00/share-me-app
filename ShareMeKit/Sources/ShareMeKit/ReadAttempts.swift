@@ -19,6 +19,8 @@ public final class ReadAttempts {
 
     private let file: URL
     private var unfinished: [String: Int]
+    private var reading = Set<UUID>()
+    private var isPaused = false
 
     public init(file: URL) {
         self.file = file
@@ -26,13 +28,40 @@ public final class ReadAttempts {
     }
 
     public func began(_ id: UUID) {
-        unfinished[id.uuidString] = min(max(unfinished[id.uuidString] ?? 0, 0), Self.limit) + 1
+        guard reading.insert(id).inserted, !isPaused else { return }
+        count(id)
         save()
     }
 
     public func ended(_ id: UUID) {
+        reading.remove(id)
         guard unfinished.removeValue(forKey: id.uuidString) != nil else { return }
         save()
+    }
+
+    /// The app is leaving the screen, where it's closed in the ordinary way: that's no crash, so what is being
+    /// read now doesn't count unless the app comes back.
+    public func pause() {
+        guard !isPaused else { return }
+        isPaused = true
+        guard !reading.isEmpty else { return }
+        for id in reading {
+            let earlier = (unfinished[id.uuidString] ?? 0) - 1
+            unfinished[id.uuidString] = earlier > 0 ? earlier : nil
+        }
+        save()
+    }
+
+    public func resume() {
+        guard isPaused else { return }
+        isPaused = false
+        guard !reading.isEmpty else { return }
+        reading.forEach(count)
+        save()
+    }
+
+    private func count(_ id: UUID) {
+        unfinished[id.uuidString] = min(max(unfinished[id.uuidString] ?? 0, 0), Self.limit) + 1
     }
 
     /// What to do with items left unread by an earlier launch.

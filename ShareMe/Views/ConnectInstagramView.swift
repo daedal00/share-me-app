@@ -1,7 +1,7 @@
-import SwiftUI
 import ShareMeKit
+import SwiftUI
 
-/// Sets up saving by sending a post to ShareMe on Instagram.
+/// Sets up saving by sending a post to ShareMe on Instagram. The code comes from the chat there and is typed in here.
 struct ConnectInstagramView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -9,11 +9,16 @@ struct ConnectInstagramView: View {
     @Environment(InstagramInbox.self) private var instagram
     @Environment(InboxProcessor.self) private var processor
     @State private var code = ""
+    @State private var confirmingDisconnect = false
+    @FocusState private var isTyping: Bool
+
+    /// Shown at the code while that's being typed, and in an alert otherwise.
+    private var codeProblem: String? { instagram.chat != nil && !instagram.isConnected ? instagram.message : nil }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 24) {
                     if instagram.isConnected {
                         connected
                     } else if let chat = instagram.chat {
@@ -22,8 +27,9 @@ struct ConnectInstagramView: View {
                         intro
                     }
                 }
-                .padding(24)
-                .frame(maxWidth: 560)
+                .padding(.horizontal, Metrics.margin)
+                .padding(.vertical, 12)
+                .frame(maxWidth: Metrics.textWidth)
                 .frame(maxWidth: .infinity)
                 .animation(.snappy, value: instagram.isConnected)
                 .animation(.snappy, value: instagram.chat)
@@ -36,7 +42,7 @@ struct ConnectInstagramView: View {
             }
             .sensoryFeedback(.success, trigger: instagram.isConnected) { _, new in new }
             .scrollDismissesKeyboard(.interactively)
-            .alert("Instagram", isPresented: Binding(get: { instagram.message != nil }, set: { if !$0 { instagram.message = nil } })) {
+            .alert("Instagram", isPresented: Binding(get: { instagram.message != nil && codeProblem == nil }, set: { if !$0 { instagram.message = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(instagram.message ?? "")
@@ -44,94 +50,97 @@ struct ConnectInstagramView: View {
         }
     }
 
-    private func title(_ text: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(text).font(.display(.largeTitle))
-            Text(detail).foregroundStyle(.secondary)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
     private var intro: some View {
         Group {
-            title("Send it like you’d send a friend", "Save from Instagram without leaving Instagram.")
-            VStack(alignment: .leading, spacing: 18) {
-                TipRow(symbol: "paperplane", title: "Send a reel or post to ShareMe", detail: "Tap the paper plane and pick our account, just like any chat.")
-                TipRow(symbol: "heart", title: "A heart means it’s saved", detail: "Keep scrolling. Reply with a few words to add a note.")
-                TipRow(symbol: "square.grid.2x2", title: "Find it here, sorted", detail: "It’s in your library the next time you open ShareMe.")
+            PageTitle("Save from an Instagram chat", "Send a post to our account, and its link is in your library the next time you open \(AppInfo.name).")
+            VStack(spacing: 0) {
+                TipRow(number: 1, title: "Connect once", detail: "Our account gives you a code to enter here.")
+                TipRow(number: 2, title: "Send a post to our chat", detail: "A heart means it’s saved. Reply with a few words to add a note.")
+                TipRow(number: 3, title: "Add its text here", detail: "Instagram only passes on a link and sometimes a title. A screenshot of the caption, or pasting it, gives you the rest.")
             }
-            VStack(alignment: .leading, spacing: 12) {
-                primaryButton("Connect Instagram", isBusy: instagram.isBusy) { Task { await instagram.startConnecting() } }
-                    .accessibilityIdentifier("connectInstagram")
-                Text("ShareMe only sees what you send to its account. Posts wait on our server until this iPhone picks them up, for up to 30 days, and are then deleted.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 14) {
+                Button { Task { await instagram.startConnecting() } } label: {
+                    ActionLabel(instagram.isBusy ? "Connecting…" : "Connect Instagram", isBusy: instagram.isBusy, spinner: .white)
+                }
+                .buttonStyle(.main)
+                .busy(instagram.isBusy)
+                .accessibilityIdentifier("connectInstagram")
+                small("\(AppInfo.name) only sees what you send to its account. Posts wait on our server until this iPhone picks them up, for up to 30 days, and are then deleted.")
             }
         }
     }
 
     private func connecting(_ chat: InstagramInbox.Chat) -> some View {
         Group {
-            title("Get your code", "Send “connect” to @\(chat.username) on Instagram. It answers with a code to enter here.")
-            primaryButton("Open Instagram", isBusy: false) { open(chat) }
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    TextField("Code", text: $code, prompt: Text("ABCD 2345"))
-                        .font(.system(.title2, design: .monospaced, weight: .semibold))
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .submitLabel(.go)
-                        .onSubmit(connect)
-                        .accessibilityLabel("Code from Instagram")
-                        .accessibilityIdentifier("instagramCode")
-                    PasteButton(payloadType: String.self) { pasted in
-                        // Copying a message in Instagram copies all of it.
-                        if let text = pasted.first { code = RemoteInbox.code(in: text) ?? String(text.prefix(20)) }
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonBorderShape(.capsule)
-                }
-                .padding(16)
-                .background(Color.panel, in: .rect(cornerRadius: Metrics.cardRadius, style: .continuous))
+            PageTitle("Get your code", "It comes from our chat on Instagram, and you type it in here.")
+            VStack(spacing: 0) {
+                TipRow(number: 1, title: "Open the chat with @\(chat.username)", detail: "Use the Instagram account you save from.")
+                TipRow(number: 2, title: "Send the word “connect”", detail: "The answer is a code of 8 letters and numbers.")
+                TipRow(number: 3, title: "Come back and enter it", detail: "It works for 15 minutes.")
+            }
+            codeField
+            VStack(alignment: .leading, spacing: 10) {
+                // Whichever comes next is the one that stands out.
+                Button("Open Instagram") { open(chat) }
+                    .buttonStyle(ActionButtonStyle(kind: code.isEmpty ? .main : .quiet))
+                    .accessibilityIdentifier("openInstagram")
                 Button(action: connect) {
-                    Text("Connect").font(.headline).frame(maxWidth: .infinity, minHeight: 28)
+                    ActionLabel(instagram.isBusy ? "Connecting…" : "Connect", isBusy: instagram.isBusy, spinner: code.isEmpty ? .ink : .white)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .disabled(instagram.isBusy || code.isEmpty)
+                .buttonStyle(ActionButtonStyle(kind: code.isEmpty ? .quiet : .main))
+                .disabled(code.isEmpty)
+                .busy(instagram.isBusy)
                 .accessibilityIdentifier("checkInstagram")
-                Text("The code works for 15 minutes. Don’t give it to anyone: whoever enters it gets the posts you send.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                small("Don’t give the code to anyone: whoever enters it gets the posts you send.").padding(.top, 4)
             }
         }
+    }
+
+    private var codeField: some View {
+        HStack(spacing: 12) {
+            TextField("Code", text: $code, prompt: Text("ABCD 2345"))
+                .font(.system(.title, design: .monospaced, weight: .semibold))
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .submitLabel(.go)
+                .onSubmit(connect)
+                .focused($isTyping)
+                .onChange(of: code) { instagram.message = nil }
+                .accessibilityLabel("Code from Instagram")
+                .accessibilityIdentifier("instagramCode")
+            PasteButton(payloadType: String.self) { pasted in
+                // Copying a message in Instagram copies all of it.
+                if let text = pasted.first { code = RemoteInbox.code(in: text) ?? String(text.prefix(20)) }
+            }
+            .labelStyle(.iconOnly)
+            .pasteStyle()
+        }
+        .fieldStyle(isFocused: isTyping, problem: codeProblem)
     }
 
     private var connected: some View {
         Group {
-            title("You’re connected", "Send any reel or post to @\(instagram.username ?? "shareme") and it’ll be here when you open ShareMe.")
-            Label("Instagram connected", systemImage: "checkmark.circle.fill")
-                .font(.headline)
-                .foregroundStyle(.green)
-            Button(role: .destructive) { Task { await instagram.disconnect() } } label: {
-                Text("Disconnect").frame(maxWidth: .infinity, minHeight: 28)
+            PageTitle("You’re connected", "Send a post to @\(instagram.username ?? "shareme") and its link is here when you open \(AppInfo.name). Then add its text with a screenshot or a paste.")
+            VStack(spacing: 0) {
+                OptionLabel(text: "@\(instagram.username ?? "")", symbol: "checkmark", symbolColor: .done, isBold: true, leadsOn: false)
+                    .frame(minHeight: 56)
+                    .overlay(alignment: .bottom) { Hairline() }
+                Button { confirmingDisconnect = true } label: {
+                    Text(instagram.isBusy ? "Disconnecting…" : "Disconnect").foregroundStyle(Color.accentText)
+                }
+                .buttonStyle(.option)
+                .busy(instagram.isBusy)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
+            .confirmationDialog("Disconnect Instagram?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
+                Button("Disconnect", role: .destructive) { Task { await instagram.disconnect() } }
+            } message: {
+                Text("Anything you’ve sent that isn’t in your library yet is deleted.")
+            }
         }
     }
 
-    private func primaryButton(_ text: String, isBusy: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Group {
-                if isBusy { ProgressView() } else { Text(text) }
-            }
-            .font(.headline)
-            .frame(maxWidth: .infinity, minHeight: 28)
-        }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        .disabled(isBusy)
+    private func small(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
     }
 
     private func open(_ chat: InstagramInbox.Chat) {

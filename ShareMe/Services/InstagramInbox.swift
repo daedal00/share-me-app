@@ -136,7 +136,7 @@ final class InstagramInbox {
     private func explain(_ status: Int) {
         switch status {
         case 404: message = "This server isn’t set up for Instagram."
-        case 409: message = "That Instagram account is connected to another ShareMe app. Send “disconnect” in the chat first, then “connect” for a new code."
+        case 409: message = "That Instagram account is connected to \(AppInfo.name) on another phone. Send “disconnect” in the chat first, then “connect” for a new code."
         case 422: message = "That code isn’t right, or it has expired. Send “connect” in the chat for a new one."
         case 429: message = "Too many tries. Please wait an hour and try again."
         default: message = "Something went wrong. Please try again in a minute."

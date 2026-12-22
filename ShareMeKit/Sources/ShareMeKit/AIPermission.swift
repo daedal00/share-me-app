@@ -42,10 +42,10 @@ public struct AIQuestion: Equatable, Sendable {
         why = "To fill in what your iPhone couldn’t work out, like ingredients, an address or a price."
         switch reader {
         case .shareMe:
-            who = "ShareMe’s server, which sends it to Claude, an AI made by another company, Anthropic. Proof of your App Store download and subscription goes to our server too, but not to Anthropic."
-            when = "Only when you tap Deep Read. With ShareMe Pro, automatically when your iPhone can’t read a post."
+            who = "\(AppInfo.name)’s server, which sends it to Claude, an AI made by another company, Anthropic. Proof of your App Store download and subscription goes to our server too, but not to Anthropic."
+            when = "Only when you tap Deep Read. With \(AppInfo.name) Pro, automatically when your iPhone can’t read a post."
         case .ownServer(let url):
-            who = "Your own server at \(url.host ?? url.absoluteString). ShareMe’s server software sends it on to Claude, an AI made by another company, Anthropic, using your account there."
+            who = "Your own server at \(url.host ?? url.absoluteString). \(AppInfo.name)’s server software sends it on to Claude, an AI made by another company, Anthropic, using your account there."
             when = "Automatically, when your iPhone can’t read a post, and when you tap Deep Read."
         }
     }

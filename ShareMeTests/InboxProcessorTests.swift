@@ -298,4 +298,30 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(item.category, .trip)
         XCTAssertEqual(item.details.trip?.stops.count, 3)
     }
+
+    func testShareThatCrashedTheAppBeforeItCouldBeStoredIsLeftAlone() async throws {
+        let entry = InboxEntry(input: ShareInput(url: link))
+        let library = try TestLibrary(unfinished: [entry.id, entry.id])
+        library.web.page = Sample.recipePage
+        try library.inbox.save(entry)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+        XCTAssertEqual(try library.onlyItem().status, .parsed)
+        XCTAssertEqual(try library.onlyItem().sourceURL, link)
+    }
+
+    func testClosingTheAppWhileReadingIsNoCrash() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        library.web.delay = .milliseconds(200)
+        library.processor.add(ShareInput(url: link), into: library.context)
+        let id = try library.onlyItem().id
+        XCTAssertEqual(ReadAttempts(file: library.readsFile).plan(for: [id]).oneByOne, [id])
+        library.processor.pause()
+        XCTAssertEqual(ReadAttempts(file: library.readsFile).plan(for: [id]).together, [id])
+        library.processor.resume()
+        XCTAssertEqual(ReadAttempts(file: library.readsFile).plan(for: [id]).oneByOne, [id])
+        await library.settle()
+    }
 }

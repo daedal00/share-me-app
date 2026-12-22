@@ -53,6 +53,8 @@ var (
 	ErrNothingToRead = errors.New("nothing to read in this post")
 	// ErrBudget means the caller (or the whole server) is out of model calls for now.
 	ErrBudget = errors.New("allowance used up")
+	// ErrBusy means every slot for a model call stayed taken, so none was made or charged.
+	ErrBusy = errors.New("too many posts are being read")
 	// ErrNotBilled marks a model call that certainly cost nothing: it never arrived, or was turned away.
 	ErrNotBilled = errors.New("model call not billed")
 	// ErrOurFailure marks a call that failed through no doing of the caller's but may have been billed.
@@ -63,7 +65,8 @@ var (
 const (
 	minMaterial = 40 // characters; below this a caption has nothing to extract
 	modelTime   = 60 * time.Second
-	keyVersion  = "1" // bump when the extraction schema or prompt changes meaningfully
+	queueTime   = 15 * time.Second // of modelTime, so a call that starts has time to finish
+	keyVersion  = "1"              // bump when the extraction schema or prompt changes meaningfully
 	textTTL     = 7 * 24 * time.Hour
 	aliasTTL    = 30 * 24 * time.Hour
 )
@@ -293,9 +296,13 @@ func (s *Service) private(ctx context.Context, in Input, page *Page, budget Budg
 }
 
 func (s *Service) ask(ctx context.Context, in Input, page *Page, budget Budget) (*Extraction, error) {
+	wait := time.NewTimer(queueTime)
+	defer wait.Stop()
 	select {
 	case s.sem <- struct{}{}:
 		defer func() { <-s.sem }()
+	case <-wait.C:
+		return nil, ErrBusy
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}

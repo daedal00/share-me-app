@@ -54,7 +54,29 @@ struct Pattern {
     }
 }
 
-enum TextTools {
+public enum TextTools {
+    /// Like `text.contains(part)`, in time that grows with the length alone. The ordinary search multiplies the
+    /// two lengths when a page is made to almost match at every letter.
+    public static func contains(_ text: String, _ part: String) -> Bool {
+        let part = Array(part.utf8)
+        guard !part.isEmpty else { return true }
+        // How much of the start of `part` still matches after a mismatch at each place (Knuth, Morris and Pratt).
+        var fallback = [Int](repeating: 0, count: part.count)
+        var matched = 0
+        for i in part.indices.dropFirst() {
+            while matched > 0, part[i] != part[matched] { matched = fallback[matched - 1] }
+            if part[i] == part[matched] { matched += 1 }
+            fallback[i] = matched
+        }
+        matched = 0
+        for byte in text.utf8 {
+            while matched > 0, byte != part[matched] { matched = fallback[matched - 1] }
+            if byte == part[matched] { matched += 1 }
+            if matched == part.count { return true }
+        }
+        return false
+    }
+
     static func trimmed(_ s: String) -> String {
         s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
