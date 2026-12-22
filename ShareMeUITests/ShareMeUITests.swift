@@ -5,10 +5,18 @@ import XCTest
 /// Set `TEST_RUNNER_SCREENSHOT_DIR` when running xcodebuild to write PNGs to disk.
 final class ShareMeUITests: XCTestCase {
     private var app: XCUIApplication!
+    /// The library's title. The app's own name is only there while it's empty.
+    private static let library = "Your saves"
 
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
+    }
+
+    /// What was on screen when a test failed, next to the other pictures.
+    override func record(_ issue: XCTIssue) {
+        snapshot("failed-" + name.filter { $0.isLetter || $0.isNumber })
+        super.record(issue)
     }
 
     private func launch(seeded: Bool, dark: Bool = false) {
@@ -30,7 +38,7 @@ final class ShareMeUITests: XCTestCase {
 
     func testEmptyStateAndAddLink() {
         launch(seeded: false)
-        XCTAssertTrue(app.staticTexts["Share it to yourself"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Your next dinner starts with Share"].waitForExistence(timeout: 5))
         snapshot("01-empty")
 
         app.buttons["emptyAddButton"].tap()
@@ -47,24 +55,28 @@ final class ShareMeUITests: XCTestCase {
 
     func testLibraryAndDetails() {
         launch(seeded: true)
-        XCTAssertTrue(app.navigationBars["ShareMe"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
         sleep(1)
         snapshot("10-library")
 
         // Recipe detail
-        app.buttons.matching(NSPredicate(format: "label CONTAINS 'lemon orzo'")).firstMatch.tap()
+        openCard("Recipe: One-pan")
         XCTAssertTrue(app.staticTexts["Ingredients"].waitForExistence(timeout: 3))
         snapshot("11-recipe")
-        app.buttons.matching(NSPredicate(format: "label CONTAINS '1 cup orzo'")).firstMatch.tap()
+        let orzo = app.buttons.matching(NSPredicate(format: "label CONTAINS '1 cup orzo'")).firstMatch
+        revealInItem(orzo)
+        orzo.tap()
         app.swipeUp()
         snapshot("12-recipe-steps")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         // Filter to places
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Places'")).firstMatch.tap()
+        let places = button(beginning: "Places")
+        reveal(button(beginning: "All"))
+        places.tap()
         sleep(1)
         snapshot("13-places-filter")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Place:'")).firstMatch.tap()
+        openCard("Place:")
         XCTAssertTrue(app.buttons["Directions"].waitForExistence(timeout: 3))
         sleep(2)
         snapshot("14-place")
@@ -85,7 +97,7 @@ final class ShareMeUITests: XCTestCase {
     func testShareSheet() {
         app.launchArguments = ["-uiTesting", "-previewShareSheet"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Saved to your library"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
         snapshot("30-share-sheet")
         let place = app.buttons["Place"]
         place.tap()
@@ -97,10 +109,10 @@ final class ShareMeUITests: XCTestCase {
 
     func testDarkModeLibrary() {
         launch(seeded: true, dark: true)
-        XCTAssertTrue(app.navigationBars["ShareMe"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
         sleep(1)
         snapshot("20-library-dark")
-        app.buttons.matching(NSPredicate(format: "label CONTAINS 'lemon orzo'")).firstMatch.tap()
+        openCard("Recipe: One-pan")
         XCTAssertTrue(app.staticTexts["Ingredients"].waitForExistence(timeout: 3))
         snapshot("21-recipe-dark")
     }
@@ -119,7 +131,7 @@ final class ShareMeUITests: XCTestCase {
     /// Scrolls until something is on screen, clear of the search field and the navigation bar, and has stopped moving.
     /// A touch while the list is still moving, or under either bar, does nothing.
     private func reveal(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(app.navigationBars["ShareMe"].waitForExistence(timeout: 5), file: file, line: line)
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5), file: file, line: line)
         for _ in 0..<5 where !element.exists || element.frame.midY > app.frame.height * 0.8 {
             app.swipeUp()
             sleep(1)
@@ -140,8 +152,33 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Note"].waitForExistence(timeout: 5), "\(prefix) did not open", file: file, line: line)
     }
 
-    func testOnboardingThenPaywallThenOfferOnce() {
-        launch("-showOnboarding", "-samplePrices")
+    /// Goes from a recipe as written to twice as much.
+    private func double(file: StaticString = #filePath, line: UInt = #line) {
+        let more = app.buttons["servingsMore"]
+        revealInItem(more, file: file, line: line)
+        XCTAssertTrue(more.isEnabled, file: file, line: line)
+        more.tap()
+    }
+
+    /// Adds text through the Add screen and waits until it's in the library.
+    private func save(_ text: String, with button: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(app.buttons[button].waitForExistence(timeout: 5), file: file, line: line)
+        app.buttons[button].tap()
+        let field = app.textFields["addLinkField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), file: file, line: line)
+        // The first keyboard on a new simulator takes a while.
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
+        field.typeText(text)
+        XCTAssertEqual(field.value as? String, text, "the keyboard lost something", file: file, line: line)
+        let add = app.buttons["confirmAddButton"]
+        XCTAssertTrue(add.isEnabled, "nothing to add", file: file, line: line)
+        add.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "the Add screen stayed open", file: file, line: line)
+    }
+
+    /// Nothing is sold until the fifth real save. Then the sales screen comes up once, and the welcome offer, where it's on, once after that.
+    func testOnboardingThenPaywallAfterFiveSavesThenOfferOnce() {
+        launch("-showOnboarding", "-samplePrices", "-features", "welcomeOffer=on")
         let next = app.buttons["onboardingContinue"]
         XCTAssertTrue(next.waitForExistence(timeout: 5))
         snapshot("40-onboarding-welcome")
@@ -165,6 +202,15 @@ final class ShareMeUITests: XCTestCase {
         next.tap()
 
         let close = app.buttons["closePaywall"]
+        XCTAssertTrue(app.staticTexts["Your next dinner starts with Share"].waitForExistence(timeout: 5))
+        XCTAssertFalse(close.waitForExistence(timeout: 4), "onboarding ends in the library")
+
+        // The sample isn't a save, so it takes five more.
+        app.buttons["sampleRecipeButton"].tap()
+        for text in ["Call the plumber", "Paint the hallway green", "Learn to juggle", "Fix the bike"] { save(text, with: "addButton") }
+        XCTAssertFalse(close.waitForExistence(timeout: 4), "four saves and a sample")
+        save("Plant some tulips", with: "addButton")
+
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Cook what you save"].exists, "headline follows the first interest")
         XCTAssertTrue(app.staticTexts["7 days free, then $29.99 per year, renews automatically until you cancel in Settings."].exists)
@@ -179,9 +225,19 @@ final class ShareMeUITests: XCTestCase {
         sleep(1)
         snapshot("46-welcome-offer")
         decline.tap()
-        XCTAssertTrue(app.staticTexts["Share it to yourself"].waitForExistence(timeout: 5))
-        sleep(1)
+        XCTAssertTrue(decline.waitForNonExistence(timeout: 5))
+        save("Write to grandma", with: "addButton")
+        XCTAssertFalse(close.waitForExistence(timeout: 4), "it comes up by itself once")
         XCTAssertFalse(decline.exists)
+    }
+
+    func testWelcomeOfferIsOffUnlessTurnedOn() {
+        launch("-showPaywall", "-samplePrices")
+        let close = app.buttons["closePaywall"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["declineOffer"].waitForExistence(timeout: 3))
     }
 
     func testBuyingProUnlocksIt() throws {
@@ -198,7 +254,7 @@ final class ShareMeUITests: XCTestCase {
         // The trial reminder asks for notification permission.
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
         if allow.waitForExistence(timeout: 10) { allow.tap() }
-        XCTAssertTrue(app.staticTexts["Share it to yourself"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Your next dinner starts with Share"].waitForExistence(timeout: 10))
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.buttons["Manage Subscription"].waitForExistence(timeout: 5))
         snapshot("47-settings-pro")
@@ -206,9 +262,9 @@ final class ShareMeUITests: XCTestCase {
 
     func testFreePlanLimitsAndGroceries() {
         launch("-seedSampleData", "-samplePrices")
-        XCTAssertTrue(app.navigationBars["ShareMe"].waitForExistence(timeout: 5))
-        button(beginning: "Recipe: One-pan").tap()
-        app.buttons["2×"].tap()
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+        openCard("Recipe: One-pan")
+        double()
         XCTAssertTrue(app.staticTexts["Cook for any number"].waitForExistence(timeout: 3))
         app.buttons["closePaywall"].tap()
         XCTAssertTrue(button(beginning: "1 cup orzo").waitForExistence(timeout: 3), "a blocked change must not half-apply")
@@ -216,20 +272,29 @@ final class ShareMeUITests: XCTestCase {
 
     func testProScalesAndCombinesGroceries() {
         launch("-seedSampleData", "-forcePro")
-        XCTAssertTrue(app.navigationBars["ShareMe"].waitForExistence(timeout: 5))
-        button(beginning: "Recipe: One-pan").tap()
-        app.buttons["2×"].tap()
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+        openCard("Recipe: One-pan")
+        double()
         XCTAssertTrue(button(beginning: "2 cups orzo").waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["4 servings"].exists || app.otherElements["4 servings"].exists, "servings scale too")
+        let servings = app.staticTexts["servings"]
+        XCTAssertEqual(servings.label, "Serves 4", "servings scale too")
+        app.buttons["servingsMore"].tap()
+        XCTAssertTrue(button(beginning: "3 cups orzo").waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["servingsMore"].isEnabled, "three times is the most")
+        for _ in 0..<3 { app.buttons["servingsLess"].tap() }
+        XCTAssertTrue(button(beginning: "½ cup orzo").waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["servingsLess"].isEnabled, "half is the least")
+        for _ in 0..<2 { app.buttons["servingsMore"].tap() }
+        XCTAssertTrue(button(beginning: "2 cups orzo").waitForExistence(timeout: 3))
         snapshot("50-recipe-scaled")
-        app.swipeUp()
-        app.buttons["addToGroceries"].tap()
+        let add = app.buttons["addToGroceries"]
+        revealInItem(add)
+        add.tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         openCard("Recipe: Brown butter")
-        let add = app.buttons["addToGroceries"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
-        for _ in 0..<4 where !add.isHittable { app.swipeUp() }
+        revealInItem(add)
         add.tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
@@ -246,6 +311,38 @@ final class ShareMeUITests: XCTestCase {
         snapshot("52-groceries-checked")
     }
 
+    func testCookedTakesABiteAndCanBeUndone() {
+        launch("-seedSampleData")
+        openCard("Recipe: One-pan")
+        let done = app.descendants(matching: .any).matching(identifier: "done").firstMatch
+        for _ in 0..<6 where !done.exists || done.frame.maxY > app.frame.height * 0.8 { app.swipeUp() }
+        // Which of the two a switch reports depends on the version of iOS.
+        XCTAssertTrue(["Off", "0"].contains(done.value as? String), "\(String(describing: done.value))")
+        done.tap()
+        let on = expectation(for: NSPredicate(format: "value IN {'On', '1'}"), evaluatedWith: done)
+        wait(for: [on], timeout: 3)
+        sleep(1)
+        snapshot("56-cooked")
+        done.tap()
+        let off = expectation(for: NSPredicate(format: "value IN {'Off', '0'}"), evaluatedWith: done)
+        wait(for: [off], timeout: 3)
+    }
+
+    func testAmountsThatStayTheSameSaySo() {
+        launch("-forcePro")
+        save("Ingredients: 2 eggs, 1 or 2 chiles, 1 avocado. Toast the bread and smash the avocado on top.", with: "emptyAddButton")
+        XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 10))
+        openCard("Recipe:")
+        let chiles = button(beginning: "1 or 2 chiles")
+        XCTAssertTrue(chiles.waitForExistence(timeout: 5))
+        XCTAssertEqual(chiles.label, "1 or 2 chiles", "nothing to say about the recipe as written")
+        double()
+        XCTAssertTrue(button(beginning: "4 eggs").waitForExistence(timeout: 3))
+        XCTAssertEqual(chiles.label, "1 or 2 chiles. Amount for 1×")
+        XCTAssertEqual(button(beginning: "4 eggs").label, "4 eggs")
+        snapshot("55-amount-not-scaled")
+    }
+
     func testDeleteCanBeUndone() {
         launch("-seedSampleData")
         let mug = button(beginning: "Shopping:")
@@ -256,9 +353,10 @@ final class ShareMeUITests: XCTestCase {
         let undo = app.buttons["undoDelete"]
         XCTAssertTrue(undo.waitForExistence(timeout: 3))
         XCTAssertFalse(mug.exists)
-        let search = app.searchFields.firstMatch
+        let search = app.buttons["searchButton"]
+        XCTAssertTrue(search.exists)
         let settled = expectation(for: NSPredicate { _, _ in undo.exists && !undo.frame.intersects(search.frame) }, evaluatedWith: undo)
-        settled.expectationDescription = "banner must come to rest clear of the search field"
+        settled.expectationDescription = "banner must come to rest clear of the search button"
         wait(for: [settled], timeout: 4)
         snapshot("53-undo")
         undo.tap()
@@ -268,7 +366,8 @@ final class ShareMeUITests: XCTestCase {
     func testScreenshotIsReadIntoARecipe() {
         launch("-importSampleScreenshot")
         let recipe = button(beginning: "Recipe: Miso butter noodles")
-        XCTAssertTrue(recipe.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 30))
+        reveal(recipe)
         recipe.tap()
         XCTAssertTrue(button(beginning: "2 tbsp white miso").waitForExistence(timeout: 5))
         snapshot("54-from-screenshot")
@@ -301,7 +400,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["You’re connected"].waitForExistence(timeout: 5))
         snapshot("65-instagram-connected")
         app.buttons["Done"].tap()
-        XCTAssertTrue(button(beginning: "Recipe: Crispy chili eggs").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
         openCard("Recipe: Crispy chili eggs")
         XCTAssertTrue(button(beginning: "1 tbsp chili crisp").waitForExistence(timeout: 3))
         snapshot("62-from-instagram")
@@ -310,7 +409,7 @@ final class ShareMeUITests: XCTestCase {
     func testCollections() {
         launch("-seedSampleData")
         let place = button(beginning: "Place: Devoci")
-        XCTAssertTrue(place.waitForExistence(timeout: 5))
+        reveal(place)
         place.press(forDuration: 1.2)
         app.buttons["Collections"].tap()
         let field = app.textFields["newCollectionField"]
@@ -323,6 +422,7 @@ final class ShareMeUITests: XCTestCase {
 
         let chip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Brooklyn weekend'")).firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        reveal(button(beginning: "All"))
         for _ in 0..<4 where chip.frame.midX > app.frame.width - 20 {
             button(beginning: "Favorites").swipeLeft()
             sleep(1)
@@ -338,7 +438,8 @@ final class ShareMeUITests: XCTestCase {
         let confirm = app.buttons.matching(identifier: "Delete Collection").firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 3))
         confirm.tap()
-        XCTAssertTrue(button(beginning: "Recipe:").waitForExistence(timeout: 5), "deleting a collection keeps what was in it")
+        XCTAssertTrue(chip.waitForNonExistence(timeout: 5))
+        reveal(button(beginning: "Recipe:")) // deleting a collection keeps what was in it
     }
 
     // MARK: Coming back to saves
@@ -347,7 +448,8 @@ final class ShareMeUITests: XCTestCase {
         launch("-seedSampleData")
         XCTAssertTrue(app.staticTexts["picksHeadline"].waitForExistence(timeout: 5))
         let catchUp = app.buttons["catchUp"]
-        XCTAssertEqual(catchUp.label, "Catch Up (4)")
+        reveal(catchUp)
+        XCTAssertEqual(catchUp.label, "Catch up on 4")
         catchUp.tap()
 
         let plan = app.buttons["catchUpPlan"]
@@ -355,7 +457,7 @@ final class ShareMeUITests: XCTestCase {
         sleep(1)
         snapshot("70-catch-up")
         plan.tap()
-        app.buttons["Tomorrow Evening"].tap()
+        button(beginning: "Tomorrow Evening").tap()
         XCTAssertTrue(app.navigationBars["2 of 4"].waitForExistence(timeout: 3))
         app.buttons["catchUpLetGo"].tap()
         XCTAssertTrue(app.navigationBars["3 of 4"].waitForExistence(timeout: 3))
@@ -376,11 +478,27 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertFalse(catchUp.exists)
     }
 
+    func testStoppingCatchUpAsksBeforeDeleting() {
+        launch("-seedSampleData")
+        XCTAssertTrue(app.staticTexts["picksHeadline"].waitForExistence(timeout: 5))
+        let catchUp = app.buttons["catchUp"]
+        reveal(catchUp)
+        catchUp.tap()
+        XCTAssertTrue(app.buttons["catchUpLetGo"].waitForExistence(timeout: 3))
+        app.buttons["catchUpLetGo"].tap()
+        XCTAssertTrue(app.navigationBars["2 of 4"].waitForExistence(timeout: 3))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Delete 1 Save"].waitForExistence(timeout: 3))
+        app.buttons["Leave It for Later"].tap()
+        XCTAssertTrue(catchUp.waitForExistence(timeout: 5))
+        XCTAssertEqual(catchUp.label, "Catch up on 4", "nothing was deleted")
+    }
+
     func testDinnerLastsTheEvening() {
         launch("-seedSampleData", "-clock", "20:45")
         let headline = app.staticTexts["picksHeadline"]
         XCTAssertTrue(headline.waitForExistence(timeout: 5))
-        XCTAssertEqual(headline.label, "What’s for Dinner?")
+        XCTAssertEqual(headline.label, "Dinner tonight")
         let pick = button(beginning: "Good for tonight: One-pan")
         pick.tap()
         XCTAssertTrue(app.staticTexts["Ingredients"].waitForExistence(timeout: 5))
@@ -388,14 +506,14 @@ final class ShareMeUITests: XCTestCase {
 
         // Looking at it doesn't lose it.
         XCTAssertTrue(pick.waitForExistence(timeout: 5))
-        XCTAssertEqual(headline.label, "What’s for Dinner?")
+        XCTAssertEqual(headline.label, "Dinner tonight")
         sleep(1)
         snapshot("75-dinner-question")
         app.buttons["makeItTonight"].firstMatch.tap()
 
         let dinner = button(beginning: "Tonight’s dinner: One-pan")
         XCTAssertTrue(dinner.waitForExistence(timeout: 5))
-        XCTAssertEqual(headline.label, "Dinner’s Planned")
+        XCTAssertEqual(headline.label, "Tonight")
         XCTAssertFalse(app.buttons["makeItTonight"].exists)
         let noAlert = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'There’s no alert to come'")).firstMatch
         XCTAssertTrue(noAlert.exists)
@@ -408,15 +526,31 @@ final class ShareMeUITests: XCTestCase {
 
     func testPlanningAndPlaying() {
         launch("-seedSampleData")
-        XCTAssertTrue(app.navigationBars["ShareMe"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
         openCard("Trip:")
-        XCTAssertTrue(app.staticTexts["More Like This"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["More like this"].waitForExistence(timeout: 5))
         let plan = app.buttons["planItem"]
+        revealInItem(plan)
         plan.tap()
-        app.buttons["Tomorrow Evening"].tap()
+        button(beginning: "Tomorrow Evening").tap()
         let planned = expectation(for: NSPredicate(format: "label BEGINSWITH 'Planned for'"), evaluatedWith: plan)
         wait(for: [planned], timeout: 3)
         snapshot("72-planned")
+
+        // Any other time, from the days side by side.
+        plan.tap()
+        button(beginning: "Pick a Time").tap()
+        let day = app.buttons["planDay3"]
+        XCTAssertTrue(day.waitForExistence(timeout: 3))
+        day.tap()
+        XCTAssertTrue(day.isSelected)
+        sleep(1)
+        snapshot("77-pick-a-time")
+        let weekday = String(day.label.prefix { $0 != "," })
+        XCTAssertEqual(app.buttons["confirmPlan"].label, "Plan for \(weekday)")
+        app.buttons["confirmPlan"].tap()
+        let moved = expectation(for: NSPredicate(format: "label BEGINSWITH %@", "Planned for \(weekday)"), evaluatedWith: plan)
+        wait(for: [moved], timeout: 5)
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         // A real public video. Whether it plays depends on the network, so only the app's part is checked.
@@ -425,15 +559,12 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 3))
         field.typeText("https://www.youtube.com/watch?v=jNQXAC9IVRw")
         app.buttons["confirmAddButton"].tap()
-        for _ in 0..<5 where !app.navigationBars["ShareMe"].isHittable { sleep(1) }
+        for _ in 0..<5 where !app.navigationBars[Self.library].isHittable { sleep(1) }
         // The title is the video's once it has been read, and the site's until then.
         let video = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'zoo' OR label CONTAINS[c] 'youtube'")).firstMatch
-        for _ in 0..<6 where !video.exists || !video.isHittable {
-            app.swipeDown()
-            sleep(1)
-        }
-        if !video.exists { snapshot("73-video-missing") }
-        XCTAssertTrue(video.exists)
+        // It's the first of the saves, which are below today's picks.
+        for _ in 0..<4 { app.swipeDown() }
+        reveal(video)
         sleep(8)
         snapshot("73-video-in-library")
         video.tap()
@@ -453,7 +584,7 @@ final class ShareMeUITests: XCTestCase {
         launch("-seedSampleData", "-sampleSuggestions", "-features", "suggestions=on", "-samplePrices")
         openCard("Recipe: One-pan")
         let ad = app.buttons["Sponsored by Example Pasta Co.: Bronze-cut orzo from Puglia"]
-        for _ in 0..<6 where !ad.exists || ad.frame.maxY > app.frame.height * 0.9 { app.swipeUp() }
+        for _ in 0..<6 where !ad.exists || ad.frame.maxY > app.frame.height * 0.85 { app.swipeUp() }
         XCTAssertTrue(ad.exists)
         XCTAssertTrue(app.staticTexts["Sponsored · Example Pasta Co."].exists)
         sleep(1)
@@ -482,13 +613,13 @@ final class ShareMeUITests: XCTestCase {
     func testHiddenFeaturesLeaveNoTrace() {
         launch("-seedSampleData", "-samplePrices", "-features",
                "picks=off,planning=off,catchUp=off,weeklyReminder=off,playPosts=off,moreLikeThis=off,collections=off,groceries=off,pro=off")
-        XCTAssertTrue(app.navigationBars["ShareMe"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["picksHeadline"].exists)
         XCTAssertFalse(app.buttons["groceriesButton"].exists)
         openCard("Recipe: One-pan")
         for identifier in ["showPost", "planItem", "addToGroceries"] { XCTAssertFalse(app.buttons[identifier].exists, identifier) }
         // With nothing on sale, nothing is locked.
-        app.buttons["2×"].tap()
+        double()
         XCTAssertTrue(button(beginning: "2 cups orzo").waitForExistence(timeout: 3))
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["Settings"].tap()
@@ -499,12 +630,7 @@ final class ShareMeUITests: XCTestCase {
     // MARK: Permission for AI
 
     private func addCaptionOnlyAICouldFollow() {
-        XCTAssertTrue(app.buttons["emptyAddButton"].waitForExistence(timeout: 5))
-        app.buttons["emptyAddButton"].tap()
-        let field = app.textFields["addLinkField"]
-        XCTAssertTrue(field.waitForExistence(timeout: 3))
-        field.typeText("The creamiest pasta recipe you will make all winter, you simmer it all in one pot and it is so good")
-        app.buttons["confirmAddButton"].tap()
+        save("The creamiest pasta recipe you will make all winter, you simmer it all in one pot and it is so good", with: "emptyAddButton")
     }
 
     func testNothingIsReadByAIWithoutPermission() {
@@ -514,10 +640,11 @@ final class ShareMeUITests: XCTestCase {
         let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'creamiest'")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["aiQuestion"].exists, "nothing is automatic on the free plan")
+        reveal(card)
         card.tap()
         let deepRead = app.buttons["deepRead"]
         XCTAssertTrue(deepRead.waitForExistence(timeout: 10))
-        for _ in 0..<4 where !deepRead.isHittable { app.swipeUp() }
+        revealInItem(deepRead)
         deepRead.tap()
         let decline = app.buttons["declineAI"]
         XCTAssertTrue(decline.waitForExistence(timeout: 3))
@@ -541,6 +668,7 @@ final class ShareMeUITests: XCTestCase {
         addCaptionOnlyAICouldFollow()
         let question = app.buttons["aiQuestion"]
         XCTAssertTrue(question.waitForExistence(timeout: 10))
+        reveal(question)
         snapshot("96-ai-question-in-library")
         question.tap()
         XCTAssertTrue(decline.waitForExistence(timeout: 3))
@@ -563,18 +691,13 @@ final class ShareMeUITests: XCTestCase {
 
     /// Saves a caption that says it's a recipe but doesn't include one, and opens it.
     private func openRecipeWithNothingRead() {
-        XCTAssertTrue(app.buttons["emptyAddButton"].waitForExistence(timeout: 5))
-        app.buttons["emptyAddButton"].tap()
-        let link = app.textFields["addLinkField"]
-        XCTAssertTrue(link.waitForExistence(timeout: 3))
-        link.typeText("Creamy tuscan chicken dinner, full recipe in my video #recipe")
-        app.buttons["confirmAddButton"].tap()
+        save("Creamy tuscan chicken dinner, full recipe in my video #recipe", with: "emptyAddButton")
         XCTAssertTrue(button(beginning: "Recipe:").waitForExistence(timeout: 10))
         openCard("Recipe:")
     }
 
     private func revealInItem(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        for _ in 0..<5 where !element.exists || element.frame.maxY > app.frame.height * 0.9 { app.swipeUp() }
+        for _ in 0..<5 where !element.exists || element.frame.maxY > app.frame.height * 0.85 { app.swipeUp() }
         XCTAssertTrue(element.exists, file: file, line: line)
     }
 
@@ -648,7 +771,155 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["picksHeadline"].waitForExistence(timeout: 5))
         sleep(1)
         snapshot("17-large-text")
+        checkNothingIsUnderTheBar()
         openCard("Recipe: One-pan")
         snapshot("18-large-text-recipe")
+    }
+
+    /// The hero's buttons start out above the search bar, or below the screen.
+    private func checkNothingIsUnderTheBar(file: StaticString = #filePath, line: UInt = #line) {
+        let bar = app.buttons["searchButton"].frame
+        let buttons = app.buttons.matching(NSPredicate(format: "label IN %@", ["Make It Tonight", "Start Cooking", "Not Now"])).allElementsBoundByIndex
+        XCTAssertFalse(buttons.isEmpty, file: file, line: line)
+        for button in buttons {
+            XCTAssertTrue(button.frame.maxY <= bar.minY || button.frame.minY >= app.frame.maxY, "\(button.label) at \(button.frame), bar at \(bar)", file: file, line: line)
+        }
+    }
+
+    // MARK: The design, for comparing with the mockups
+
+    func testDesignLight() { photographDesign("light") }
+    func testDesignDark() { photographDesign("dark", "-forceDarkMode") }
+
+    private func photographDesign(_ mode: String, _ arguments: String...) {
+        func shoot(_ name: String) {
+            sleep(1)
+            snapshot("design-\(mode)-\(name)")
+        }
+        func goBack() {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
+            for _ in 0..<5 { app.swipeDown(velocity: .fast) }
+        }
+
+        // Without pictures.
+        app.launchArguments = ["-uiTesting", "-seedSampleData", "-clock", "17:04"] + arguments
+        app.launch()
+        XCTAssertTrue(app.staticTexts["picksHeadline"].waitForExistence(timeout: 5))
+        shoot("02-home-no-picture")
+        for (card, name) in [("Shopping:", "12-product"), ("Trip:", "13-trip"), ("Idea:", "14-idea")] {
+            openCard(card)
+            shoot(name)
+            goBack()
+        }
+
+        app.launchArguments = ["-uiTesting", "-showcase", "-clock", "17:04"] + arguments
+        app.launch()
+        XCTAssertTrue(app.staticTexts["picksHeadline"].waitForExistence(timeout: 5))
+        sleep(1)
+        shoot("01-home")
+        app.swipeUp()
+        shoot("03-home-below")
+        let all = button(beginning: "All")
+        for _ in 0..<8 where all.frame.midY > 220 { app.swipeUp(velocity: .slow) }
+        shoot("04-library")
+        app.swipeUp()
+        shoot("05-library-below")
+        for _ in 0..<6 { app.swipeDown(velocity: .fast) }
+
+        openCard("Recipe: One-pan")
+        shoot("06-recipe")
+        let start = app.buttons["cook"]
+        start.tap()
+        shoot("07-cooking")
+        goBack()
+        openCard("Recipe: Miso butter")
+        shoot("08-recipe-no-picture")
+        goBack()
+        openCard("Recipe: Recipe from Instagram")
+        XCTAssertTrue(app.buttons["pasteRecipe"].exists)
+        shoot("09-link-only")
+        goBack()
+        openCard("Place: Devoci")
+        shoot("10-place")
+        goBack()
+        app.buttons["searchButton"].tap()
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+        shoot("15-search")
+
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["picksHeadline"].waitForExistence(timeout: 5))
+        sleep(1)
+        shoot("16-large-text")
+        checkNothingIsUnderTheBar()
+        openCard("Recipe: One-pan")
+        shoot("17-large-text-recipe")
+    }
+
+    func testDesignTwoLight() { photographPartTwo("light") }
+    func testDesignTwoDark() { photographPartTwo("dark", "-forceDarkMode") }
+
+    /// Share sheet, first run, sales screen, Catch Up, groceries, settings and Instagram.
+    private func photographPartTwo(_ mode: String, _ arguments: String...) {
+        func start(_ more: String...) {
+            app.launchArguments = ["-uiTesting"] + more + arguments
+            app.launch()
+        }
+        func shoot(_ name: String) {
+            sleep(1)
+            snapshot("design-\(mode)-\(name)")
+        }
+
+        start("-previewShareSheet", "-showcase")
+        XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
+        shoot("20-share-sheet")
+
+        start("-showOnboarding")
+        XCTAssertTrue(app.buttons["onboardingContinue"].waitForExistence(timeout: 5))
+        shoot("21-onboarding")
+        app.buttons["skipOnboarding"].tap()
+        XCTAssertTrue(app.buttons["emptyAddButton"].waitForExistence(timeout: 5))
+        shoot("22-empty")
+
+        start("-showPaywall", "-samplePrices")
+        XCTAssertTrue(app.buttons["purchaseButton"].waitForExistence(timeout: 5))
+        shoot("23-paywall")
+
+        start("-showPaywall", "-samplePrices", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
+        XCTAssertTrue(app.buttons["closePaywall"].waitForExistence(timeout: 5))
+        shoot("24-paywall-large-text")
+
+        start("-sampleInstagram")
+        XCTAssertTrue(app.buttons["emptyInstagramButton"].waitForExistence(timeout: 5))
+        app.buttons["emptyInstagramButton"].tap()
+        XCTAssertTrue(app.buttons["connectInstagram"].waitForExistence(timeout: 5))
+        shoot("25-instagram")
+        app.buttons["connectInstagram"].tap()
+        XCTAssertTrue(app.textFields["instagramCode"].waitForExistence(timeout: 5))
+        shoot("26-instagram-code")
+
+        start("-showcase", "-forcePro", "-clock", "17:04")
+        XCTAssertTrue(app.staticTexts["picksHeadline"].waitForExistence(timeout: 5))
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        shoot("27-settings")
+        app.buttons["Done"].tap()
+        openCard("Recipe: One-pan")
+        let add = app.buttons["addToGroceries"]
+        revealInItem(add)
+        add.tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["groceriesButton"].waitForExistence(timeout: 5))
+        app.buttons["groceriesButton"].tap()
+        XCTAssertTrue(app.textFields["groceryField"].waitForExistence(timeout: 5))
+        shoot("28-groceries")
+        app.buttons["Done"].tap()
+        let catchUp = app.buttons["catchUp"]
+        if !catchUp.isHittable { for _ in 0..<5 { app.swipeDown(velocity: .fast) } }
+        reveal(catchUp)
+        catchUp.tap()
+        XCTAssertTrue(app.buttons["catchUpKeep"].waitForExistence(timeout: 5))
+        shoot("29-catch-up")
     }
 }

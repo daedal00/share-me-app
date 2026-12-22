@@ -92,6 +92,22 @@ final class HostilePageTests: XCTestCase {
         }
     }
 
+    func testTitleAndDescriptionThatAlmostMatchAreReadQuickly() {
+        for letter in ["/", "a", "aab"] {
+            let title = String(repeating: letter, count: 19_500 / letter.count) + "Z"
+            let description = String(repeating: letter, count: 39_000 / letter.count) + "Y"
+            let html = "<meta property='og:title' content='\(title)'><meta property='og:description' content='\(description)'>"
+            assertQuick(letter) { _ = read(html) }
+        }
+    }
+
+    func testContains() {
+        for (text, part, expected) in [("aabaabaaf", "aabaaf", true), ("aabaabaab", "aabaaf", false), ("abc", "", true), ("", "a", false),
+                                       ("ab", "abc", false), ("crème brûlée 🍮", "brûlée 🍮", true), ("ababac", "abac", true)] {
+            XCTAssertEqual(TextTools.contains(text, part), expected, "\(part) in \(text)")
+        }
+    }
+
     // MARK: Size
 
     func testEverythingKeptFromAPageIsBounded() throws {

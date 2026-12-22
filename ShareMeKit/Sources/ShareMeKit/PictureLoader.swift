@@ -7,6 +7,8 @@ import ImageIO
 /// receiving stops at a limit, and a huge picture is never decoded at full size. The share sheet has little memory.
 public enum PictureLoader {
     static let maximumBytes = 15_000_000
+    /// A small file can claim to be enormous. This is more than a phone's ordinary photo.
+    static let maximumArea = 50_000_000.0
 
     /// Nil when there's more than `limit`, or the connection drops.
     static func received<Bytes: AsyncSequence>(_ bytes: Bytes, atMost limit: Int) async -> Data? where Bytes.Element == UInt8 {
@@ -37,7 +39,10 @@ extension PictureLoader {
     }
 
     static func thumbnail(of data: Data, maximumPixels: Int) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let details = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = details[kCGImagePropertyPixelWidth] as? Double, let height = details[kCGImagePropertyPixelHeight] as? Double,
+              width * height <= maximumArea else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

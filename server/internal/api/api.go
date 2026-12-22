@@ -147,6 +147,9 @@ func (s *Server) extract(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeError(w, http.StatusTooManyRequests, "allowance_used", "monthly allowance used up")
+	case errors.Is(err, extract.ErrBusy):
+		w.Header().Set("Retry-After", "30")
+		writeError(w, http.StatusServiceUnavailable, "busy", "try again later")
 	case errors.Is(err, extract.ErrEmptyInput), errors.Is(err, extract.ErrBadLink):
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 	case errors.Is(err, extract.ErrNothingToRead):
@@ -192,6 +195,9 @@ func (s *Server) identify(r *http.Request) (caller, bool) {
 	return caller{}, false
 }
 
+// maxFailures is how many failed calls that may have cost us one caller gets back a day.
+const maxFailures = 5
+
 // budget charges one model call to the caller's month and to the server's day.
 type budget struct {
 	server     *Server
@@ -221,7 +227,8 @@ func (b *budget) remaining() int {
 // why the call failed:
 //   - it surely cost nothing: both get it back;
 //   - it may have cost us, but wasn't the caller's doing: they get it back, and the day keeps it, so the
-//     ceiling on spending still holds;
+//     ceiling on spending still holds. After maxFailures a day they don't, or one person trying over and
+//     over while the model is down would use up everyone's day;
 //   - anything else, such as an answer cut off for length, a refusal or hanging up: neither. Someone could
 //     cause those on purpose, and would otherwise use up everyone's day for free.
 func (b *budget) Reserve() (func(error), error) {
@@ -233,7 +240,12 @@ func (b *budget) Reserve() (func(error), error) {
 	month, day := "", ""
 	refund := func(cause error) {
 		notBilled := errors.Is(cause, extract.ErrNotBilled)
-		if month != "" && (notBilled || errors.Is(cause, extract.ErrOurFailure)) {
+		forgiven := notBilled
+		if month != "" && !notBilled && errors.Is(cause, extract.ErrOurFailure) {
+			_, err := u.Reserve("f|"+now.Format("2006-01-02")+"|"+b.who.id, maxFailures, now.AddDate(0, 0, 2))
+			forgiven = err == nil
+		}
+		if month != "" && forgiven {
 			_ = u.Refund(month)
 		}
 		if day != "" && notBilled {

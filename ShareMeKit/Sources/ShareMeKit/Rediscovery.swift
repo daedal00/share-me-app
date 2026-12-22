@@ -140,12 +140,12 @@ public enum Rediscovery {
         return picks(from: waiting, now: now, calendar: calendar, limit: 3)
     }
 
-    /// A question while there's a dinner to decide, a plain heading otherwise.
+    /// Says whether there's still a dinner to decide.
     public static func headline(for picks: [Pick]) -> String {
         switch picks.first?.reason {
-        case .tonight: return "What’s for Dinner?"
-        case .tonightsDinner: return "Dinner’s Planned"
-        default: return "Today’s Picks"
+        case .tonight: return "Dinner tonight"
+        case .tonightsDinner: return "Tonight"
+        default: return "Today’s picks"
         }
     }
 
@@ -156,6 +156,13 @@ public enum Rediscovery {
             .filter { ($0.restingUntil ?? .distantPast) <= now }
             .sorted { $0.savedAt < $1.savedAt }
             .map(\.id)
+    }
+
+    /// What to go through: first what a notification named, then what's been forgotten.
+    public static func catchUp(in candidates: [Candidate], startingWith named: [UUID] = [], now: Date = Date(), limit: Int) -> [UUID] {
+        let open = Set(candidates.filter { !$0.isDone }.map(\.id))
+        let first = named.filter(open.contains)
+        return Array((first + forgotten(in: candidates, now: now).filter { !first.contains($0) }).prefix(limit))
     }
 
     /// From 2 until 9 pm.

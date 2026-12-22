@@ -9,13 +9,13 @@ enum RemindersExporter {
 
         var errorDescription: String? {
             switch self {
-            case .denied: return "ShareMe needs permission to add reminders. You can turn it on in Settings › Apps › ShareMe."
+            case .denied: return "\(AppInfo.name) needs permission to add reminders. You can turn it on in Settings › Apps › \(AppInfo.name)."
             case .noAccount: return "Reminders isn’t set up on this iPhone."
             }
         }
     }
 
-    static let listName = "ShareMe Groceries"
+    static let listName = "\(AppInfo.name) Groceries"
 
     static func export(_ rows: [GroceryList.Row]) async throws {
         let store = EKEventStore()

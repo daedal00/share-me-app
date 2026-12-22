@@ -45,6 +45,10 @@ final class InboxProcessor {
         saver.save(context)
     }
 
+    /// Being closed while off screen is no crash.
+    func pause() { attempts.pause() }
+    func resume() { attempts.resume() }
+
     /// A share leaves the inbox only once the library is safely on disk.
     private func importShares(into context: ModelContext) {
         let unreadable = inbox.unreadable()
@@ -69,6 +73,7 @@ final class InboxProcessor {
             } else {
                 let made = Self.item(from: entry)
                 context.insert(made.item)
+                Self.count(made.item)
                 new.append(made)
                 byID[entry.id] = made.item
                 if let post { byPost[post] = made.item }
@@ -81,7 +86,18 @@ final class InboxProcessor {
             unsaved = [:]
         }
         // Even a parse made in the extension gets a second, deeper pass (Apple Intelligence, geocoding).
-        for (item, isRead) in new { process(item, alreadyRead: isRead, isGuess: true, in: context) }
+        for (item, isRead) in new {
+            // Still new after crashing the app: the library couldn't be saved, so it came from the inbox again.
+            guard attempts.plan(for: [item.id]).givenUp.isEmpty else {
+                item.status = .parsed
+                continue
+            }
+            process(item, alreadyRead: isRead, isGuess: true, in: context)
+        }
+    }
+
+    private static func count(_ item: Item) {
+        if !PracticeRecipe.matches(item.rawText) { AppConfig.savesMade += 1 }
     }
 
     private static func item(from entry: InboxEntry) -> (item: Item, isRead: Bool) {
@@ -152,6 +168,7 @@ final class InboxProcessor {
         let entry = InboxEntry(input: normalized)
         let item = Self.item(from: entry).item
         context.insert(item)
+        Self.count(item)
         if !saver.save(context), (try? inbox.save(entry)) != nil {
             // Survives the app being closed. The next drain sees it's already here.
             unsaved[entry.id] = entry
@@ -232,7 +249,7 @@ final class InboxProcessor {
         item.restingUntil = nil
         Self.addNote(note, to: item)
         var needsReading = item.status == .failed
-        if let text = input.text, !item.rawText.contains(text) {
+        if let text = input.text, !TextTools.contains(item.rawText, text) {
             if ReadQuality.needsCaption(item.parsed) {
                 addCaption(text, to: item, in: context)
             } else {

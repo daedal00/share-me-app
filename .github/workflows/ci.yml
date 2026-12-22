@@ -46,9 +46,11 @@ jobs:
 
   ios:
     name: iOS build, UI tests & screenshots
+    # Mac minutes cost ten times as much. A pull request already runs this on the merged result.
+    if: github.event_name != 'push'
     runs-on: macos-15
     needs: kit
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Select newest Xcode
