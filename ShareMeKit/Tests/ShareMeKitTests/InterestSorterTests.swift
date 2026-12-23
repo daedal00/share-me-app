@@ -22,6 +22,7 @@ final class InterestSorterTests: XCTestCase {
                 XCTAssertFalse(PrivateSubjects.isIn(Words(term)) || PrivateSubjects.isTag(term.filter(\.isLetter)), "\(term) is private")
                 XCTAssertFalse(Words.split(term).isEmpty, term)
             }
+            XCTAssertFalse(interest.emoji.isEmpty, interest.id)
             for tag in interest.tags { XCTAssertFalse(tag.contains(" "), "\(tag) can't be a hashtag") }
         }
         // Two interests can't both be told by one word: neither would ever win.
@@ -48,6 +49,14 @@ final class InterestSorterTests: XCTestCase {
         XCTAssertEqual(InterestFinder.interest(in: "just finished my book, the author is a genius", category: .idea)?.id, "books")
         XCTAssertEqual(InterestFinder.interest(in: "zapatillas de correr en oferta", category: .idea)?.id, "running", "not sneakers")
         XCTAssertNil(InterestFinder.interest(in: "crochet and watercolor", category: .idea), "two that are as likely")
+    }
+
+    func testEmojiHelpsAWordButSaysNothingAlone() {
+        XCTAssertNil(InterestFinder.interest(in: "my week 💅💅📚", category: .idea))
+        XCTAssertNil(InterestFinder.interest(in: "that spine", category: .idea))
+        XCTAssertNil(InterestFinder.interest(in: "a chapter a day", category: .idea))
+        XCTAssertEqual(InterestFinder.interest(in: "a chapter a day 📚", category: .idea)?.id, "books")
+        XCTAssertEqual(InterestFinder.interest(in: "sunday pace 🏃🏽‍♀️", category: .idea)?.id, "running", "whatever the skin tone")
     }
 
     func testCategoryHasToFit() {

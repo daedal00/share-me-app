@@ -12,6 +12,7 @@ public enum InterestFinder {
     static func interest(in words: Words, category: ItemCategory) -> Interest? {
         var points: [Int: Double] = [:]
         for clue in index.clues(in: words) where Interest.all[clue.interest].fits.contains(category) { points[clue.interest, default: 0] += clue.points }
+        for number in points.keys where !Interest.all[number].emoji.isDisjoint(with: words.emoji) { points[number, default: 0] += hinting }
         let ranked = points.sorted { ($0.value, $1.key) > ($1.value, $0.key) }
         guard let best = ranked.first, best.value >= minimum, best.value - (ranked.dropFirst().first?.value ?? 0) >= lead else { return nil }
         return Interest.all[best.key]
@@ -26,6 +27,7 @@ struct Words {
     let words: [String]
     /// Without the "#", each once.
     let tags: [String]
+    let emoji: Set<Character>
 
     /// More than any caption has, so a whole web page can't slow things down.
     private static let maximumText = 6_000
@@ -40,6 +42,8 @@ struct Words {
             }
         }
         tags = found
+        // Without skin tones and the mark that asks for color, so "🏃🏽‍♀️" and "🏃" are the same.
+        emoji = Set(text.compactMap { $0.unicodeScalars.first }.filter { $0.properties.isEmoji && $0.value > 0x238C }.map(Character.init))
         words = Self.split(Self.noise.replacing(in: Self.tagRun.replacing(in: text, with: " "), with: " "))
     }
 
