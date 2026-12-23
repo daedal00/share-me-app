@@ -20,6 +20,7 @@ final class Item {
     var platformRaw: String = "web"
     var title: String = ""
     var summary: String?
+    /// The address of the post's picture, or `ownPicture`.
     var imageURLString: String?
     var sourceURLString: String?
     var author: String?
@@ -86,6 +87,10 @@ final class Item {
         set { detailsData = newValue.encoded() }
     }
 
+    /// Stands where a picture's address would be when the person shared the picture itself. `ImageStore` has the only copy.
+    static let ownPicture = "own:picture"
+    var hasOwnPicture: Bool { imageURLString == Self.ownPicture }
+
     var imageURL: URL? { imageURLString.flatMap(URL.init(string:)) }
     var sourceURL: URL? { sourceURLString.flatMap(URL.init(string:)) }
 
@@ -103,7 +108,7 @@ final class Item {
         platform = parsed.platform
         if !titleIsEdited { title = parsed.title }
         summary = parsed.summary
-        imageURLString = parsed.imageURL?.absoluteString ?? imageURLString
+        if !hasOwnPicture { imageURLString = parsed.imageURL?.absoluteString ?? imageURLString }
         sourceURLString = parsed.sourceURL?.absoluteString ?? sourceURLString
         author = parsed.author ?? author
         rawText = parsed.rawText
