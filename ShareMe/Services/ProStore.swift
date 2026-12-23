@@ -25,7 +25,7 @@ struct PlanOffer: Identifiable, Equatable {
     var id: ProPlan { plan }
 }
 
-/// ShareMe Pro: products, purchases and entitlement, all through StoreKit 2.
+/// Olmi Pro: products, purchases and entitlement, all through StoreKit 2.
 @MainActor
 @Observable
 final class ProStore {
