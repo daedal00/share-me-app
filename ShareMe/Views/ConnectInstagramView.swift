@@ -98,7 +98,7 @@ struct ConnectInstagramView: View {
 
     private var codeField: some View {
         HStack(spacing: 12) {
-            TextField("Code", text: $code, prompt: Text("ABCD 2345"))
+            TextField("Code", text: $code, prompt: .hint("ABCD 2345"))
                 .font(.system(.title, design: .monospaced, weight: .semibold))
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
@@ -114,6 +114,9 @@ struct ConnectInstagramView: View {
             }
             .labelStyle(.iconOnly)
             .pasteStyle()
+            .controlSize(.large)
+            .frame(height: 44)
+            .padding(.vertical, -6) // the field stays as high as it was
         }
         .fieldStyle(isFocused: isTyping, problem: codeProblem)
     }

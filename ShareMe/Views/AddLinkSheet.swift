@@ -26,7 +26,7 @@ struct AddLinkSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    TextField("Paste a link or type a note", text: $text, axis: .vertical)
+                    TextField("Paste a link or type a note", text: $text, prompt: .hint("Paste a link or type a note"), axis: .vertical)
                         .lineLimit(3...8)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()

@@ -107,7 +107,11 @@ final class GlanceTests: XCTestCase {
         XCTAssertEqual(recipe.name, "One-pan lemon orzo")
         XCTAssertEqual(Glance(save(.recipe, "Toast", ItemDetails(recipe: RecipeDetails(ingredients: ["bread"])))).cover, .title("Toast"))
         XCTAssertEqual(Glance(save(.place, "Lucali", ItemDetails(place: PlaceDetails(name: "Lucali", city: "Brooklyn", latitude: 40.68, longitude: -74)))).cover, .map(latitude: 40.68, longitude: -74))
-        XCTAssertEqual(Glance(save(.place, "Lucali", ItemDetails(place: PlaceDetails(name: "Lucali", city: "Brooklyn")))).cover, .words(["Brooklyn"]))
+        let lucali = Glance(save(.place, "Lucali", ItemDetails(place: PlaceDetails(name: "Lucali", city: "Brooklyn", kind: "Pizza"))))
+        XCTAssertEqual(lucali.cover, .place)
+        XCTAssertEqual(lucali.name, "Lucali", "two places in one city must not look the same")
+        XCTAssertEqual(lucali.placeLine, "Pizza · Brooklyn")
+        XCTAssertEqual(Glance(save(.place, "Lucali", ItemDetails(place: PlaceDetails(name: "Lucali", city: " ")))).placeLine, nil)
         XCTAssertEqual(Glance(save(.product, "Mug", ItemDetails(product: ProductDetails(price: "$28", store: "Etsy")))).cover, .price("$28", store: "Etsy"))
         XCTAssertEqual(Glance(save(.product, "Mug")).cover, .title("Mug"))
         XCTAssertEqual(Glance(save(.trip, "PCH", ItemDetails(trip: TripDetails(stops: ["Day 1: San Francisco", "Santa Cruz", "Big Sur", "Santa Barbara", "Los Angeles"])))).cover,

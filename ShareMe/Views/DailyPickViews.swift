@@ -198,7 +198,6 @@ private struct DailyPickTime: View {
 
     var body: some View {
         DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
-            .tint(Color.brand)
             .accessibilityIdentifier("dailyPickTime")
             .onChange(of: time) { _, new in
                 let parts = Calendar.current.dateComponents([.hour, .minute], from: new)

@@ -63,7 +63,7 @@ struct ShareMeApp: App {
             .environment(instagram)
             .environment(router)
             .environment(suggestions)
-            .tint(Color.brand)
+            .tint(Color.accentText)
         }
     }
 }

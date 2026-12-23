@@ -4,6 +4,8 @@ import ShareMeKit
 /// Cooked, been there, bought. Saying yes takes a bite out of the picture, here and in the library.
 struct DoneRow: View {
     let item: Item
+    /// Off when it follows something that already ends in one.
+    let hasLineAbove: Bool
     let onToggle: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -16,8 +18,9 @@ struct DoneRow: View {
     @State private var bites = 0
     @State private var moment: Task<Void, Never>?
 
-    init(item: Item, onToggle: @escaping () -> Void) {
+    init(item: Item, hasLineAbove: Bool = false, onToggle: @escaping () -> Void) {
         self.item = item
+        self.hasLineAbove = hasLineAbove
         self.onToggle = onToggle
         _bite = State(initialValue: item.isDone ? 1 : 0)
         _isRingOn = State(initialValue: item.isDone)
@@ -27,7 +30,7 @@ struct DoneRow: View {
     var body: some View {
         Button(action: onToggle) {
             HStack(spacing: 14) {
-                SmallCover(item: item)
+                SmallCover(item: item, showsKind: true)
                     .frame(width: 56, height: 56)
                     .clipShape(BittenShape(amount: bite, cornerRadius: 12))
                     .scaleEffect(isPictureSmall ? 0.94 : 1)
@@ -43,7 +46,7 @@ struct DoneRow: View {
             .foregroundStyle(Color.ink)
         }
         .buttonStyle(RowButtonStyle(minHeight: 84))
-        .overlay(alignment: .top) { Hairline() }
+        .overlay(alignment: .top) { if hasLineAbove { Hairline() } }
         .onChange(of: item.isDone) { _, done in play(done) }
         .sensoryFeedback(.impact(weight: .medium), trigger: bites)
         .sensoryFeedback(trigger: saysDone) { _, done in done ? .success : .selection }
@@ -108,7 +111,8 @@ private extension ItemCategory {
         case .recipe: return "Tap when it’s on the table"
         case .place: return "Tap when you’ve gone"
         case .product: return "Tap when it’s yours"
-        case .trip, .idea: return nil
+        case .trip: return "Tap when you’re back"
+        case .idea: return "Tap when you’ve tried it"
         }
     }
 }

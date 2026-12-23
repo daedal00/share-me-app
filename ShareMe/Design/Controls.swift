@@ -302,6 +302,19 @@ private struct TouchCircleStyle: ButtonStyle {
 
 // MARK: - Typing and switching
 
+/// What went wrong, right below where it did.
+struct ProblemLabel: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.circle")
+            .font(.footnote)
+            .foregroundStyle(Color.accentText)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 private struct FieldStyle: ViewModifier {
     let isFocused: Bool
     let problem: String?
@@ -321,12 +334,7 @@ private struct FieldStyle: ViewModifier {
                         .allowsHitTesting(false)
                 }
                 .animation(Feel.calm, value: isFocused)
-            if let problem {
-                Label(problem, systemImage: "exclamationmark.circle")
-                    .font(.footnote)
-                    .foregroundStyle(Color.accentText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            if let problem { ProblemLabel(problem) }
         }
         .animation(Feel.calm, value: problem)
         .sensoryFeedback(.error, trigger: problem) { _, new in new != nil }
@@ -340,32 +348,20 @@ extension View {
     /// Green, because red reads as a warning.
     func switchStyle() -> some View { tint(Color.switchOn) }
 
-    /// The system draws its Paste button and allows only these to be changed.
-    func pasteStyle() -> some View { buttonBorderShape(.capsule).tint(Color.brand) }
+    /// The system draws its Paste button and allows only these to be changed. Its label is white, so the fill is dark in dark mode too.
+    func pasteStyle() -> some View { buttonBorderShape(.capsule).tint(Color.pasteFill) }
+}
+
+extension Text {
+    /// What goes in a field. The system's own hints are too pale to read.
+    static func hint(_ key: LocalizedStringKey) -> Text { Text(key).foregroundStyle(Color.inkSecondary) }
 }
 
 // MARK: - Floating
 
-/// Floats above the page: glass where the system has it.
+/// Floats above the page. Solid, because glass took on the colors of the covers behind it until its words couldn't be read.
 struct FloatingCapsule: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var isSolid
-
     func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *), !isSolid {
-            content.glassEffect(.regular.interactive(), in: .capsule)
-        } else {
-            older(content)
-        }
-        #else
-        older(content)
-        #endif
-    }
-
-    private func older(_ content: Content) -> some View {
-        content
-            .background(isSolid ? AnyShapeStyle(Color.page) : AnyShapeStyle(.regularMaterial), in: .capsule)
-            .overlay(Capsule().strokeBorder(Color.line.opacity(isSolid ? 1 : 0.6), lineWidth: isSolid ? 1 : 0.5))
-            .shadow(color: .black.opacity(0.16), radius: 24, y: 6)
+        content.background { RaisedShape(shape: Capsule()).shadow(color: .black.opacity(0.16), radius: 24, y: 6) }
     }
 }
