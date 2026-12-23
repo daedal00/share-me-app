@@ -23,6 +23,8 @@ public struct Glance: Equatable, Sendable {
     public let name: String
     /// "Café · Brooklyn".
     public let placeLine: String?
+    /// What marks it on a map.
+    public let pin: String
     /// Only a link was saved, or not even that, and the post's own words never came with it.
     public let isLinkOnly: Bool
     public let ingredientCount: Int
@@ -45,6 +47,7 @@ public struct Glance: Equatable, Sendable {
         time = item.category == .recipe ? details.recipe?.totalTime : nil
         let line = [details.place?.kind, details.place?.city].compactMap { $0.map(TextTools.trimmed) }.filter { !$0.isEmpty }.joined(separator: " · ")
         placeLine = item.category == .place && !line.isEmpty ? line : nil
+        pin = (details.place ?? PlaceDetails()).symbolName
         servings = item.category == .recipe ? details.recipe?.servings : nil
 
         if isLinkOnly {

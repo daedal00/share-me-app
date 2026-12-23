@@ -79,6 +79,18 @@ final class RediscoveryTests: XCTestCase {
 
     // MARK: Dinner
 
+    func testDinnerIsOnlyAskedAboutWhenRecipesAreAFairPart() {
+        let now = date(22, 17), recipe = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9), isFavorite: true, hasPicture: true)
+        let ideas = (0..<12).map { _ in Rediscovery.Candidate(category: .idea, savedAt: date(1, 9)) }
+        XCTAssertEqual(Rediscovery.headline(for: picks([recipe] + ideas.prefix(4), now)), "Dinner tonight")
+        let few = picks([recipe] + ideas, now)
+        XCTAssertEqual(Rediscovery.headline(for: few), "Today’s picks")
+        XCTAssertEqual(few.first { $0.id == recipe.id }?.reason, .neverOpened, "still a save like the others")
+        var planned = recipe
+        planned.plannedFor = date(22, 18)
+        XCTAssertEqual(picks([planned] + ideas, now).first?.reason, .tonightsDinner)
+    }
+
     func testDinnerIsAskedAboutFromTwoUntilNine() {
         let recipe = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9))
         for time in [date(22, 14), date(22, 17, 29), date(22, 17, 31), date(22, 20, 45), date(22, 20, 59, 59)] {

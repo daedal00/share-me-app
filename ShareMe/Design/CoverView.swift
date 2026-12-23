@@ -106,7 +106,7 @@ struct WordCover: View {
     var body: some View {
         switch glance.cover {
         case .map(let latitude, let longitude):
-            MapCover(id: id, category: category, latitude: latitude, longitude: longitude) { paper { place } }
+            MapCover(id: id, pin: glance.pin, latitude: latitude, longitude: longitude) { paper { place } }
         case .words(let lines): paper { words(lines) }
         case .place: paper { place }
         case .title(let title): paper { self.title(title) }
@@ -216,7 +216,7 @@ private struct MapCover<Fallback: View>: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
     let id: UUID
-    let category: ItemCategory
+    let pin: String
     let latitude: Double
     let longitude: Double
     @ViewBuilder let fallback: Fallback
@@ -240,7 +240,7 @@ private struct MapCover<Fallback: View>: View {
                     Image(uiImage: map)
                 }
             }
-            .overlay { if !failed { MapPin(category: category) } }
+            .overlay { if !failed { MapPin(symbol: pin) } }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .task(id: request) {
                 guard let request else { return }
@@ -253,10 +253,10 @@ private struct MapCover<Fallback: View>: View {
 }
 
 struct MapPin: View {
-    let category: ItemCategory
+    let symbol: String
 
     var body: some View {
-        Image(systemName: category == .place ? "fork.knife" : category.symbolName)
+        Image(systemName: symbol)
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: 34, height: 34)
