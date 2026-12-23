@@ -135,4 +135,54 @@ final class SearchTests: XCTestCase {
         let keys = Set(SearchLibrary.saves.map(\.key))
         for search in Self.searches { XCTAssertTrue(search.wanted.isSubset(of: keys), search.words) }
     }
+
+    /// A second set, written after the search and its lists of words were finished and committed.
+    static let unseen: [Search] = [
+        Search("half", "chicken pasta lemon one pan", "r1"),
+        Search("half", "that nail place where I should ask for someone", "n6"),
+        Search("half", "how do I store my cards", "k3"),
+        Search("half", "why are the leaves going yellow", "p1"),
+        Search("half", "restaurant that only takes cash", "c4"),
+        Search("half", "irish sad novel", "b4"),
+        Search("half", "lift for beginners at home", "w8"),
+        Search("half", "getting rid of stains on trainers", "x1"),
+        Search("typo", "curtian bangs", "h7"),
+        Search("typo", "pottato tortila", "r4"),
+        Search("typo", "gocujang", "r2"),
+        Search("typo", "piranesy", "b1"),
+        Search("typo", "suculent soil", "p7"),
+        Search("typo", "멘스테라", "p1"),
+        Search("typo", "headfones", "s5"),
+        Search("form", "propagating pothos", "p2"),
+        Search("form", "folding tshirts", "x2"),
+        Search("form", "runner", "w4"),
+        Search("form", "braiding", "h4"),
+        Search("form", "velvety dress", "o2"),
+        Search("language", "plancha para rizar sin calor", "h6"),
+        Search("language", "zapatillas blancas", "x1"),
+        Search("language", "consejos para mudanza y casero", "x3"),
+        Search("language", "빨간 네일", "n3", "n4", "n8"),
+        Search("language", "바르셀로나 맛집", "c2", "c8"),
+        Search("language", "라면집 도쿄", "c7"),
+        Search("language", "김치 요리", "r3"),
+        Search("picture", "turquoise", "t3", "t7", "o6"),
+        Search("picture", "flowers in a garden", "p6"),
+        Search("picture", "red rug", "d7"),
+        Search("picture", "donna tart", "b6"),
+        Search("picture", "waterfall or lake photo", "t7"),
+        Search("where", "thing from best buy", "s5"),
+        Search("where", "catalonia dinner", "c2", "c8"),
+        Search("where", "cabin with a river", "t6"),
+        Search("where", "under $15 on amazon", "h6"),
+        Search("when", "coffee shop I saved two days ago", "c6"),
+        Search("when", "plants from last spring", "p5"),
+        Search("when", "hace dos semanas uñas", "n1", "n4"),
+        Search("who", "madridcome market", "s4"),
+    ]
+
+    func testUnseenSearches() {
+        let (score, problems) = Self.score(Self.unseen, Self.new)
+        XCTAssertEqual(Self.unseen.count, 40)
+        XCTAssertEqual(score.topThree, 40, "\(score)\nBefore: \(Self.score(Self.unseen, Self.old).score)\n" + problems.joined(separator: "\n"))
+    }
 }
