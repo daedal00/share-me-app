@@ -225,7 +225,6 @@ struct HomeBar: View {
                     Text("Search your saves").lineLimit(1).minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
                 }
-                .foregroundStyle(Color.inkSecondary)
                 .padding(.horizontal, 20)
                 .frame(maxWidth: .infinity)
                 .frame(height: 56)

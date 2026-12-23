@@ -346,26 +346,9 @@ extension View {
 
 // MARK: - Floating
 
-/// Floats above the page: glass where the system has it.
+/// Floats above the page. Solid, because glass took on the colors of the covers behind it until its words couldn't be read.
 struct FloatingCapsule: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var isSolid
-
     func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *), !isSolid {
-            content.glassEffect(.regular.interactive(), in: .capsule)
-        } else {
-            older(content)
-        }
-        #else
-        older(content)
-        #endif
-    }
-
-    private func older(_ content: Content) -> some View {
-        content
-            .background(isSolid ? AnyShapeStyle(Color.page) : AnyShapeStyle(.regularMaterial), in: .capsule)
-            .overlay(Capsule().strokeBorder(Color.line.opacity(isSolid ? 1 : 0.6), lineWidth: isSolid ? 1 : 0.5))
-            .shadow(color: .black.opacity(0.16), radius: 24, y: 6)
+        content.background { RaisedShape(shape: Capsule()).shadow(color: .black.opacity(0.16), radius: 24, y: 6) }
     }
 }
