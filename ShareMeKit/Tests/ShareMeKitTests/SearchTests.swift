@@ -136,7 +136,9 @@ final class SearchTests: XCTestCase {
         for search in Self.searches { XCTAssertTrue(search.wanted.isSubset(of: keys), search.words) }
     }
 
-    /// A second set, written after the search and its lists of words were finished and committed.
+    /// A second set, written after the search and its lists of words were finished and committed, and run once before
+    /// anything was changed for it. Then 31 of 40 were in the first three (78%), and 28 of those were first. The search
+    /// before this one found 1. Same author, so real searches will do worse. Some failures were fixed afterwards.
     static let unseen: [Search] = [
         Search("half", "chicken pasta lemon one pan", "r1"),
         Search("half", "that nail place where I should ask for someone", "n6"),
@@ -183,6 +185,7 @@ final class SearchTests: XCTestCase {
     func testUnseenSearches() {
         let (score, problems) = Self.score(Self.unseen, Self.new)
         XCTAssertEqual(Self.unseen.count, 40)
-        XCTAssertEqual(score.topThree, 40, "\(score)\nBefore: \(Self.score(Self.unseen, Self.old).score)\n" + problems.joined(separator: "\n"))
+        XCTAssertEqual(Self.score(Self.unseen, Self.old).score, Score(first: 1, topThree: 1, anywhere: 1, count: 40))
+        XCTAssertGreaterThanOrEqual(score.topThree, 31, "\(score)\n" + problems.joined(separator: "\n"))
     }
 }
