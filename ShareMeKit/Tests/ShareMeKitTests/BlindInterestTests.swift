@@ -71,3 +71,58 @@ final class BlindInterestTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(score.right, 46, "\(score)\n" + problems.joined(separator: "\n"))
     }
 }
+
+/// A second set, written after the rules were widened for the first. The same author made these up too, and no native
+/// speaker of Spanish or Korean has checked them.
+final class SecondBlindInterestTests: XCTestCase {
+    typealias Case = InterestCaptionTests.Case
+
+    static let cases: [Case] = [
+        Case("nails", "the only two polishes I need all winter: a sheer pink and the deepest cherry 🍒 two thin coats, cap the edge"),
+        Case("nails", "Diseño sencillo para principiantes: puntitos con un palillo y top coat mate"),
+        Case("hair", "slept in these rollers and woke up looking like a shampoo ad 😂 set on damp ends only"),
+        Case("hair", "숱 많은 사람은 이렇게 잘라 달라고 하세요. 겉은 길게, 속은 가볍게 ✂️"),
+        Case("kpop", "pulled my bias on the first try and screamed in the shop. full album opening on my channel"),
+        Case("kpop", "트레카 슬리브 뭐 써요? 저는 이중으로 끼우고 탑로더에 넣어요"),
+        Case("yarn", "tiny frog plushie made from leftover wool 🐸 magic ring, 6 sc, increase around. free pattern"),
+        Case("yarn", "Chaleco calado para el verano, talla S a XL. El patrón está en mis destacados 🧶"),
+        Case("workouts", "if you only have 20 minutes: kettlebell swings, push ups, lunges, repeat until the timer goes"),
+        Case("workouts", "어깨 넓어지는 운동 세 가지, 덤벨 하나로 끝내기 🏋️"),
+        Case("books", "a quiet one about two sisters and a lighthouse. I underlined half of it. 4.5 stars ⭐ #currentread"),
+        Case("books", "Si te gustó Cien años de soledad, prueba con estos tres títulos 📖"),
+        Case("home", "we painted the hallway dark green and it changed the whole flat. sample pots first, always"),
+        Case("home", "좁은 주방 이렇게 바꿨어요. 선반 두 개랑 자석 후크면 충분해요"),
+        Case("weddings", "seating chart hack: sticky notes on a big board, one color per family. saved us so many fights"),
+        Case("weddings", "Ramos de novia con flor seca, duran para siempre 💐"),
+        Case("outfits", "three ways to style a white shirt: tucked with jeans, open over a tank, knotted with a midi skirt"),
+        Case("outfits", "출근룩 일주일치 모아봤어요. 슬랙스 두 벌로 돌려 입기"),
+        Case("plants", "stop throwing away avocado pits. toothpicks, a glass of water, a sunny window, patience 🥑🌱"),
+        Case("plants", "Mis orquídeas volvieron a florecer cuando dejé de regarlas tanto"),
+        Case("screen", "the ending of this show ruined my week. eight episodes, no filler, do not google it"),
+        Case("screen", "Documentales que te cambian la forma de ver el mundo 🎥 el tercero está en Filmin"),
+        Case("pets", "nobody warned me about the zoomies at 3am 🐈‍⬛ how do I make him sleep"),
+        Case("pets", "노견 케어할 때 도움 됐던 용품들 🐶 미끄럼 방지 매트부터"),
+        Case("photography", "how to shoot indoors without flash: window to the side, lower your shutter speed, hold your breath"),
+        Case("games", "Juegos cooperativos para dos en el sofá 🎮 el segundo nos llevó 30 horas"),
+        Case("running", "negative splits finally clicked today. first half boring, last 5k flying"),
+        Case("art", "Cómo mezclar tonos de piel con solo cuatro colores 🎨 acrílico o gouache"),
+        Case("tidying", "신발장 냄새 없애는 법. 베이킹소다 작은 통에 담아 넣어두세요"),
+        Case("music", "learning this riff took me a week, tab in the comments. drop D tuning 🎸"),
+        // Belong in none, though some use the same words
+        Case(nil, "the cover letter that got me three interviews. first paragraph: why them. second: proof"),
+        Case(nil, "how to pack for five days in a carry on: roll, don’t fold, and wear the boots 🧳"),
+        Case(nil, "Pan con tomate como en casa de mi abuela 🍅 pan de ayer, tomate maduro, aceite y sal"),
+        Case(nil, "회의 짧게 끝내는 법: 안건 하나, 담당자 하나, 마감 하나"),
+        Case(nil, "let’s run through the numbers: rent, food, transport. here’s how I split my paycheck"),
+        Case(nil, "a series of small wins is still a win. keep going 💪"),
+        Case(nil, "Marca la diferencia en tu próxima presentación: una idea por diapositiva"),
+        Case(nil, "best sunset spots in Lisbon 🌅 Miradouro da Graça, Santa Catarina, Ponte 25 de Abril"),
+        Case(nil, "버스 놓쳤을 때 제일 빠른 환승 방법 알려드려요"),
+        Case(nil, "plot twist: the parcel was at my neighbour’s all along 😅"),
+    ]
+
+    func testCaptions() {
+        let (score, problems) = InterestCaptionTests.score(Self.cases)
+        XCTAssertTrue(problems.isEmpty, "\(score)\n" + problems.joined(separator: "\n"))
+    }
+}
