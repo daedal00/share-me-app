@@ -28,7 +28,8 @@ struct ShareMeApp: App {
         // Set before launch finishes, or the tap that opened the app is lost.
         let router = NotificationRouter()
         UNUserNotificationCenter.current().delegate = router
-        Reminders.hideTitlesWhenLocked()
+        Reminders.setUpCategories()
+        router.context = try? library.get().mainContext
         _router = State(initialValue: router)
         let store = ProStore()
         let deepReader = DeepReader(store: store)
@@ -76,6 +77,7 @@ struct RootView: View {
     @Environment(LibrarySaver.self) private var saver
     @Environment(InstagramInbox.self) private var instagram
     @Environment(SuggestionStore.self) private var suggestions
+    @Environment(NotificationRouter.self) private var router
     @State private var sharePreview: ShareModel? = SharePreview.fromLaunchArguments()
     @State private var onboarding = AppConfig.isUITesting ? AppConfig.hasArgument("-showOnboarding") : !AppConfig.onboardingDone
 
@@ -90,6 +92,7 @@ struct RootView: View {
             }
         }
         .onAppear {
+            router.context = context
             processor.drain(into: context)
             sharePreview?.onFinish = { sharePreview = nil }
             sharePreview?.onCancel = { sharePreview = nil }
@@ -113,18 +116,23 @@ struct RootView: View {
                 processor.resume()
                 processor.drain(into: context)
                 Task { await collectFromInstagram() }
+                DailyAlerts.clearDelivered()
+                DailyAlerts.refresh(in: context)
                 Task {
                     await Features.shared.refresh()
+                    DailyAlerts.refresh(in: context)
                     await suggestions.refresh()
                 }
             case .inactive:
                 // The app can be closed from here without going to the background first.
                 processor.pause()
                 saver.save(context)
+                DailyAlerts.refresh(in: context)
             case .background:
                 processor.pause()
                 undoableDelete.commit(in: context)
                 saver.save(context)
+                DailyAlerts.refresh(in: context)
                 Task { await Reminders.refreshWeekly(in: context) }
             default: break
             }

@@ -14,11 +14,13 @@ enum Route: Hashable {
     case item(Item)
     /// A recipe, with cooking already started.
     case cooking(Item)
+    /// With the question of when already open.
+    case planning(Item)
     case search
 
     var item: Item? {
         switch self {
-        case .item(let item), .cooking(let item): return item
+        case .item(let item), .cooking(let item), .planning(let item): return item
         case .search: return nil
         }
     }
@@ -46,6 +48,7 @@ struct LibraryView: View {
     @State private var catchingUp: CatchUpBatch?
     @State private var path: [Route] = []
     @State private var paywall: PaywallReason?
+    @State private var isAskingDailyPick = false
     @State private var movement = Movement()
     @State private var screen = Viewport()
     /// What the hero looks like, once it's there.
@@ -84,13 +87,14 @@ struct LibraryView: View {
                 .onGeometryChange(for: Viewport.self) { Viewport($0) } action: { screen = $0 }
                 .navigationDestination(for: Route.self) { page($0).tint(Color.brand) }
                 .modifier(sheets)
-                .modifier(SalesPrompt(isIdle: isIdle, movement: movement, paywall: $paywall))
+                .modifier(DailyPickPrompt(items: items, isIdle: isIdle && paywall == nil, movement: movement, isAsking: $isAskingDailyPick))
+                .modifier(SalesPrompt(isIdle: isIdle && !isAskingDailyPick, movement: movement, paywall: $paywall))
                 .tint(Color.brand)
                 .animation(.snappy, value: filter)
                 .animation(.snappy, value: items.count)
         }
         .tint(backTint ?? Color.brand)
-        .onChange(of: router.itemToOpen, initial: true) { _, id in open(id) }
+        .onChange(of: router.itemToOpen, initial: true) { _, destination in open(destination) }
         .onChange(of: router.catchUpOn, initial: true) { _, named in
             guard let named else { return }
             router.catchUpOn = nil
@@ -113,6 +117,7 @@ struct LibraryView: View {
         switch route {
         case .item(let item): ItemDetailView(item: item, backTint: $backTint)
         case .cooking(let item): ItemDetailView(item: item, isCooking: true, backTint: $backTint)
+        case .planning(let item): ItemDetailView(item: item, isPlanning: true, backTint: $backTint)
         case .search: SearchView(items: items).onAppear { backTint = nil }
         }
     }
@@ -237,13 +242,17 @@ struct LibraryView: View {
     }
 
     /// Opens the item a reminder was about, on top of whatever was showing.
-    private func open(_ id: UUID?) {
-        guard let id else { return }
+    private func open(_ destination: NotificationRouter.Destination?) {
+        guard let destination else { return }
         router.itemToOpen = nil
-        guard let item = items.first(where: { $0.id == id }) else { return }
+        guard let item = items.first(where: { $0.id == destination.item }) else { return }
         (showingAdd, showingSettings, showingGroceries, showingInstagram) = (false, false, false, false)
         (organizing, catchingUp, showingAIQuestion, paywall) = (nil, nil, false, nil)
-        path = [.item(item)]
+        path = [destination.action == .planIt ? .planning(item) : .item(item)]
+        // Nil late at night, when it's a recipe to look at and no longer tonight's dinner.
+        if destination.action == .makeItTonight, !item.isDone, let date = PlanOption.tonight.date(now: AppConfig.now) {
+            Task { _ = await Reminders.plan(item, for: date) }
+        }
     }
 }
 
