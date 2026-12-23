@@ -18,7 +18,7 @@ final class ShareViewController: UIViewController {
             self?.extensionContext?.cancelRequest(withError: NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
         }
 
-        let host = UIHostingController(rootView: ShareSheetView(model: model).tint(Color.brand))
+        let host = UIHostingController(rootView: ShareSheetView(model: model).tint(Color.accentText))
         host.view.backgroundColor = .clear
         addChild(host)
         view.addSubview(host.view)

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/daedal00/share_me/server/internal/extract"
+	"github.com/daedal00/share_me/server/internal/shared"
 	"github.com/daedal00/share_me/server/internal/store"
 )
 
@@ -58,7 +59,8 @@ type Server struct {
 	Logger    *slog.Logger
 	Timeout   time.Duration
 	Now       func() time.Time
-	Instagram *Instagram // optional
+	Instagram *Instagram    // optional
+	Shared    *shared.Store // optional
 
 	Suggestions *Suggestions    // optional
 	Features    map[string]bool // overrides of what the app shows
@@ -66,6 +68,8 @@ type Server struct {
 	rate  rateLimiter
 	daily rateLimiter
 	codes rateLimiter
+
+	members, creates, looks, joins, ahead rateLimiter // for shared collections
 }
 
 type caller struct {
@@ -81,6 +85,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /v1/extract", s.extract)
 	s.inboxRoutes(mux)
+	s.sharedRoutes(mux)
 	mux.HandleFunc("GET /v1/config", s.config)
 	if s.Suggestions != nil {
 		mux.Handle("GET /v1/suggestions", s.Suggestions)
@@ -164,9 +169,13 @@ func (s *Server) extract(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func bearer(r *http.Request) string {
+	return strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+}
+
 func (s *Server) identify(r *http.Request) (caller, bool) {
 	if s.Token != "" {
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		got := bearer(r)
 		if subtle.ConstantTimeCompare([]byte(got), []byte(s.Token)) == 1 {
 			return caller{id: "owner", pro: true}, true
 		}
@@ -318,7 +327,16 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
-// middleware logs each request (never links, captions or credentials), contains panics and sets
+// route is what a request matched, for the log. What was asked for can name a shared collection or an invite, however
+// it's spelled, so it is never logged.
+func route(r *http.Request) string {
+	if _, path, ok := strings.Cut(r.Pattern, " "); ok {
+		return path
+	}
+	return "unknown"
+}
+
+// middleware logs each request (never links, captions, IDs or credentials), contains panics and sets
 // headers that keep responses from being cached or sniffed.
 func (s *Server) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -331,7 +349,7 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 				s.logger().Error("panic", "value", p)
 				writeError(rec, http.StatusInternalServerError, "failed", "internal error")
 			}
-			s.logger().Info("request", "method", r.Method, "path", r.URL.Path, "status", rec.status,
+			s.logger().Info("request", "method", r.Method, "path", route(r), "status", rec.status,
 				"source", rec.Header().Get("X-ShareMe-Source"), "duration", time.Since(start).Round(time.Millisecond))
 		}()
 		next.ServeHTTP(rec, r)

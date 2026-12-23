@@ -15,7 +15,7 @@ struct CollectionPicker: View {
                 Section {
                     HStack {
                         Image(systemName: "plus.circle.fill").foregroundStyle(.tint)
-                        TextField("New Collection", text: $newName)
+                        TextField("New Collection", text: $newName, prompt: .hint("New Collection"))
                             .submitLabel(.done)
                             .onSubmit(create)
                             .accessibilityIdentifier("newCollectionField")
@@ -42,6 +42,8 @@ struct CollectionPicker: View {
             }
         }
         .presentationDetents([.medium, .large])
+        // At half height iOS 26 would let the library show through the list.
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
     }
 
     private func row(_ collection: ItemCollection) -> some View {

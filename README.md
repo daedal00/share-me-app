@@ -151,6 +151,8 @@ xcodebuild test -project ShareMe.xcodeproj -scheme ShareMe \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro'   # app and UI tests
 ```
 
+`swift test` plays about a hundred random stories of phones sharing a collection. After changing how they merge, run all 1,000, which takes about two minutes: `SHAREME_STORIES=1 swift test --package-path ShareMeKit --filter SharedMergeTests`.
+
 CI (`.github/workflows/ci.yml`) runs all three on every pull request, builds the Docker image, and saves UI screenshots as an artifact.
 
 ## Backend (optional)
@@ -185,13 +187,29 @@ The server won't start without access control. Pick one or both:
 | `SHAREME_CONCURRENCY` | `8` | Maximum concurrent model calls |
 | `SHAREME_FEATURES` | *(none)* | Show or hide parts of the app, like `catchUp=off,suggestions=on` |
 | `SHAREME_SUGGESTIONS` | *(none)* | JSON file of sponsored suggestions, read at startup. Without it the app shows none |
+| `SHAREME_SHARED` | *(off)* | `on` turns on the server side of shared collections. The app doesn't use it yet |
+| `SHAREME_SHARED_DATA` | `shared.db` (`/data/shared.db` in Docker) | Their own database file. Keep it on a persistent disk |
+| `SHAREME_SHARED_BACKUP` | *(none)* | File that gets a fresh copy of it, see below |
+| `SHAREME_SHARED_RESTORED` | *(none)* | Set to something new after restoring a copy made any other way |
 | `INSTAGRAM_USERNAME` | *(none)* | Account people send posts to. Set all four `INSTAGRAM_*` variables or none |
 | `INSTAGRAM_ACCESS_TOKEN` | *(none)* | That account's long-lived token. The server renews it |
 | `INSTAGRAM_APP_SECRET` | *(none)* | Proves deliveries come from Meta |
 | `INSTAGRAM_VERIFY_TOKEN` | *(none)* | Any secret you also enter in Meta's webhook form |
 | `PORT` | `8080` | Listen port |
 
-Usage counts live in one file, so run a single instance.
+Usage counts live in one file, so run a single instance. The same goes for shared collections.
+
+### Backing up shared collections
+
+The server can't read what's in a shared collection, and nobody else has a full copy, so back it up before you turn it on:
+
+- Set `SHAREME_SHARED_BACKUP=/backup/shared.db`. The server writes a consistent copy there at startup, every hour, and within about a minute of someone leaving or being removed. Don't copy the live file: it can be half written.
+- The backup path can't be that of a database in use. Leave room for four files of up to 2 GB each: the live one, the copy, and two while the next copy is being made. New collections stop at 1 GB, with a warning in the log from 80%, and everything but removing and leaving at 2 GB.
+- Encrypt each copy and send it to another provider, soon after it changes. Keep the last 24 hourly and 13 daily ones and nothing older: what people delete must be gone from backups within 14 days.
+- **To restore:** stop the server, put the copy at `SHAREME_SHARED_DATA`, start it. The copy knows that it's one. Every collection then waits until its owner's phone has confirmed who is in it, because someone who was removed since may be back. Open invites stop working.
+- **A disk snapshot doesn't know that it's one.** After restoring that, also set `SHAREME_SHARED_RESTORED` to something new, like today's date, *before* the first start. Without it, people who were removed could get back in. The log has an error, "a phone is ahead of the shared collections", once the server can tell.
+
+Request logs hold the kind of request (`/v1/shared/{id}/changes`) and never the ID. If a proxy in front of the server keeps logs, turn off paths there.
 
 What Claude makes of a page the server read itself is kept for up to 30 days and reused for everyone. When the site wouldn't show the server the post, the answer comes from text a phone sent, which may be private or false. That answer is kept for up to 7 days under a fingerprint of the link and the exact text, so it only reaches someone who sends both. The text itself isn't stored, but the answer can repeat parts of it. Text sent without a link leaves nothing behind.
 
