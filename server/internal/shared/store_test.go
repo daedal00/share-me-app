@@ -302,14 +302,20 @@ func TestNoRoomForNewCollections(t *testing.T) {
 	ok(t, join(s, "cara"))
 	// Past the second limit nothing is added either, but everyone can still get out.
 	s.MaxTotal = 1 << 20
-	if r := write(t, s, "ana", raw("removed", "0", "ana", "a1", 102, 1052), raw("save", "too much", "ana", "a1", 103, 1052), raw("removed", "1", "ana", "a1", 104, 1052)); r.Accepted != 1 || r.Refused != "" {
+	if r := write(t, s, "ana", raw("removed", "0", "ana", "a1", 102, 1052), raw("save", "too much", "ana", "a1", 103, 1052), raw("removed", "1", "ana", "a1", 104, 1052)); r.Accepted != 1 || r.Refused != "full" {
 		t.Errorf("%+v", r)
 	}
-	for _, more := range []json.RawMessage{raw("save", "too much", "ana", "a1", 103, 1052), raw("save", "2", "ana", "a1", 103, 1052), raw("done", "2", "ana", "a1", 103, 1052),
-		raw("removed", "never there", "ana", "a1", 103, 1052)} {
-		_, err := s.Write(as("ana"), []json.RawMessage{more})
-		fails(t, err, ErrNoRoom)
+	for _, more := range []json.RawMessage{raw("save", "too much", "ana", "a1", 103, 1052), raw("save", "2", "ana", "a1", 103, 1052), raw("done", "2", "ana", "a1", 103, 1052)} {
+		if r := write(t, s, "ana", more); r.Accepted != 0 || r.Refused != "full" {
+			t.Errorf("%+v", r)
+		}
 	}
+	// The phone sets the refused one aside, so the removal behind it gets through.
+	if r := write(t, s, "ana", raw("removed", "1", "ana", "a1", 104, 1052)); r.Accepted != 1 {
+		t.Errorf("%+v", r)
+	}
+	_, err := s.Write(as("ana"), []json.RawMessage{raw("removed", "never there", "ana", "a1", 105, 1052)})
+	fails(t, err, ErrNoRoom)
 	if r := write(t, s, "ana", raw("save", "more", "ana", "a1", 101, 1052)); r.Accepted != 1 {
 		t.Errorf("a repeat adds nothing: %+v", r)
 	}
@@ -343,11 +349,11 @@ func TestTheFileStopsGrowing(t *testing.T) {
 			for i := range int64(3) {
 				batch = append(batch, raw("save", fmt.Sprint(k, i), "ana", "a1", k*3+i+1, maxRecord+overhead))
 			}
-			if _, err := s.Write(who, batch); errors.Is(err, ErrNoRoom) {
+			r, err := s.Write(who, batch)
+			ok(t, err)
+			if r.Refused == "full" {
 				stopped++
 				break
-			} else if err != nil {
-				t.Fatal(err)
 			}
 		}
 	}
@@ -419,23 +425,38 @@ func TestBackupWhileWriting(t *testing.T) {
 	t.Parallel()
 	s, c, path := start(t)
 	var wg sync.WaitGroup
+	stop := make(chan struct{})
 	wg.Go(func() {
-		for n := range int64(150) {
-			if _, err := s.Write(as("ana"), []json.RawMessage{raw("save", fmt.Sprint(n), "ana", "a1", n+1, 1052)}); err != nil {
+		for n := int64(1); ; n++ { // for as long as the backups take
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if _, err := s.Write(as("ana"), []json.RawMessage{raw("save", fmt.Sprint(n%150), "ana", "a1", n, 1052)}); err != nil {
 				t.Error(err)
+				return
 			}
 		}
 	})
-	for n := range 5 {
+	defer wg.Wait()
+	defer close(stop)
+	for n := range 20 {
 		copied := fmt.Sprint(path, n)
+		ok(t, os.WriteFile(copied+".plain", []byte("left over"), 0o600))
 		ok(t, s.Backup(copied))
+		for _, end := range []string{".plain", ".part"} {
+			if _, err := os.Stat(copied + end); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("%s is still there", end)
+			}
+		}
 		b := open(t, copied, "", c)
 		b.PageRecords = 1_000
-		if p := fetch(t, b, "ana", 0); int64(len(p.Changes)) != p.Last {
+		p := fetch(t, b, "ana", 0)
+		if p.HasMore || (len(p.Changes) > 0 && p.Changes[len(p.Changes)-1].Number != p.Last) {
 			t.Errorf("%d changes up to %d", len(p.Changes), p.Last)
 		}
 	}
-	wg.Wait()
 }
 
 func TestBackupLeavesOutWhatWasErased(t *testing.T) {

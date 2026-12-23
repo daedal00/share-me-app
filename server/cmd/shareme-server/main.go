@@ -223,7 +223,7 @@ func checkBackup(path string, live ...string) error {
 	if path == "" {
 		return nil
 	}
-	for _, target := range []string{path, path + ".part"} { // the second is where it's written first
+	for _, target := range []string{path, path + ".plain", path + ".part"} { // the last two are used on the way
 		there, err := os.Stat(target)
 		if err != nil {
 			continue
