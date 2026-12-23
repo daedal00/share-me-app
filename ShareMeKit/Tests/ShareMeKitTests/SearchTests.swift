@@ -110,6 +110,24 @@ final class SearchTests: XCTestCase {
         XCTAssertEqual(Self.score(Self.searches, Self.old).score, Score(first: 8, topThree: 8, anywhere: 8, count: 60))
     }
 
+    private static let ids = Dictionary(uniqueKeysWithValues: SearchLibrary.saves.map { ($0.key, UUID()) })
+    private static let keys = Dictionary(uniqueKeysWithValues: ids.map { ($1, $0) })
+    static let index = SearchIndex(SearchLibrary.saves.map { save in
+        func list(_ text: String) -> [String] { text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
+        let item = ParsedItem(category: save.category, title: save.title, author: save.author, platform: .instagram, rawText: save.caption, details: save.details)
+        return SearchDocument(id: ids[save.key]!, item: item, note: save.note, collections: save.collection.isEmpty ? [] : [save.collection],
+                              picture: PictureWords(things: list(save.labels), colors: list(save.colors), text: save.pictureText), dates: [save.date])
+    })
+
+    static func new(_ query: String) -> [String] {
+        index.search(query, now: SearchLibrary.now, calendar: SearchLibrary.calendar).compactMap { keys[$0] }
+    }
+
+    func testNewSearch() {
+        let (score, problems) = Self.score(Self.searches, Self.new)
+        XCTAssertGreaterThanOrEqual(score.topThree, 59, "\(score)\n" + problems.joined(separator: "\n"))
+    }
+
     func testLibraryIsWhatItSays() {
         XCTAssertEqual(SearchLibrary.saves.count, 300)
         XCTAssertEqual(Set(SearchLibrary.saves.map(\.key)).count, 300)

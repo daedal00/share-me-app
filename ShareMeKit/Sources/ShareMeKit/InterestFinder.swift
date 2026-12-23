@@ -18,7 +18,7 @@ public enum InterestFinder {
         return Interest.all[best.key]
     }
 
-    private static let index = InterestIndex(Interest.all)
+    static let index = InterestIndex(Interest.all)
 }
 
 /// A caption taken apart for matching.
@@ -145,7 +145,7 @@ struct InterestIndex {
     /// Korean joins endings and other words on, so a term may be at the start or the end of a longer word. Not in the
     /// middle: 투자수익 (a return on money) isn't about 자수 (embroidery).
     private func koreanClues(in word: String) -> [Clue] {
-        let stem = Self.withoutParticle(word)
+        let stem = Words.withoutParticle(word)
         if let clues = korean[word] ?? korean[stem] { return clues }
         guard word.count > 2 else { return [] }
         for length in stride(from: word.count - 1, through: 2, by: -1) {
@@ -153,12 +153,5 @@ struct InterestIndex {
             if !found.isEmpty { return found }
         }
         return []
-    }
-
-    private static let particles = ["으로", "에서", "까지", "부터", "이랑", "을", "를", "이", "가", "은", "는", "에", "의", "도", "로", "와", "과", "랑", "만"]
-
-    private static func withoutParticle(_ word: String) -> String {
-        guard let particle = particles.first(where: { word.hasSuffix($0) }), word.count > particle.count else { return word }
-        return String(word.dropLast(particle.count))
     }
 }

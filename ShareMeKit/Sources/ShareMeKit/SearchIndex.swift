@@ -1,0 +1,255 @@
+import Foundation
+
+/// Everything search knows about one save.
+public struct SearchDocument: Sendable, Equatable {
+    public var id: UUID
+    public var category: ItemCategory
+    public var platform: SourcePlatform
+    public var title: String
+    public var caption: String
+    public var note: String
+    public var author: String
+    /// City, kind of place, address, store, brand, stops.
+    public var details: [String]
+    public var collections: [String]
+    public var picture: PictureWords
+    /// When it was saved, first and last.
+    public var dates: [Date]
+
+    public init(id: UUID, category: ItemCategory, platform: SourcePlatform = .text, title: String, caption: String = "", note: String = "", author: String = "",
+                details: [String] = [], collections: [String] = [], picture: PictureWords = PictureWords(), dates: [Date] = []) {
+        self.id = id
+        self.category = category
+        self.platform = platform
+        self.title = title
+        self.caption = caption
+        self.note = note
+        self.author = author
+        self.details = details
+        self.collections = collections
+        self.picture = picture
+        self.dates = dates
+    }
+
+    public init(id: UUID, item: ParsedItem, note: String?, collections: [String], picture: PictureWords = PictureWords(), dates: [Date]) {
+        let place = item.details.place, product = item.details.product
+        self.init(id: id, category: item.category, platform: item.platform, title: item.title,
+                  // A page's own data may never have been in the caption.
+                  caption: ([item.rawText, item.summary ?? ""] + (item.details.recipe?.ingredients ?? [])).joined(separator: "\n"),
+                  note: note ?? "", author: item.author ?? "",
+                  details: ([place?.name, place?.city, place?.kind, place?.address, product?.store, product?.brand, product?.price].compactMap { $0 } + (item.details.trip?.stops ?? [])),
+                  collections: collections, picture: picture, dates: dates)
+    }
+}
+
+/// Search across a whole library, on the phone, while someone types. The best match comes first.
+///
+/// Every word that was typed is looked up as it is, by its stem, by what it means in English, Spanish and Korean, as part
+/// of a longer word, and, when nothing else fits, as a typo. A save counts for more the more of the words it has, the
+/// rarer they are, and where it has them: a title says more than a caption. One that only has some of them is still
+/// shown, because people remember some things wrong.
+public struct SearchIndex: Sendable {
+    private struct Posting { let slot: Int32; let weight: Float }
+    private struct Term {
+        let letters: [UInt16]
+        let mask: UInt64
+        var postings: [Posting] = []
+    }
+    private struct Slot {
+        let id: UUID
+        let dates: [Date]
+        var isGone = false
+    }
+
+    private var slots: [Slot] = []
+    private var slotOf: [UUID: Int] = [:]
+    private var known: [UUID: SearchDocument] = [:]
+    private var numbers: [String: Int] = [:]
+    private var terms: [Term] = []
+    private var stems: [String: [Int]] = [:]
+    /// By concept, and by interest.
+    private var meanings: [Int: [Posting]] = [:]
+    private var interests: [Int: [Posting]] = [:]
+
+    public init() {}
+    public init(_ documents: [SearchDocument]) { update(documents) }
+
+    public var count: Int { slotOf.count }
+
+    // MARK: Building
+
+    /// Takes in what's new or changed, and lets go of what's no longer there.
+    public mutating func update(_ documents: [SearchDocument]) {
+        let ids = Set(documents.map(\.id))
+        for id in slotOf.keys where !ids.contains(id) { remove(id) }
+        for document in documents where known[document.id] != document { add(document) }
+        // Most of it is about saves that are gone or were changed.
+        if slots.count > 64, slotOf.count * 2 < slots.count { self = SearchIndex(documents) }
+    }
+
+    private mutating func remove(_ id: UUID) {
+        if let slot = slotOf.removeValue(forKey: id) { slots[slot].isGone = true }
+        known[id] = nil
+    }
+
+    private mutating func add(_ document: SearchDocument) {
+        remove(document.id)
+        let slot = Int32(slots.count)
+        slots.append(Slot(id: document.id, dates: document.dates))
+        slotOf[document.id] = Int(slot)
+        known[document.id] = document
+
+        var words: [Int: Float] = [:], ideas: [Int: Float] = [:]
+        func isPlain(_ text: String) -> Bool { !text.isEmpty }
+        for (text, weight) in Self.fields(of: document) where isPlain(text) {
+            // Nobody reads that far, and one endless page mustn't slow down the rest.
+            let split = SearchWords.split(String(text.prefix(8_000)))
+            let stemmed = split.map(SearchWords.stem)
+            for (word, stem) in zip(split, stemmed) {
+                let number = number(of: word, stem: stem)
+                words[number] = max(words[number] ?? 0, weight)
+            }
+            for id in SearchConcepts.shared.meanings(of: split, stems: stemmed).joined() {
+                ideas[id] = max(ideas[id] ?? 0, weight)
+                for wide in SearchConcepts.shared.kinds(of: id) { ideas[wide] = max(ideas[wide] ?? 0, weight * 0.9) }
+            }
+        }
+        // "@pages.and.paws" is also typed as one word.
+        let handle = SearchWords.split(document.author).joined()
+        if !handle.isEmpty { words[number(of: handle, stem: handle)] = 0.8 }
+        for (number, weight) in words { terms[number].postings.append(Posting(slot: slot, weight: weight)) }
+        for (id, weight) in ideas { meanings[id, default: []].append(Posting(slot: slot, weight: weight)) }
+        let subject = "\(document.title)\n\(document.caption)\n\(document.picture.things.joined(separator: " "))"
+        if let interest = InterestFinder.interest(in: subject, category: document.category), let number = Interest.all.firstIndex(of: interest) {
+            interests[number, default: []].append(Posting(slot: slot, weight: 0.7))
+        }
+    }
+
+    private static func fields(of document: SearchDocument) -> [(String, Float)] {
+        [(document.title, 1), (document.note, 0.95), (document.author, 0.85), (document.caption, 0.65),
+         (document.picture.things.joined(separator: " . ").replacingOccurrences(of: "_", with: " "), 0.65), (document.picture.colors.joined(separator: " . "), 0.6), (document.picture.text, 0.6),
+         (document.category == .idea ? "" : document.category == .product ? "shopping" : document.category.displayName, 0.6),
+         (document.platform == .web || document.platform == .text ? "" : document.platform.displayName, 0.6)]
+            + document.details.map { ($0, 0.95) } + document.collections.map { ($0, 0.9) }
+    }
+
+    private mutating func number(of word: String, stem: String) -> Int {
+        if let number = numbers[word] { return number }
+        let letters = SearchWords.letters(word)
+        numbers[word] = terms.count
+        stems[stem, default: []].append(terms.count)
+        terms.append(Term(letters: letters, mask: SearchWords.mask(letters)))
+        return terms.count - 1
+    }
+
+    // MARK: Searching
+
+    /// Saves shown have at least this much of what the best one has.
+    private static let enough: Float = 0.5
+
+    /// The saves that fit what was typed, best first. All of them, newest first, for nothing.
+    public func search(_ typed: String, now: Date = Date(), calendar: Calendar = .current) -> [UUID] {
+        let text = SearchWords.folded(String(typed.prefix(200)))
+        let when = SearchDates(now: now, calendar: calendar).find(in: text)
+        let all = SearchWords.split(when?.rest ?? text)
+        var asked = all.filter { !SearchWords.empty.contains($0) }
+        if asked.isEmpty, when == nil { asked = all }
+        // Ages, for what fits equally well.
+        let ages = slots.map { slot in Float(max(0, now.timeIntervalSince(slot.dates.max() ?? .distantPast)) / 86_400) }
+
+        guard !asked.isEmpty else {
+            return slots.indices.filter { !slots[$0].isGone && (when == nil || nearness($0, to: when!.interval) == 1) }
+                .sorted { ages[$0] < ages[$1] }.map { slots[$0].id }
+        }
+
+        var scores = [Float](repeating: 0, count: slots.count), total: Float = 0
+        let found = matches(for: Array(asked.prefix(12)))
+        for best in found {
+            // How many it's in says how much it means. One nobody has can't tell saves apart.
+            var count: Float = 0
+            for value in best where value > 0.3 { _ = value; count += 1 }
+            let weight = log(1 + Float(slots.count) / (count + 1))
+            total += weight
+            for slot in best.indices where best[slot] > 0 { scores[slot] += best[slot] * weight }
+        }
+        guard total > 0 else { return [] }
+        for slot in scores.indices where scores[slot] > 0 {
+            if slots[slot].isGone { scores[slot] = 0; continue }
+            if let when { scores[slot] *= nearness(slot, to: when.interval) }
+        }
+        guard let best = scores.max(), best > 0 else { return [] }
+        let shown = scores.indices.filter { scores[$0] >= best * Self.enough }
+        let order = Dictionary(uniqueKeysWithValues: shown.map { ($0, scores[$0] / best + 0.06 / (1 + ages[$0] / 60)) })
+        return shown.sorted { (order[$0]!, slots[$0].id.uuidString) > (order[$1]!, slots[$1].id.uuidString) }.map { slots[$0].id }
+    }
+
+    /// 1 inside, less just outside, since nobody remembers dates well.
+    private func nearness(_ slot: Int, to interval: DateInterval) -> Float {
+        let slack = max(3 * 86_400, interval.duration * 0.2)
+        return slots[slot].dates.map { date -> Float in
+            if interval.contains(date) { return 1 }
+            return date > interval.start.addingTimeInterval(-slack) && date < interval.end.addingTimeInterval(slack) ? 0.6 : 0.15
+        }.max() ?? 0.15
+    }
+
+    /// For each word, how well each save has it.
+    private func matches(for words: [String]) -> [[Float]] {
+        let stemmed = words.map(SearchWords.stem)
+        let concepts = SearchConcepts.shared.meanings(of: words, stems: stemmed)
+        return words.indices.map { index in
+            let word = words[index], stem = stemmed[index]
+            var best = [Float](repeating: 0, count: slots.count)
+            func take(_ postings: [Posting], _ quality: Float) {
+                for posting in postings { best[Int(posting.slot)] = max(best[Int(posting.slot)], posting.weight * quality) }
+            }
+            var isKnown = false
+            for number in stems[stem] ?? [] { take(terms[number].postings, 0.92); isKnown = true }
+            if let number = numbers[word] { take(terms[number].postings, 1); isKnown = true }
+            for id in concepts[index] { take(meanings[id] ?? [], 0.85); isKnown = isKnown || meanings[id] != nil }
+            for clue in InterestFinder.index.clues(in: Words("#\(word)")) where clue.points >= InterestFinder.telling { take(interests[clue.interest] ?? [], 0.8) }
+            // "Sun screen" for sunscreen.
+            for other in [index - 1, index + 1] where words.indices.contains(other) {
+                let joined = other < index ? words[other] + word : word + words[other]
+                if let number = numbers[joined] { take(terms[number].postings, 0.95); isKnown = true }
+            }
+            partial(word, isKnown: isKnown, take)
+            if !isKnown { for id in SearchConcepts.shared.guess(word) { take(meanings[id] ?? [], 0.55) } }
+            return best
+        }
+    }
+
+    /// Looks through every word there is.
+    private func partial(_ word: String, isKnown: Bool, _ take: ([Posting], Float) -> Void) {
+        let letters = SearchWords.letters(word), mask = SearchWords.mask(letters)
+        let isKorean = Words.isKorean(word)
+        let typos = isKnown ? 0 : SearchWords.allowedTypos(letters)
+        // One letter in the middle of a word is chance, except in Korean, where it can be all of it.
+        let canBeInside = letters.count >= 3 || isKorean
+        for term in terms where !term.postings.isEmpty {
+            if mask & ~term.mask == 0, term.letters.count > letters.count {
+                if term.letters.starts(with: letters) {
+                    take(term.postings, 0.6 + 0.3 * Float(letters.count) / Float(term.letters.count))
+                    continue
+                }
+                if canBeInside, Self.contains(term.letters, letters) { take(term.postings, 0.35 + 0.3 * Float(letters.count) / Float(term.letters.count)); continue }
+            }
+            // "Greensofa": both words are in there.
+            if !isKnown, term.letters.count >= (isKorean ? 4 : 4), term.letters.count < letters.count, term.mask & ~mask == 0,
+               letters.starts(with: term.letters) || letters.suffix(term.letters.count).elementsEqual(term.letters) {
+                take(term.postings, 0.6 * Float(term.letters.count) / Float(letters.count))
+            }
+            if typos > 0, (mask & ~term.mask).nonzeroBitCount <= typos, (term.mask & ~mask).nonzeroBitCount <= typos,
+               let count = SearchWords.typos(letters, term.letters, atMost: typos) {
+                take(term.postings, count == 1 ? 0.75 : 0.55)
+            }
+        }
+    }
+
+    private static func contains(_ whole: [UInt16], _ part: [UInt16]) -> Bool {
+        guard whole.count > part.count, let first = part.first else { return false }
+        for start in 1...(whole.count - part.count) where whole[start] == first {
+            if whole[start..<(start + part.count)].elementsEqual(part) { return true }
+        }
+        return false
+    }
+}

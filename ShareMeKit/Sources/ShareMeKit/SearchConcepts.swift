@@ -1,0 +1,291 @@
+import Foundation
+
+/// The same thing said in English, Spanish and Korean, or in another word. It lets "green sofa" find a picture the
+/// phone sees a couch in, and 카페 a café in Brooklyn. Nobody who speaks Spanish or Korean from birth has checked it.
+struct SearchConcepts {
+    static let shared = SearchConcepts()
+
+    /// By the stem of a term's first word.
+    private var phrases: [String: [(stems: [String], id: Int)]] = [:]
+    private var korean: [String: [Int]] = [:]
+    /// To find what a word with a typo was meant to be.
+    private var spelled: [(letters: [UInt16], mask: UInt64, id: Int)] = []
+    /// "Clothes" for a dress.
+    private var broader: [Int: [Int]] = [:]
+
+    private init() {
+        var numbers: [String: Int] = [:]
+        for (number, line) in Self.same.enumerated() {
+            for term in line.split(separator: ",").map({ TextTools.trimmed(String($0)) }) {
+                if numbers[term] == nil { numbers[term] = number }
+                let words = SearchWords.split(term)
+                guard let first = words.first else { continue }
+                if words.count == 1 {
+                    let letters = SearchWords.letters(first)
+                    spelled.append((letters, SearchWords.mask(letters), number))
+                    if Words.isKorean(first) { korean[first, default: []].append(number); continue }
+                }
+                let stems = words.map(SearchWords.stem)
+                phrases[stems[0], default: []].append((stems, number))
+            }
+        }
+        for (wide, narrow) in Self.kinds {
+            guard let wide = numbers[wide] else { continue }
+            for name in narrow.split(separator: ",").map({ TextTools.trimmed(String($0)) }) { if let id = numbers[name] { broader[id, default: []].append(wide) } }
+        }
+    }
+
+    /// For each word, what it means, alone or with the words beside it.
+    func meanings(of words: [String], stems: [String]) -> [[Int]] {
+        var result = [[Int]](repeating: [], count: words.count)
+        for start in words.indices {
+            if Words.isKorean(words[start]) { result[start] += koreanMeanings(of: words[start]) }
+            for phrase in phrases[stems[start]] ?? [] {
+                let end = start + phrase.stems.count
+                guard end <= words.count, phrase.stems.count == 1 || stems[start..<end].elementsEqual(phrase.stems) else { continue }
+                for index in start..<end where !result[index].contains(phrase.id) { result[index].append(phrase.id) }
+            }
+        }
+        return result
+    }
+
+    func isKnown(_ id: Int, under wide: Int) -> Bool { broader[id]?.contains(wide) == true }
+    func kinds(of id: Int) -> [Int] { broader[id] ?? [] }
+
+    private func koreanMeanings(of word: String) -> [Int] {
+        let stem = Words.withoutParticle(word)
+        if let ids = korean[word] ?? korean[stem] { return ids }
+        guard word.count > 2 else { return [] }
+        // Two words written as one, 초록소파, each say something.
+        var found: [Int] = []
+        for length in stride(from: word.count - 1, through: 2, by: -1) {
+            if let ids = korean[String(word.prefix(length))] { found += ids; break }
+        }
+        for length in stride(from: stem.count - 1, through: 2, by: -1) where length < stem.count {
+            if let ids = korean[String(stem.suffix(length))] { found += ids; break }
+        }
+        return found
+    }
+
+    /// What a word nobody knows was probably meant to be.
+    func guess(_ word: String) -> [Int] {
+        let letters = SearchWords.letters(word), limit = min(SearchWords.allowedTypos(letters), 1), mask = SearchWords.mask(letters)
+        guard limit > 0, letters.count > 4 else { return [] }
+        var ids: [Int] = []
+        for term in spelled where (mask & ~term.mask).nonzeroBitCount <= limit && (term.mask & ~mask).nonzeroBitCount <= limit {
+            if !ids.contains(term.id), SearchWords.typos(letters, term.letters, atMost: limit) != nil { ids.append(term.id) }
+        }
+        return ids
+    }
+
+    /// One line for each thing. The first word is its name.
+    private static let same = """
+    green, verde, 초록, 초록색, 그린, 녹색, olive, sage, emerald
+    red, rojo, roja, 빨강, 빨간, 빨간색, 레드, crimson, burgundy, 버건디
+    blue, azul, 파랑, 파란, 파란색, 블루, navy, 남색
+    yellow, amarillo, amarilla, 노랑, 노란, 노란색, 옐로우, mustard
+    orange, naranja, 주황, 주황색, 오렌지, terracotta
+    purple, morado, morada, violeta, lila, violet, lilac, lavender, 보라, 보라색, 퍼플
+    pink, rosa, rosado, 분홍, 분홍색, 핑크, fuchsia
+    brown, marrón, castaño, 갈색, 브라운, chestnut, chocolate brown
+    black, negro, negra, 검정, 검은, 검은색, 블랙
+    white, blanco, blanca, 하양, 흰색, 하얀, 화이트, ivory
+    gray, grey, gris, 회색, 그레이
+    beige, cream colored, nude, tan, 베이지, 누드톤
+    gold, golden, dorado, 골드, 금색
+    silver, chrome, plateado, 실버, 은색
+
+    nail, fingernail, manicure, nail polish, uña, manicura, 네일, 손톱, 매니큐어
+    hair, haircut, hairstyle, pelo, cabello, peinado, 머리, 헤어, 헤어스타일
+    bangs, fringe, flequillo, 앞머리
+    braid, plait, trenza, 땋은머리
+    makeup, maquillaje, 메이크업, 화장
+    skincare, skin care, cuidado de la piel, 스킨케어
+    tattoo, tatuaje, 타투, 문신
+
+    clothes, clothing, outfit, fashion, ropa, moda, 옷, 코디, 패션, 데일리룩
+    dress, gown, vestido, 원피스, 드레스
+    skirt, falda, 치마, 스커트
+    trousers, pants, pantalones, pantalón, 바지, 팬츠, 슬랙스
+    jeans, denim, vaqueros, 청바지, 데님
+    coat, abrigo, 코트
+    jacket, blazer, chaqueta, 자켓, 재킷, 블레이저
+    sweater, jumper, cardigan, knitwear, jersey, suéter, 니트, 스웨터, 가디건
+    shirt, blouse, camisa, blusa, 셔츠, 블라우스
+    t-shirt, tee, camiseta, 티셔츠
+    shoes, footwear, zapatos, calzado, 신발, 구두
+    sneakers, trainers, zapatillas, 운동화, 스니커즈
+    boots, botas, 부츠
+    bag, handbag, purse, tote, bolso, 가방
+    suitcase, luggage, carry on, maleta, equipaje, 캐리어
+    jewelry, jewellery, joyas, 주얼리
+    ring, anillo, 반지
+    earrings, pendientes, aretes, 귀걸이
+    necklace, collar de perlas, 목걸이
+
+    home, house, casa, hogar, 집
+    apartment, flat, piso, apartamento, departamento, 아파트, 원룸
+    room, habitación, cuarto, 방
+    bedroom, dormitorio, 침실
+    living room, lounge, salón, sala de estar, 거실
+    kitchen, cocina, 주방, 부엌
+    bathroom, baño, 욕실, 화장실
+    balcony, balcón, terrace, terraza, 발코니, 테라스
+    garden, yard, jardín, 정원
+    decor, interior design, decoración, 인테리어, 꾸미기
+    furniture, muebles, 가구
+    sofa, couch, sofá, 소파
+    table, mesa, 테이블, 식탁
+    desk, escritorio, 책상
+    chair, silla, 의자
+    bed, cama, 침대
+    lamp, light, lighting, lámpara, luz, 조명, 램프, 스탠드
+    rug, carpet, alfombra, 러그, 카펫
+    shelf, shelves, estante, estantería, 선반
+    curtains, cortinas, 커튼
+    mirror, espejo, 거울
+
+    food, comida, 음식, 먹을거
+    recipe, receta, 레시피, 만드는 법
+    breakfast, desayuno, 아침식사
+    dinner, cena, 저녁메뉴
+    dessert, postre, 디저트
+    cake, tarta, pastel, 케이크
+    cookie, biscuit, galleta, 쿠키
+    bread, pan de molde, sourdough, 빵
+    pasta, spaghetti, 파스타
+    noodles, ramen, fideos, 국수, 면요리, 라면
+    rice, arroz, 밥
+    chicken, pollo, 닭고기, 치킨
+    beef, carne de res, ternera, 소고기
+    fish, salmon, pescado, salmón, 생선, 연어
+    egg, huevo, 계란, 달걀
+    potato, patata, papa, 감자
+    lemon, limón, 레몬
+    chocolate, 초콜릿
+    cheese, queso, 치즈
+    soup, sopa, stew, guiso, 국물, 수프, 찌개
+    salad, ensalada, 샐러드
+    kimchi, 김치
+    coffee, espresso, latte, 커피, 라떼, 원두
+    tea, matcha, 말차, 녹차
+    wine, vino, 와인
+    cocktail, cóctel, 칵테일
+
+    restaurant, eatery, bistro, restaurante, 식당, 레스토랑, 맛집
+    cafe, café, coffee shop, coffee place, cafetería, 카페
+    bar, pub, cocktail bar, tapas, 술집
+    bakery, panadería, pastelería, 빵집, 베이커리
+    pizza, pizzeria, pizzería, 피자
+    shop, store, boutique, tienda, 가게, 매장, 상점, 소품샵, 편집샵
+    market, flea market, mercado, mercadillo, 시장
+    vintage, second hand, thrift, thrifted, segunda mano, 빈티지, 중고
+    hotel, hostel, cabin, airbnb, cabaña, 호텔, 숙소, 펜션
+    museum, museo, gallery, 박물관, 미술관
+    park, parque, 공원
+    salon, peluquería, 미용실, 헤어샵
+    gym, gimnasio, 헬스장
+
+    trip, travel, vacation, holiday, itinerary, viaje, ruta, vacaciones, 여행, 여행코스
+    road trip, roadtrip, driving, en coche, 드라이브, 렌터카
+    packing, pack, hacer la maleta, 짐싸기, 준비물
+    beach, playa, 해변, 바닷가
+    sea, ocean, mar, 바다
+    mountain, montaña, 산, 등산
+    lake, lago, 호수
+    river, río, 강
+    forest, woods, bosque, 숲
+    snow, snowy, nieve, 눈
+    city, ciudad, 도시
+    temple, templo, 사찰, 절
+
+    book, novel, libro, novela, 책, 소설, 도서
+    movie, film, película, 영화
+    series, tv show, k-drama, serie de televisión, 드라마
+    music, song, música, canción, 음악, 노래
+    concert, concierto, 콘서트
+    photocard, photo card, photocards, fotocard, 포토카드, 포카, playing card
+    lightstick, light stick, 응원봉
+    album, álbum, 앨범
+    game, juego, 게임
+    photo, picture, photography, foto, 사진
+
+    plant, houseplant, planta, 식물, 화분, 다육이
+    succulent, cactus, suculenta, cactus, 다육이, 선인장
+    flower, flor, bouquet, ramo, 꽃, 꽃다발
+    tomato, tomate, 토마토
+    dog, puppy, perro, cachorro, 강아지, 개
+    cat, kitten, gato, gatito, 고양이
+    bird, pájaro, 새
+
+    workout, exercise, fitness, training, ejercicio, entrenamiento, rutina, 운동, 홈트
+    running, jogging, correr, 러닝, 달리기
+    yoga, stretch, stretching, estiramiento, 요가, 스트레칭
+    dumbbell, weights, mancuerna, 덤벨
+    legs, leg day, lower body, piernas, 하체
+    climbing, bouldering, escalada, 클라이밍, 볼더링
+    bike, bicycle, cycling, bici, bicicleta, 자전거
+
+    wedding, bride, bridal, boda, novia, 웨딩, 결혼식
+    birthday, cumpleaños, 생일
+    party, fiesta, 파티
+    christmas, xmas, navidad, 크리스마스
+    gift, present, regalo, 선물
+    spring, primavera, 봄
+    summer, verano, 여름
+    autumn, fall, otoño, 가을
+    winter, invierno, 겨울
+    small, tiny, little, pequeño, pequeña, chico, 작은, 좁은
+    cheap, budget, affordable, barato, 저렴한, 가성비
+    easy, simple, quick, fácil, 쉬운, 간단한, 초간단
+    beginner, beginners, principiante, 초보, 입문
+    clean, cleaning, limpiar, limpieza, 청소
+    organize, organizing, storage, tidy, ordenar, organizar, 정리, 수납
+    trade, trading, swap, intercambio, 교환
+    kids, children, toddler, niños, 아이들, 육아
+    phone, móvil, celular, 휴대폰, 핸드폰
+    computer, laptop, portátil, ordenador, 노트북, 컴퓨터
+    headphones, earphones, earbuds, auriculares, 헤드폰, 이어폰
+    bottle, botella, 물병, 텀블러
+    cup, mug, taza, 컵, 머그
+
+    seoul, seúl, 서울
+    busan, 부산
+    jeju, 제주, 제주도
+    tokyo, tokio, 도쿄
+    japan, japón, 일본
+    korea, corea, 한국
+    spain, españa, 스페인
+    italy, italia, 이탈리아
+    france, francia, 프랑스
+    london, londres, 런던
+    new york, nyc, nueva york, 뉴욕
+    paris, parís, 파리
+    lisbon, lisboa, 리스본
+    rome, roma, 로마
+    barcelona, 바르셀로나
+    ikea, 이케아
+    muji, 무인양품
+    daiso, 다이소
+    amazon, 아마존
+    instagram, insta, 인스타, 인스타그램
+    tiktok, tik tok, 틱톡
+    youtube, yt, 유튜브
+    """.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+
+    /// Asking for the first finds the others too, but not the other way around.
+    private static let kinds: [(String, String)] = [
+        ("clothes", "dress, skirt, trousers, jeans, coat, jacket, sweater, shirt, t-shirt, shoes, sneakers, boots"),
+        ("shoes", "sneakers, boots"),
+        ("jewelry", "ring, earrings, necklace"),
+        ("furniture", "sofa, table, desk, chair, bed, shelf"),
+        ("decor", "lamp, rug, curtains, mirror, furniture"),
+        ("home", "apartment, bedroom, living room, kitchen, bathroom, decor"),
+        ("room", "bedroom, living room, kitchen, bathroom"),
+        ("dessert", "cake, cookie"), ("noodles", "pasta"),
+        ("restaurant", "bar, pizza"), ("shop", "market"),
+        ("trip", "road trip"), ("plant", "succulent, flower"),
+        ("workout", "running, yoga, dumbbell, legs, climbing"),
+        ("japan", "tokyo"), ("korea", "seoul, busan, jeju"), ("spain", "barcelona"), ("italy", "rome"), ("france", "paris"),
+    ]
+}
