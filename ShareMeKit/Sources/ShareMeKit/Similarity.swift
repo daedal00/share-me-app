@@ -44,7 +44,8 @@ public enum Similarity {
     static func words(in text: String) -> Set<String> {
         var result = Set<String>()
         for part in text.lowercased().folding(options: .diacriticInsensitive, locale: nil).split(whereSeparator: { !$0.isLetter }) {
-            guard part.count >= 3, !common.contains(String(part)) else { continue }
+            // Korean says in two letters what takes others five: 네일 is a nail, 포카 a photo card.
+            guard part.count >= (part.unicodeScalars.allSatisfy(\.isASCII) ? 3 : 2), !common.contains(String(part)) else { continue }
             let word = part.count > 4 && part.hasSuffix("s") && !part.hasSuffix("ss") ? String(part.dropLast()) : String(part)
             result.insert(word)
             if result.count >= maximumWords { break }
@@ -59,5 +60,6 @@ public enum Similarity {
     cup cups tbsp tsp tablespoon tablespoons teaspoon teaspoons gram grams add stir mix bake cook heat serve serves ingredients ingredient
     method steps step recipe recipes likes comments comment instagram tiktok youtube pinterest reel reels video post link bio follow save
     share www com http https foryou fyp viral
+    추천 정보 방법 오늘 진짜 정말 너무 저장 공유 좋아요 하는 있는 이거 그리고
     """.split(whereSeparator: \.isWhitespace).map(String.init))
 }
