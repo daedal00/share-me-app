@@ -26,6 +26,7 @@ struct ItemDetailView: View {
     @State private var pickingTime = false
     @FocusState private var noteFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private static let steps = "steps"
 
@@ -116,6 +117,7 @@ struct ItemDetailView: View {
                         let hasLineAbove = item.category == .trip || item.category == .idea
                         DoneRow(item: item, hasLineAbove: hasLineAbove, onToggle: toggleDone).padding(.top, hasLineAbove ? 24 : 0)
                     }
+                    if canPlan, plansInPage { PlanButton(item: item, place: .page, isSilent: $planIsSilent) }
                     PlanNote(item: item, isSilent: planIsSilent)
                     if !item.isLinkOnly { AddCaptionCard(item: item) }
                     DeepReadCard(item: item)
@@ -145,23 +147,27 @@ struct ItemDetailView: View {
 
     // MARK: Actions
 
+    /// The page is asking for the recipe, so there's nothing to do with it yet. Planning it is in the menu.
+    private var needsRecipe: Bool { item.category == .recipe && details.recipe?.isEmpty != false }
+    private var hasMain: Bool { item.category == .recipe ? details.recipe?.steps.isEmpty == false : hasMainAction }
+    /// Large text leaves room for one button in the bar.
+    private var plansInPage: Bool { typeSize.isAccessibilitySize && hasMain && !item.isLinkOnly }
+
     @ViewBuilder
     private func actionBar(_ proxy: ScrollViewProxy) -> some View {
-        let recipe = details.recipe ?? RecipeDetails()
-        let hasMain = item.category == .recipe ? !recipe.steps.isEmpty : hasMainAction
-        if !item.isLinkOnly, hasMain || canPlan {
+        if !item.isLinkOnly, !needsRecipe, hasMain || canPlan {
             ActionBar {
                 if hasMain, item.category == .recipe {
-                    Button(isCooking ? "Done Cooking" : "Start Cooking") { cook(proxy) }
-                        .buttonStyle(.main)
+                    // Once it's been cooked, nothing here is waiting to be done.
+                    Button(isCooking ? "Done Cooking" : item.isDone ? "Cook Again" : "Start Cooking") { cook(proxy) }
+                        .buttonStyle(item.isDone && !isCooking ? .quiet : .main)
                         .accessibilityHint(isCooking ? "" : "Shows larger steps and keeps the screen on")
                         .accessibilityIdentifier("cook")
                 } else if hasMain {
                     mainAction.buttonStyle(.main)
                 }
-                // Without a main action it is one, unless the page is asking for the recipe.
-                let isMain = !hasMain && !(item.category == .recipe && recipe.ingredients.isEmpty)
-                if canPlan { PlanButton(item: item, kind: isMain ? .main : .quiet, fills: !hasMain, isSilent: $planIsSilent) }
+                // Without a main action, it is one.
+                if canPlan, !plansInPage { PlanButton(item: item, place: hasMain ? .besideMain : .main, isSilent: $planIsSilent) }
             }
         }
     }
@@ -180,7 +186,7 @@ struct ItemDetailView: View {
             }
             .disabled(place.searchQuery == nil && place.latitude == nil)
         case .trip:
-            if let url = details.trip?.routeURL { Button("Open Route in Maps") { openURL(url) } } else { openPost }
+            if let url = details.trip?.routeURL { Button("Open Route") { openURL(url) } } else { openPost }
         case .product, .idea, .recipe:
             openPost
         }
@@ -261,14 +267,14 @@ struct ItemDetailView: View {
                     Button { withAnimation { item.checkedIngredients = [] } } label: { Label("Clear Check Marks", systemImage: "circle") }
                 }
             }
-            if item.isLinkOnly {
-                if canPlan {
-                    Menu {
-                        PlanOptions(isPlanned: item.plannedFor != nil, onPickDate: { pickingTime = true }, onChoose: plan)
-                    } label: {
-                        Label("Plan It", systemImage: "calendar")
-                    }
+            if canPlan, item.isLinkOnly || needsRecipe {
+                Menu {
+                    PlanOptions(isPlanned: item.plannedFor != nil, onPickDate: { pickingTime = true }, onChoose: plan)
+                } label: {
+                    Label("Plan It", systemImage: "calendar")
                 }
+            }
+            if item.isLinkOnly {
                 Button(action: toggleDone) { Label(item.category.doneLabel, systemImage: item.isDone ? "checkmark.circle.fill" : "circle") }
             }
             Divider()

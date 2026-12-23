@@ -24,7 +24,9 @@ struct ActionButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let isPressed = configuration.isPressed
-        let height = isFloating ? 56 : height
+        // Large words need room above and below them.
+        let isTall = isFloating && typeSize.isAccessibilitySize
+        let height = isTall ? 64 : isFloating ? 56 : height
         let label = configuration.label
             .font(.headline)
             .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
@@ -32,7 +34,7 @@ struct ActionButtonStyle: ButtonStyle {
             .multilineTextAlignment(.center)
             .foregroundStyle(isEnabled ? text(isPressed) : .inkSecondary)
             .padding(.horizontal, 20)
-            .padding(.vertical, 6)
+            .padding(.vertical, isTall ? 12 : 6)
             .frame(maxWidth: fills ? .infinity : nil, minHeight: height)
         return surface(label, RoundedRectangle(cornerRadius: height / 2, style: .continuous), isPressed)
     }

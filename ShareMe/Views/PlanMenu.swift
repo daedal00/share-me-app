@@ -38,27 +38,54 @@ struct PlanOptions: View {
 /// On an item: when it's going to happen, or a nudge to decide.
 struct PlanButton: View {
     let item: Item
-    let kind: ActionButtonStyle.Kind
-    let fills: Bool
+    let place: Place
     /// Set when the plan was kept but iOS won't announce it. The page says so, in `PlanNote`.
     @Binding var isSilent: Bool
     @State private var pickingTime = false
 
+    enum Place {
+        /// In the bar, by itself or not.
+        case main, besideMain
+        /// A row on the page.
+        case page
+    }
+
     var body: some View {
-        Menu {
-            PlanOptions(isPlanned: item.plannedFor != nil, onPickDate: { pickingTime = true }, onChoose: choose)
-        } label: {
-            ActionLabel(item.plannedFor?.formatted(Self.shortDate) ?? "Plan", symbol: item.plannedFor == nil ? "calendar" : "calendar.badge.checkmark")
+        Group {
+            switch place {
+            case .main: menu.buttonStyle(.main)
+            case .besideMain: menu.buttonStyle(ActionButtonStyle(kind: .quiet, fills: false))
+            case .page: menu.buttonStyle(.option)
+            }
         }
-        .menuStyle(.button)
-        .buttonStyle(ActionButtonStyle(kind: kind, fills: fills))
         .accessibilityLabel(item.plannedFor.map { "Planned for \($0.formatted(Self.longDate))" } ?? "Plan It")
         .accessibilityIdentifier("planItem")
         .sensoryFeedback(.selection, trigger: item.plannedFor)
         .sheet(isPresented: $pickingTime) { PlanSheet(item: item, onChoose: choose) }
     }
 
-    private static let shortDate = Date.FormatStyle.dateTime.weekday(.abbreviated).hour().minute()
+    private var menu: some View {
+        let symbol = item.plannedFor == nil ? "calendar" : "calendar.badge.checkmark"
+        return Menu {
+            PlanOptions(isPlanned: item.plannedFor != nil, onPickDate: { pickingTime = true }, onChoose: choose)
+        } label: {
+            if place == .page {
+                OptionLabel(text: item.plannedFor.map { "Planned for \($0.formatted(Self.longDate))" } ?? "Plan It", symbol: symbol, leadsOn: false)
+            } else {
+                ActionLabel(item.plannedFor.map(Self.short) ?? "Plan", symbol: symbol)
+            }
+        }
+        .menuStyle(.button)
+    }
+
+    /// "Wed 6 PM", with the minutes only when there are any. A 24-hour clock always has them.
+    private static func short(_ date: Date) -> String {
+        let hours = Date.FormatStyle.dateTime.weekday(.abbreviated).hour()
+        let isOnTheHour = Calendar.current.component(.minute, from: date) == 0
+        let hasHalves = [.oneToTwelve, .zeroToEleven].contains(Locale.current.hourCycle)
+        return date.formatted(isOnTheHour && hasHalves ? hours : hours.minute())
+    }
+
     private static let longDate = Date.FormatStyle.dateTime.weekday(.wide).month().day().hour().minute()
 
     private func choose(_ date: Date?) {
@@ -77,6 +104,9 @@ struct PlanSheet: View {
     @State private var draft: Date
     @State private var showsCalendar: Bool
     @Namespace private var tile
+    /// The bar and what's below it, so the sheet is as high as they are. A guess until they've been measured.
+    @State private var barHeight: CGFloat = 56
+    @State private var contentHeight: CGFloat = 216
 
     private static let week = 7
 
@@ -104,7 +134,12 @@ struct PlanSheet: View {
                         DatePicker("When", selection: $draft, in: AppConfig.now...).datePickerStyle(.graphical).tint(Color.brand)
                     } else {
                         strip
-                        DatePicker("Time", selection: $draft, in: AppConfig.now..., displayedComponents: .hourAndMinute)
+                        HStack(spacing: 12) {
+                            Text("Time").accessibilityHidden(true) // the picker says it
+                            DatePicker("Time", selection: $draft, in: AppConfig.now..., displayedComponents: .hourAndMinute).labelsHidden()
+                            Spacer(minLength: 0)
+                            Button("Another Day") { showsCalendar = true }.buttonStyle(WordButtonStyle(fills: false)).lineLimit(1).minimumScaleFactor(0.7)
+                        }
                     }
                     Button("Plan for \(dayName)") {
                         dismiss()
@@ -115,19 +150,18 @@ struct PlanSheet: View {
                 }
                 .padding(.horizontal, Metrics.margin)
                 .padding(.vertical, 12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { barHeight = $0 }
             .scrollBounceBehavior(.basedOnSize)
             .background(Color.page)
             .navigationTitle("Pick a Time")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) {
-                    if !usesCalendar { Button("Another Day") { showsCalendar = true } }
-                }
             }
         }
-        .presentationDetents(usesCalendar ? [.large] : [.height(340), .large])
+        .presentationDetents(usesCalendar ? [.large] : [.height(barHeight + contentHeight)])
     }
 
     private var dayName: String {
