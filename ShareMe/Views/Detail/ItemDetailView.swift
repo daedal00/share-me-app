@@ -315,7 +315,7 @@ struct ItemDetailView: View {
             TextField("Why did you save it?", text: Binding(
                 get: { item.note ?? "" },
                 set: { item.note = $0.isEmpty ? nil : $0 }
-            ), axis: .vertical)
+            ), prompt: .hint("Why did you save it?"), axis: .vertical)
             .lineLimit(1...8)
             .focused($noteFocused)
             .fieldStyle(isFocused: noteFocused)

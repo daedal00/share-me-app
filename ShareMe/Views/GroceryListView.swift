@@ -28,7 +28,7 @@ struct GroceryListView: View {
             List {
                 VStack(alignment: .leading, spacing: 14) {
                     if !recipes.isEmpty { Text("For \(recipes)").foregroundStyle(Color.inkSecondary) }
-                    TextField("Add an item", text: $newItem)
+                    TextField("Add an item", text: $newItem, prompt: .hint("Add an item"))
                         .submitLabel(.done)
                         .onSubmit(add)
                         .focused($isTyping)

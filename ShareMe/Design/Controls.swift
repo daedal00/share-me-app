@@ -340,8 +340,13 @@ extension View {
     /// Green, because red reads as a warning.
     func switchStyle() -> some View { tint(Color.switchOn) }
 
-    /// The system draws its Paste button and allows only these to be changed.
-    func pasteStyle() -> some View { buttonBorderShape(.capsule).tint(Color.brand) }
+    /// The system draws its Paste button and allows only these to be changed. Its label is white, so the fill is dark in dark mode too.
+    func pasteStyle() -> some View { buttonBorderShape(.capsule).tint(Color.pasteFill) }
+}
+
+extension Text {
+    /// What goes in a field. The system's own hints are too pale to read.
+    static func hint(_ key: LocalizedStringKey) -> Text { Text(key).foregroundStyle(Color.inkSecondary) }
 }
 
 // MARK: - Floating

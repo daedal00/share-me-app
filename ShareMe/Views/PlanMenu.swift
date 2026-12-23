@@ -104,7 +104,7 @@ struct PlanSheet: View {
                         DatePicker("When", selection: $draft, in: AppConfig.now...).datePickerStyle(.graphical).tint(Color.brand)
                     } else {
                         strip
-                        DatePicker("Time", selection: $draft, in: AppConfig.now..., displayedComponents: .hourAndMinute).tint(Color.brand)
+                        DatePicker("Time", selection: $draft, in: AppConfig.now..., displayedComponents: .hourAndMinute)
                     }
                     Button("Plan for \(dayName)") {
                         dismiss()
