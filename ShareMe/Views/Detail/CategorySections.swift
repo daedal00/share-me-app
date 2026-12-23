@@ -221,7 +221,7 @@ struct PlaceSection: View {
                 .padding(.vertical, 20)
             }
             if let address = (place.address ?? place.city)?.nonEmpty { addressRow(address) }
-            DoneRow(item: item, onToggle: onToggleDone).padding(.top, -1)
+            DoneRow(item: item, onToggle: onToggleDone)
             if let summary = item.summary?.nonEmpty {
                 PageSection("From the post") { Text("“\(summary)”").textSelection(.enabled) }
             }
