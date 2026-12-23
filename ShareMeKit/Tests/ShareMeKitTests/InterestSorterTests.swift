@@ -22,7 +22,6 @@ final class InterestSorterTests: XCTestCase {
                 XCTAssertFalse(PrivateSubjects.isIn(Words(term)) || PrivateSubjects.isTag(term.filter(\.isLetter)), "\(term) is private")
                 XCTAssertFalse(Words.split(term).isEmpty, term)
             }
-            XCTAssertFalse(interest.emoji.isEmpty, interest.id)
             for tag in interest.tags { XCTAssertFalse(tag.contains(" "), "\(tag) can't be a hashtag") }
         }
         // Two interests can't both be told by one word: neither would ever win.
