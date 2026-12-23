@@ -23,7 +23,9 @@ public enum SharedRecord: Codable, Equatable, Sendable {
     /// Raise this with every new kind, so phones that skipped some while they were older fetch them again.
     static let version = 1
 
-    case info(name: String)
+    /// The view and the word for "done" are the owner's choice for everyone, as another version may have written them. Compare
+    /// the view with those this version has, and do nothing else with one it doesn't know. The word is only shown.
+    case info(name: String, view: String? = nil, doneWord: String? = nil)
     /// The author's own name, and the key others use to send them new collection keys.
     case member(name: String, publicKey: Data)
     case save(SharedID, SharedContent)
@@ -65,15 +67,29 @@ extension SharedRecord {
 
 // MARK: What gets encrypted
 
+extension SharedRecord.Info {
+    /// The name counts even if another version wrote the rest differently.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        view = try? container.decode(String.self, forKey: .view)
+        doneWord = try? container.decode(String.self, forKey: .doneWord)
+    }
+}
+
 extension SharedRecord {
-    private struct Info: Codable { var name: String }
+    fileprivate struct Info: Codable {
+        var name: String
+        var view, doneWord: String?
+    }
     private struct Member: Codable { var name: String; var publicKey: Data }
     private struct Done: Codable { var done: Bool; var at: Int? }
     private struct Removed: Codable {}
 
     func encoded() throws -> Data {
         switch self {
-        case .info(let name): return try SharedCrypto.json(Info(name: SharedLimit.collectionName(name)))
+        case .info(let name, let view, let doneWord):
+            return try SharedCrypto.json(Info(name: SharedLimit.collectionName(name), view: SharedLimit.view(view), doneWord: SharedLimit.doneWord(doneWord)))
         case .member(let name, let key): return try SharedCrypto.json(Member(name: SharedLimit.personName(name), publicKey: key))
         case .save(_, let content): return try SharedCrypto.json(content.limited())
         case .done(_, let done, let at): return try SharedCrypto.json(Done(done: done, at: at.flatMap { Int(exactly: $0.timeIntervalSince1970.rounded()) }))
@@ -85,7 +101,8 @@ extension SharedRecord {
         let decoder = JSONDecoder()
         switch kind {
         case .info:
-            self = .info(name: SharedLimit.collectionName(try decoder.decode(Info.self, from: json).name))
+            let info = try decoder.decode(Info.self, from: json)
+            self = .info(name: SharedLimit.collectionName(info.name), view: SharedLimit.view(info.view), doneWord: SharedLimit.doneWord(info.doneWord))
         case .member:
             let member = try decoder.decode(Member.self, from: json)
             _ = try SharedIdentity.receivingKey(member.publicKey)
@@ -147,6 +164,10 @@ public struct SharedContent: Codable, Equatable, Sendable {
             trip.durationDays = trip.durationDays.flatMap { (1...1_000).contains($0) ? $0 : nil }
             details.trip = trip
         }
+        details.places = Array(details.places.prefix(FieldLimit.places))
+        details.facts = Array(details.facts.prefix(FieldLimit.facts))
+        details.list = Array(details.list.prefix(FieldLimit.listItems))
+        details.steps = Array(details.steps.prefix(FieldLimit.listItems))
         self.details = details
     }
 
@@ -169,19 +190,45 @@ public struct SharedContent: Codable, Equatable, Sendable {
                                                   ingredients: recipe.ingredients.map { SharedLimit.oneLine($0, FieldLimit.line) },
                                                   steps: recipe.steps.map(SharedLimit.paragraph))
         }
-        if let place = details.place {
-            result.details.place?.name = name(place.name)
-            result.details.place?.address = line(place.address)
-            result.details.place?.city = name(place.city)
-            result.details.place?.kind = name(place.kind)
+        func limited(_ place: PlaceDetails) -> PlaceDetails {
+            var result = PlaceDetails(name: name(place.name), address: line(place.address), city: name(place.city), kind: name(place.kind))
+            result.setCoordinate(latitude: place.latitude, longitude: place.longitude)
+            return result
         }
+        result.details.place = details.place.map(limited)
+        result.details.places = details.places.prefix(FieldLimit.places).map(limited)
+        result.details.facts = details.facts.prefix(FieldLimit.facts).map { SharedLimit.oneLine($0, FieldLimit.name) }
+        result.details.list = details.list.prefix(FieldLimit.listItems).map { SharedLimit.oneLine($0, FieldLimit.line) }
+        result.details.steps = details.steps.prefix(FieldLimit.listItems).map(SharedLimit.paragraph)
         if let product = details.product {
             result.details.product = ProductDetails(price: name(product.price), store: name(product.store), brand: name(product.brand))
         }
         result.details.trip?.stops = (details.trip?.stops ?? []).map { SharedLimit.oneLine($0, FieldLimit.name) }
-        result.details.place?.setCoordinate(latitude: details.place?.latitude, longitude: details.place?.longitude)
         return result
     }
+
+    /// What can be left out when a save is too big to share, in this order.
+    public enum Part: CaseIterable, Sendable { case steps, list, places, facts }
+
+    /// As others will get it, and what had to be left out for that. Throws `tooLarge` if even that isn't enough.
+    public func fitted() throws -> (content: SharedContent, leftOut: [Part]) {
+        var content = limited(), leftOut: [Part] = []
+        for part in Part.allCases {
+            if (try? content.checkSize()) != nil { return (content, leftOut) }
+            switch part {
+            case .steps where !content.details.steps.isEmpty: content.details.steps = []
+            case .list where !content.details.list.isEmpty: content.details.list = []
+            case .places where !content.details.places.isEmpty: content.details.places = []
+            case .facts where !content.details.facts.isEmpty: content.details.facts = []
+            default: continue
+            }
+            leftOut.append(part)
+        }
+        try content.checkSize()
+        return (content, leftOut)
+    }
+
+    private func checkSize() throws { _ = try SharedCrypto.padded(SharedCrypto.json(self), after: SealedRecord.proofSize) }
 
     /// Loading a picture tells its server who looked, and when. So only the platforms' own picture servers: a member
     /// could run any other. A save from another site has no picture.
@@ -217,6 +264,16 @@ enum SharedLimit {
     static func collectionName(_ name: String) -> String {
         let name = visible(name, 60)
         return name.isEmpty ? "Shared Collection" : name
+    }
+
+    /// The name of a view, which a later version may have added. Nil if it can't be one.
+    static func view(_ name: String?) -> String? {
+        name.flatMap { !$0.isEmpty && $0.utf8.count <= 40 && $0.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) } ? $0 : nil }
+    }
+
+    static func doneWord(_ word: String?) -> String? {
+        let word = visible(word ?? "", 30)
+        return word.isEmpty ? nil : word
     }
 
     static func oneLine(_ text: String, _ maximumBytes: Int) -> String {

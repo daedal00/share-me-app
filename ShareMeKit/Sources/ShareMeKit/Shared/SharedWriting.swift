@@ -5,7 +5,8 @@ extension SharedCollection {
     /// count, before anyone can send it.
     public mutating func write(_ record: SharedRecord, as access: SharedAccess, source: UUID? = nil) throws {
         guard status == .active, !isReadOnly, access.collection == id else { throw SharedError.notAllowed }
-        let record = try record.cleaned()
+        var record = try record.cleaned()
+        if case .save(let id, let content) = record { record = .save(id, try content.fitted().content) }
         let now = contents(for: access)
         switch record {
         case .info: guard access.isOwner else { throw SharedError.notAllowed }
