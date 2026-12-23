@@ -404,6 +404,11 @@ final class ShareMeUITests: XCTestCase {
         openCard("Recipe: Crispy chili eggs")
         XCTAssertTrue(button(beginning: "1 tbsp chili crisp").waitForExistence(timeout: 3))
         snapshot("62-from-instagram")
+        // Instagram gave no link to this one, and the page says so.
+        let noLink = app.staticTexts["noLink"]
+        revealInItem(noLink)
+        XCTAssertTrue(noLink.label.contains("didn’t give us a link"))
+        snapshot("66-from-instagram-no-link")
     }
 
     func testCollections() {

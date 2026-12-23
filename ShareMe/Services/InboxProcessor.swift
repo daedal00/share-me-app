@@ -59,6 +59,7 @@ final class InboxProcessor {
         var byID = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let posts: [(String, Item)] = library.compactMap { item in PostIdentity.key(for: item.sourceURL).map { ($0, item) } }
         var byPost = Dictionary(posts, uniquingKeysWith: { first, _ in first })
+        var byReel = Dictionary(library.compactMap { item in item.reelID.map { ($0, item) } }, uniquingKeysWith: { first, _ in first })
         var new: [(item: Item, isRead: Bool)] = []
 
         for entry in entries where unsaved[entry.id] != entry {
@@ -68,7 +69,8 @@ final class InboxProcessor {
                 // The app got here before the share sheet was done.
                 Self.addNote(entry.note, to: item)
                 if let category = entry.categoryOverride, !item.categoryIsChosen { move(item, to: category, in: context) }
-            } else if let item = post.flatMap({ byPost[$0] }) {
+            } else if let item = post.flatMap({ byPost[$0] }) ?? entry.reelID.flatMap({ byReel[$0] }) {
+                item.reelID = item.reelID ?? entry.reelID
                 saveAgain(item, input: entry.input, note: entry.note, category: entry.categoryOverride, at: entry.createdAt, in: context)
             } else {
                 let made = Self.item(from: entry)
@@ -77,6 +79,7 @@ final class InboxProcessor {
                 new.append(made)
                 byID[entry.id] = made.item
                 if let post { byPost[post] = made.item }
+                if let reel = entry.reelID { byReel[reel] = made.item }
             }
             unsaved[entry.id] = entry
         }
@@ -104,7 +107,9 @@ final class InboxProcessor {
         let link = entry.parsed?.sourceURL ?? entry.input.url
         let item = Item(id: entry.id, createdAt: entry.createdAt, category: entry.categoryOverride ?? .idea,
                         platform: entry.platform ?? SourcePlatform.detect(from: link),
-                        title: placeholderTitle(for: entry.input), sourceURL: link, note: entry.note)
+                        title: entry.reelID != nil && link == nil && entry.input.text == nil ? "Reel from Instagram" : placeholderTitle(for: entry.input),
+                        sourceURL: link, note: entry.note)
+        item.reelID = entry.reelID
         item.categoryIsChosen = entry.categoryOverride != nil
         guard let parsed = entry.parsed else {
             item.rawText = entry.input.text ?? ""
@@ -249,6 +254,11 @@ final class InboxProcessor {
         item.restingUntil = nil
         Self.addNote(note, to: item)
         var needsReading = item.status == .failed
+        // Sent from Instagram without its link the first time.
+        if item.sourceURL == nil, let url = input.url {
+            item.sourceURLString = url.absoluteString
+            needsReading = true
+        }
         if let text = input.text, !TextTools.contains(item.rawText, text) {
             if ReadQuality.needsCaption(item.parsed) {
                 addCaption(text, to: item, in: context)
@@ -314,6 +324,8 @@ final class InboxProcessor {
             }
             // A caption sent from Instagram has no link to say where it came from, but we know.
             if reading.item.platform == .text { reading.item.platform = item.platform }
+            // There was nothing to read, so nothing to name it after either.
+            if input.url == nil, text.isEmpty { reading.item.title = item.title }
             if let earlier = Self.earlier(than: item, at: reading.item.sourceURL, in: context) {
                 // The page's own words are only news to an item that never got them.
                 let words = ReadQuality.needsCaption(earlier.parsed) ? reading.item.rawText : text

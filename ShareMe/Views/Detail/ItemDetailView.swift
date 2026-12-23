@@ -117,6 +117,13 @@ struct ItemDetailView: View {
                     DeepReadCard(item: item)
                     noteSection
                     if !item.rawText.isEmpty { captionSection }
+                    if item.lacksLink, !item.isLinkOnly {
+                        Text("Instagram didn’t give us a link to this post, so it can’t be opened from here. It’s still in your chat with \(AppInfo.name) on Instagram.")
+                            .font(.footnote)
+                            .foregroundStyle(Color.inkSecondary)
+                            .padding(.top, 20)
+                            .accessibilityIdentifier("noLink")
+                    }
                 }
                 .padding(.horizontal, Metrics.margin)
                 if Features.isOn(.moreLikeThis) { MoreLikeThis(item: item) }

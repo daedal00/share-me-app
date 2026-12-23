@@ -64,7 +64,7 @@ A name or recipe someone typed is theirs: Read Again, Move To and Deep Read leav
 | TikTok and YouTube posts | Also their public oEmbed address, for the title and picture |
 | Short links (`vm.tiktok.com`, `tiktok.com/t/…`, `instagram.com/share/…`) | Followed to the post they lead to, which is what gets saved, without the part that says who shared it |
 | Text that came with the share, a pasted caption, a screenshot | On the phone |
-| Instagram messages | The link and title Meta sends to the server |
+| Instagram messages | The link, title and reel number Meta sends to the server. Sometimes it sends the address of the video file in place of the link: that isn't kept or opened, the number can't be turned into a link, and the app says there isn't one |
 
 Every page request, from the app and the server, is made as `ShareMe/1.0`. The server never requests Instagram pages: it reads only the text the phone sends with those posts. There are no logins, saved cookies, unofficial endpoints or proxies, and a refusal isn't retried under another name.
 
