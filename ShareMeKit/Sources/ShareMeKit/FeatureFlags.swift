@@ -17,12 +17,15 @@ public enum Feature: String, CaseIterable, Sendable {
     case pro
     case welcomeOffer
     case suggestions
+    case interests
 
     /// What a fresh install does before it has heard from the server, and what it does if it never does.
     /// The App Store build sells nothing, shows no ads and takes no Instagram messages until our own service says so.
     public func isOnByDefault(in build: AppBuild) -> Bool {
         switch self {
         case .suggestions, .welcomeOffer: return false
+        // Not finished: nothing in the app shows it yet.
+        case .interests: return false
         case .instagram, .pro: return build == .development
         default: return true
         }
@@ -50,6 +53,7 @@ public enum Feature: String, CaseIterable, Sendable {
         case .pro: return "\(AppInfo.name) Pro"
         case .welcomeOffer: return "Welcome Offer"
         case .suggestions: return "Sponsored Suggestions"
+        case .interests: return "Automatic Collections"
         }
     }
 }
