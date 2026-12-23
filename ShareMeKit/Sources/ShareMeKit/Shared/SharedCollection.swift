@@ -359,7 +359,10 @@ extension SharedCollection {
             entry.number = change.number
         }
         entries[key] = entry
-        if author != access.me.id { outbox.removeAll { $0.isCopy && Self.key($0.record.kind, $0.record.subject(collection: self.id, author: author)) == key } }
+        if author != access.me.id {
+            let collection = id
+            outbox.removeAll { $0.isCopy && Self.key($0.record.kind, $0.record.subject(collection: collection, author: author)) == key }
+        }
         return nil
     }
 
