@@ -24,9 +24,13 @@ enum Reminders {
         center.setNotificationCategories(Set([saved] + DailyAlerts.categories))
     }
 
+    /// iOS asked its question since the app was opened, so ours can wait for another day.
+    static var iOSAsked = false
+
     /// Asks the first time. False means notifications are off.
     static func allowed() async -> Bool {
         guard !AppConfig.isUITesting else { return true }
+        if await center.notificationSettings().authorizationStatus == .notDetermined { iOSAsked = true }
         return (try? await center.requestAuthorization(options: [.alert, .sound])) == true
     }
 
@@ -72,10 +76,14 @@ enum Reminders {
         return works == on
     }
 
+    static var weeklyCameToday: Bool { AppConfig.weeklyDue.contains { $0 <= .now && Calendar.current.isDateInToday($0) } }
+
     /// Rewrites the coming Thursdays with what would be worth opening on each. Called when the app closes.
     static func refreshWeekly(in context: ModelContext) async {
         guard !AppConfig.isUITesting else { return }
         center.removePendingNotificationRequests(withIdentifiers: (0..<weeksAhead).map { weekly + "\($0)" })
+        // One that came today still counts after it's turned off.
+        AppConfig.weeklyDue = AppConfig.weeklyDue.filter { $0 <= .now && Calendar.current.isDateInToday($0) }
         guard AppConfig.weeklyReminder, Features.isOn(.weeklyReminder), let items = try? context.fetch(FetchDescriptor<Item>()) else { return }
         let candidates = items.map(\.candidate)
         let titles = Dictionary(items.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
@@ -84,7 +92,7 @@ enum Reminders {
             guard let next = Calendar.current.nextDate(after: date, matching: DateComponents(hour: 18, minute: 0, weekday: 5), matchingPolicy: .nextTime) else { return }
             date = next
             // Turned on after today's Daily Pick came: one of them is enough.
-            if AppConfig.dailyOffers.contains(where: { $0.date <= .now && Calendar.current.isDate($0.date, inSameDayAs: next) }) { continue }
+            if Calendar.current.isDateInToday(next), DailyPick.cameToday(AppConfig.dailyOffers) { continue }
             let ids = Rediscovery.reminderPicks(from: candidates, now: next).map(\.id)
             let picks = ids.compactMap { titles[$0] }
             guard let first = picks.first else { continue }
@@ -93,6 +101,7 @@ enum Reminders {
             content.body = picks.count == 1 ? first : picks.joined(separator: " · ")
             content.sound = .default
             content.categoryIdentifier = category
+            AppConfig.weeklyDue.append(next)
             content.userInfo = [catchUpKey: ids.map(\.uuidString)]
             let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: next)
             try? await center.add(UNNotificationRequest(identifier: weekly + "\(week)", content: content,

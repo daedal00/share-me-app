@@ -315,8 +315,8 @@ final class InboxProcessor {
             // now, that reading is the one to finish.
             defer { if !inFlight.contains(id) { attempts.ended(id) } }
             guard !item.isDeleted, item.modelContext != nil else { return }
-            // Moved, or saved again with more text, while it was being read: what came back is out of date.
-            let isOutdated = item.category != category || item.rawText != text || (item.categoryIsChosen && override == nil)
+            // Moved, or saved again with more text or its link, while it was being read: what came back is out of date.
+            let isOutdated = item.category != category || item.rawText != text || item.sourceURL != input.url || (item.categoryIsChosen && override == nil)
             guard !isOutdated else {
                 attempts.ended(id)
                 process(item, in: context)

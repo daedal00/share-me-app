@@ -132,7 +132,10 @@ struct RootView: View {
                 processor.pause()
                 undoableDelete.commit(in: context)
                 saver.save(context)
+                // One may have come while the app was open.
+                DailyAlerts.clearDelivered()
                 DailyAlerts.refresh(in: context)
+                Reminders.iOSAsked = false
                 Task { await Reminders.refreshWeekly(in: context) }
             default: break
             }

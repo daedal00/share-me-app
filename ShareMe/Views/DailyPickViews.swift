@@ -10,8 +10,8 @@ struct DailyPickPrompt: ViewModifier {
     let movement: Movement
     /// Stays true once it has come up, so nothing else is asked in the same visit.
     @Binding var isAsking: Bool
+    @Binding var showing: Bool
     @Environment(\.modelContext) private var context
-    @State private var showing = false
 
     private static let quiet: TimeInterval = 1.5
 
@@ -28,7 +28,10 @@ struct DailyPickPrompt: ViewModifier {
                 // After a no to notifications, a yes here could only disappoint.
                 let isRefused = await Reminders.areRefused()
                 guard !Task.isCancelled else { return }
-                guard !isRefused else {
+                // Right after iOS's own question it would be one too many. This runs again when the app is next opened.
+                guard !Reminders.iOSAsked else { return }
+                // Without an example to show there's nothing to say yes to. The next use asks again.
+                guard !isRefused, DailyAlerts.supply(in: context) == .enough else {
                     isAsking = false
                     return
                 }
@@ -52,6 +55,8 @@ struct DailyPickPrompt: ViewModifier {
             hasher.combine(item.title)
             hasher.combine(item.categoryRaw)
             hasher.combine(item.statusRaw)
+            hasher.combine(item.note)
+            hasher.combine(item.imageURLString)
             hasher.combine(item.isDone)
             hasher.combine(item.plannedFor)
             hasher.combine(item.restingUntil)
@@ -75,7 +80,7 @@ struct DailyPickQuestion: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("dailyPickQuestion")
                     .padding(.bottom, 8)
-                Text("\(AppInfo.name) can bring back something you saved each day, picked to suit the moment. It stops by itself if you stay away.")
+                Text("\(AppInfo.name) can bring back one thing you saved, picked to suit the moment, at most once a day. It stops by itself if you stay away.")
                     .foregroundStyle(Color.inkSecondary)
                 if let example { card(example).padding(.top, 20) }
                 DailyPickTime()
@@ -142,6 +147,7 @@ struct DailyPickSettings: View {
     @Environment(\.modelContext) private var context
     @State private var isOn = AppConfig.dailyPick
     @State private var failed = false
+    @State private var supply = DailyAlerts.Supply.enough
 
     static var notificationsOff: String { "Notifications are off for \(AppInfo.name). You can turn them on in the Settings app." }
 
@@ -150,9 +156,26 @@ struct DailyPickSettings: View {
             Toggle("Daily Pick", isOn: Binding(get: { isOn }, set: set)).switchStyle()
             if isOn { DailyPickTime() }
         } footer: {
-            Text(failed ? Self.notificationsOff
-                 : "One notification a day with something you saved, picked to suit the moment. \(hasWeekly ? "On Thursdays you get the weekly reminder instead. " : "")It stops if you stay away.")
+            Text(explanation)
         }
+        .task {
+            supply = DailyAlerts.supply(in: context)
+            // They may have been turned off outside the app since.
+            if isOn { failed = await Reminders.areRefused() }
+        }
+    }
+
+    private var explanation: String {
+        if failed { return Self.notificationsOff }
+        var parts = ["At most one notification a day, with something you saved, picked to suit the moment."]
+        switch supply {
+        case .nothing: parts.append("There isn’t enough to pick from yet. It starts by itself once there is.")
+        case .little: parts.append("There isn’t much to pick from yet, so many days will be quiet.")
+        case .enough: break
+        }
+        if hasWeekly { parts.append("On Thursdays you get the weekly reminder instead.") }
+        parts.append("It stops if you stay away.")
+        return parts.joined(separator: " ")
     }
 
     private func set(_ on: Bool) {

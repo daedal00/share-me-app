@@ -11,6 +11,8 @@ public enum DailyPick {
     public static let usualTime = 16 * 60 + 30
     /// What was offered isn't offered again for this long.
     static let restDays = 14
+    /// With fewer saves than this it would mostly be quiet, so it isn't offered yet.
+    public static let enough = 5
 
     public struct Choice: Equatable, Sendable {
         public let id: UUID
@@ -18,14 +20,30 @@ public enum DailyPick {
         public let reason: Rediscovery.Reason
     }
 
-    /// What was or will be offered, and when.
+    /// What was or will be offered, and when. That's a day and a time on the clock, not a moment, because alerts go by
+    /// the clock wherever the person is by then.
     public struct Offer: Codable, Equatable, Sendable {
         public let id: UUID
-        public let date: Date
+        /// 20261223
+        let day: Int
+        let minutes: Int
+        /// The person asked for something else, so it wasn't the day's own pick.
+        let isAnswer: Bool
+        /// Seen to have come. Flying west turns the clock back, but not this.
+        var hasCome = false
 
-        public init(id: UUID, date: Date) {
+        public init(id: UUID, date: Date, isAnswer: Bool = false, calendar: Calendar = .current) {
             self.id = id
-            self.date = date
+            (day, minutes) = Self.clock(date, calendar)
+            self.isAnswer = isAnswer
+        }
+
+        func hasCome(by now: Date, _ calendar: Calendar) -> Bool { hasCome || (day, minutes) <= Self.clock(now, calendar) }
+        func isOn(_ date: Date, _ calendar: Calendar) -> Bool { day == Self.clock(date, calendar).day }
+
+        static func clock(_ date: Date, _ calendar: Calendar) -> (day: Int, minutes: Int) {
+            let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            return ((parts.year ?? 0) * 10_000 + (parts.month ?? 0) * 100 + (parts.day ?? 0), (parts.hour ?? 0) * 60 + (parts.minute ?? 0))
         }
     }
 
@@ -36,16 +54,18 @@ public enum DailyPick {
     ///   - minutes: when, counted from midnight.
     ///   - offered: earlier offers, as `kept` returns them.
     ///   - hasWeekly: Thursdays belong to the weekly reminder while that's on.
+    ///   - weeklyCameToday: it did, even if it has been turned off since.
     public static func plan(from candidates: [Rediscovery.Candidate], leavingOut: Set<UUID> = [], at minutes: Int, offered: [Offer] = [],
-                            hasWeekly: Bool = false, now: Date = Date(), calendar: Calendar = .current) -> [Choice] {
+                            hasWeekly: Bool = false, weeklyCameToday: Bool = false, now: Date = Date(), calendar: Calendar = .current) -> [Choice] {
         var choices: [Choice] = []
         var skipped = leavingOut.union(offered.map(\.id))
         let today = calendar.startOfDay(for: now)
         for offset in 0..<daysAhead {
             guard let day = calendar.date(byAdding: .day, value: offset, to: today),
                   let date = calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day), date > now else { continue }
+            if weeklyCameToday, offset == 0 { continue }
             if hasWeekly, calendar.component(.weekday, from: day) == weeklyWeekday { continue }
-            if offered.contains(where: { calendar.isDate($0.date, inSameDayAs: day) }) { continue }
+            if offered.contains(where: { $0.isOn(day, calendar) }) { continue }
             guard let choice = choose(from: candidates, leavingOut: skipped, turn: 0, now: date, calendar: calendar) else { continue }
             choices.append(choice)
             skipped.insert(choice.id)
@@ -56,24 +76,47 @@ public enum DailyPick {
     /// Something else for right now, when the one offered wasn't it.
     public static func another(from candidates: [Rediscovery.Candidate], leavingOut: Set<UUID> = [], offered: [Offer],
                                now: Date = Date(), calendar: Calendar = .current) -> Choice? {
-        let turn = offered.filter { calendar.isDate($0.date, inSameDayAs: now) }.count
+        let turn = offered.filter { $0.isOn(now, calendar) }.count
         return choose(from: candidates, leavingOut: leavingOut.union(offered.map(\.id)), turn: turn, now: now, calendar: calendar)
     }
 
     /// Offers that still count: made already, and not too long ago. The rest is about to be chosen again.
     public static func kept(_ offers: [Offer], now: Date = Date(), calendar: Calendar = .current) -> [Offer] {
         // Whole days, so that something can come back at the same time of day.
-        let oldest = calendar.date(byAdding: .day, value: 1 - restDays, to: calendar.startOfDay(for: now)) ?? now
-        return offers.filter { $0.date <= now && $0.date >= oldest }
+        let oldest = Offer.clock(calendar.date(byAdding: .day, value: 1 - restDays, to: now) ?? now, calendar).day
+        return offers.filter { $0.hasCome(by: now, calendar) && $0.day >= oldest }.map { offer in
+            var offer = offer
+            offer.hasCome = true
+            return offer
+        }
+    }
+
+    /// Whether the day's own pick has come already, not counting what someone asked for.
+    public static func cameToday(_ offers: [Offer], now: Date = Date(), calendar: Calendar = .current) -> Bool {
+        offers.contains { $0.isOn(now, calendar) && $0.hasCome(by: now, calendar) && !$0.isAnswer }
+    }
+
+    /// A save that's only a link is worth bringing back if it has a picture, or words of the person's own to know it by.
+    public static func isRecognizable(isLinkOnly: Bool, hasPicture: Bool, note: String?) -> Bool {
+        !isLinkOnly || hasPicture || !TextTools.trimmed(note ?? "").isEmpty
+    }
+
+    /// How many saves could come up, now or once they've rested.
+    public static func count(in candidates: [Rediscovery.Candidate], leavingOut: Set<UUID> = [], now: Date = Date(), calendar: Calendar = .current) -> Int {
+        candidates.filter { !$0.isDone && !leavingOut.contains($0.id) && !hasPlan($0, now: now, calendar: calendar) }.count
+    }
+
+    /// A plan has an alert of its own.
+    private static func hasPlan(_ item: Rediscovery.Candidate, now: Date, calendar: Calendar) -> Bool {
+        guard let date = item.plannedFor else { return false }
+        return date >= calendar.date(byAdding: .day, value: -8, to: now) ?? now
     }
 
     /// Thursday. 1 is Sunday.
     public static let weeklyWeekday = 5
 
     private static func choose(from candidates: [Rediscovery.Candidate], leavingOut: Set<UUID>, turn: Int, now: Date, calendar: Calendar) -> Choice? {
-        // A plan has an alert of its own.
-        let lastWeek = calendar.date(byAdding: .day, value: -8, to: now) ?? now
-        let open = candidates.filter { !leavingOut.contains($0.id) && ($0.plannedFor ?? .distantPast) < lastWeek }.map { item in
+        let open = candidates.filter { !leavingOut.contains($0.id) && !hasPlan($0, now: now, calendar: calendar) }.map { item in
             var item = item
             item.openedBefore = item.openedAt // what was looked at today isn't waiting to be brought back
             return item
@@ -135,14 +178,20 @@ extension DailyPick {
     }
 
     /// "One-pan lemon orzo tonight?" and "25 minutes, serves 2". It never says how long something has been ignored.
-    public static func words(for item: ParsedItem, savedAt: Date, collection: String? = nil, choice: Choice, calendar: Calendar = .current) -> Words {
-        let name = Glance(item).name
+    public static func words(for item: ParsedItem, savedAt: Date, note: String? = nil, collection: String? = nil, choice: Choice, calendar: Calendar = .current) -> Words {
+        let glance = Glance(item), name = glance.name
         let facts = facts(of: item).joined(separator: ", ").capitalizingFirst
         let saved = "Saved \(SavedDate.phrase(savedAt, now: choice.date, calendar: calendar))"
+        let collected = collection.map(TextTools.trimmed).flatMap { $0.isEmpty ? nil : "In \($0)" }
+        if glance.isLinkOnly {
+            // "Instagram reel" says little, so the person's own words go first.
+            let own = TextTools.lines(note ?? "").first.map { TextTools.truncated($0, limit: 70) }
+            return Words(title: own ?? name, body: [own == nil ? nil : name, collected, saved].compactMap { $0 }.joined(separator: " · "))
+        }
         if let question = question(for: item, choice: choice, calendar: calendar) {
             return Words(title: "\(name) \(question)", body: facts.isEmpty ? saved : facts)
         }
-        let lead = collection.map(TextTools.trimmed).flatMap { $0.isEmpty ? nil : "In \($0)" } ?? facts
+        let lead = collected ?? facts
         return Words(title: name, body: lead.isEmpty ? saved : "\(lead) · \(saved)")
     }
 

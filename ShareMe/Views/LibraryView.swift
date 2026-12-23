@@ -49,6 +49,7 @@ struct LibraryView: View {
     @State private var path: [Route] = []
     @State private var paywall: PaywallReason?
     @State private var isAskingDailyPick = false
+    @State private var showingDailyPick = false
     @State private var movement = Movement()
     @State private var screen = Viewport()
     /// What the hero looks like, once it's there.
@@ -87,7 +88,8 @@ struct LibraryView: View {
                 .onGeometryChange(for: Viewport.self) { Viewport($0) } action: { screen = $0 }
                 .navigationDestination(for: Route.self) { page($0).tint(Color.brand) }
                 .modifier(sheets)
-                .modifier(DailyPickPrompt(items: items, isIdle: isIdle && paywall == nil, movement: movement, isAsking: $isAskingDailyPick))
+                .modifier(DailyPickPrompt(items: items, isIdle: isIdle && paywall == nil, movement: movement,
+                                          isAsking: $isAskingDailyPick, showing: $showingDailyPick))
                 .modifier(SalesPrompt(isIdle: isIdle && !isAskingDailyPick, movement: movement, paywall: $paywall))
                 .tint(Color.brand)
                 .animation(.snappy, value: filter)
@@ -237,6 +239,7 @@ struct LibraryView: View {
         let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let batch = ids.compactMap { byID[$0] }
         guard !batch.isEmpty else { return }
+        showingDailyPick = false
         path = [] // an item let go must not be open underneath
         catchingUp = CatchUpBatch(items: batch)
     }
@@ -247,7 +250,7 @@ struct LibraryView: View {
         router.itemToOpen = nil
         guard let item = items.first(where: { $0.id == destination.item }) else { return }
         (showingAdd, showingSettings, showingGroceries, showingInstagram) = (false, false, false, false)
-        (organizing, catchingUp, showingAIQuestion, paywall) = (nil, nil, false, nil)
+        (organizing, catchingUp, showingAIQuestion, showingDailyPick, paywall) = (nil, nil, false, false, nil)
         path = [destination.action == .planIt ? .planning(item) : .item(item)]
         // Nil late at night, when it's a recipe to look at and no longer tonight's dinner.
         if destination.action == .makeItTonight, !item.isDone, let date = PlanOption.tonight.date(now: AppConfig.now) {

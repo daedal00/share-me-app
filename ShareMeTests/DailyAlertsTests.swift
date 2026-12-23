@@ -7,7 +7,7 @@ import ShareMeKit
 @MainActor
 final class DailyAlertsTests: XCTestCase {
     private var library: TestLibrary!
-    private var coming: Set<UUID> { Set(AppConfig.dailyOffers.filter { $0.date > .now }.map(\.id)) }
+    private var coming: Set<UUID> { Set(AppConfig.dailyOffers.map(\.id)).subtracting(DailyPick.kept(AppConfig.dailyOffers).map(\.id)) }
 
     override func setUp() async throws {
         library = try TestLibrary()
@@ -43,6 +43,18 @@ final class DailyAlertsTests: XCTestCase {
         AppConfig.dailyPick = false
         DailyAlerts.refresh(in: library.context)
         XCTAssertEqual(coming, [])
+    }
+
+    func testKnowsWhenThereIsTooLittleToPickFrom() async throws {
+        XCTAssertEqual(DailyAlerts.supply(in: library.context), .nothing)
+        for _ in 0..<6 { add("Reel from Instagram", link: true) }
+        XCTAssertEqual(DailyAlerts.supply(in: library.context), .nothing, "links nobody would recognize")
+        XCTAssertNil(DailyAlerts.example(in: library.context))
+        add("Reel from Instagram", link: true).note = "Nails for the wedding"
+        XCTAssertEqual(DailyAlerts.supply(in: library.context), .little)
+        XCTAssertEqual(DailyAlerts.example(in: library.context)?.title, "Nails for the wedding")
+        for number in 1...4 { add("Photocard \(number)") }
+        XCTAssertEqual(DailyAlerts.supply(in: library.context), .enough)
     }
 
     func testSomethingElseIsNotOfferedAgain() async throws {

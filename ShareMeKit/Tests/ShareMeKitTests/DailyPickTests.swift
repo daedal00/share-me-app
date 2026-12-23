@@ -26,6 +26,10 @@ final class DailyPickTests: XCTestCase {
         DailyPick.plan(from: items, leavingOut: leavingOut, at: minutes, offered: offered, hasWeekly: hasWeekly, now: now, calendar: calendar())
     }
 
+    private func offer(_ id: UUID, _ date: Date, isAnswer: Bool = false) -> DailyPick.Offer {
+        DailyPick.Offer(id: id, date: date, isAnswer: isAnswer, calendar: calendar())
+    }
+
     /// What someone who opens the app every morning is offered.
     private func offers(_ items: [Candidate], days: Int, at minutes: Int = DailyPick.usualTime, hasWeekly: Bool = false) -> [DailyPick.Choice] {
         var offered: [DailyPick.Offer] = [], all: [DailyPick.Choice] = []
@@ -35,7 +39,7 @@ final class DailyPickTests: XCTestCase {
             let choices = plan(items, at: minutes, offered: offered, hasWeekly: hasWeekly, now: morning)
             guard let today = choices.first, calendar().isDate(today.date, inSameDayAs: morning) else { continue }
             all.append(today)
-            offered.append(.init(id: today.id, date: today.date))
+            offered.append(offer(today.id, today.date))
         }
         return all
     }
@@ -76,9 +80,8 @@ final class DailyPickTests: XCTestCase {
     }
 
     func testAnOfferCountsOnlyOnceItWasMade() {
-        let made = DailyPick.Offer(id: UUID(), date: date(21, 16, 30)), old = DailyPick.Offer(id: UUID(), date: date(1))
-        let coming = DailyPick.Offer(id: UUID(), date: date(22, 16, 30))
-        XCTAssertEqual(DailyPick.kept([old, made, coming], now: date(21, 17), calendar: calendar()), [made])
+        let made = offer(UUID(), date(21, 16, 30)), old = offer(UUID(), date(1)), coming = offer(UUID(), date(22, 16, 30))
+        XCTAssertEqual(DailyPick.kept([old, made, coming], now: date(21, 17), calendar: calendar()).map(\.id), [made.id])
         // Moving the time to later the same day doesn't bring a second one.
         XCTAssertEqual(plan(saves(.idea, 9), at: 20 * 60, offered: [made], now: date(21, 17)).first?.date, date(22, 20))
     }
@@ -90,7 +93,41 @@ final class DailyPickTests: XCTestCase {
         for choice in offers(items, days: 28, hasWeekly: true) { XCTAssertNotEqual(calendar().component(.weekday, from: choice.date), 5) }
     }
 
+    func testOnlyOneOfThemCountsAsThatDays() {
+        let items = saves(.idea, 20), thursday = date(24, 18, 10)
+        // Turned off right after it came, with the pick still to come at eight.
+        let choices = DailyPick.plan(from: items, at: 20 * 60, weeklyCameToday: true, now: thursday, calendar: calendar())
+        XCTAssertEqual(choices.map(\.date), [date(25, 20), date(26, 20)])
+        let pick = offer(UUID(), date(24, 16, 30)), answer = offer(UUID(), date(24, 9), isAnswer: true)
+        XCTAssertTrue(DailyPick.cameToday([pick], now: thursday, calendar: calendar()))
+        XCTAssertFalse(DailyPick.cameToday([pick], now: date(24, 12), calendar: calendar()))
+        XCTAssertFalse(DailyPick.cameToday([pick], now: date(25, 12), calendar: calendar()))
+        XCTAssertFalse(DailyPick.cameToday([answer], now: thursday, calendar: calendar()), "that was the person asking")
+    }
+
     // MARK: Clocks
+
+    func testTravelling() throws {
+        let newYork = calendar("America/New_York"), tokyo = calendar("Asia/Tokyo"), items = saves(.idea, 2)
+        func offers(_ choices: [DailyPick.Choice], _ calendar: Calendar) -> [DailyPick.Offer] {
+            choices.map { .init(id: $0.id, date: $0.date, calendar: calendar) }
+        }
+        // East: tomorrow's comes at half past four in Tokyo, when that's still the middle of the night at home.
+        let east = DailyPick.plan(from: items, at: DailyPick.usualTime, now: date(21, in: newYork), calendar: newYork)
+        let landed = date(22, 16, 31, in: tokyo)
+        let come = DailyPick.kept(offers(east, newYork), now: landed, calendar: tokyo)
+        XCTAssertEqual(come.map(\.id), east.map(\.id))
+        XCTAssertNil(DailyPick.another(from: items, offered: come, now: landed, calendar: tokyo))
+        // West: one that hasn't come by the clock there hasn't come.
+        let west = offers(DailyPick.plan(from: items, at: DailyPick.usualTime, now: date(21, 17, in: tokyo), calendar: tokyo), tokyo)
+        let morning = date(22, 8, in: newYork)
+        XCTAssertEqual(DailyPick.kept(west, now: morning, calendar: newYork), [])
+        // But one that was already seen to have come still has, also after being stored.
+        let seen = DailyPick.kept(west, now: date(22, 17, in: tokyo), calendar: tokyo)
+        let stored = try JSONDecoder().decode([DailyPick.Offer].self, from: JSONEncoder().encode(seen))
+        XCTAssertEqual(stored.count, 1)
+        XCTAssertEqual(DailyPick.kept(stored, now: morning, calendar: newYork), stored)
+    }
 
     func testTheClockOnTheWallIsWhatCounts() {
         for zone in ["America/Los_Angeles", "Asia/Kolkata", "Pacific/Kiritimati", "Pacific/Pago_Pago"] {
@@ -183,6 +220,30 @@ final class DailyPickTests: XCTestCase {
         XCTAssertFalse(plan(recipes + [dinner], at: 9 * 60, now: date(21, 7)).contains { $0.date == date(22) }, "not in the morning either")
     }
 
+    func testALinkNeedsAPictureOrANote() {
+        var link = ParsedItem(category: .idea, title: "Reel from Instagram", platform: .instagram, sourceURL: URL(string: "https://www.instagram.com/reel/C4x/"))
+        XCTAssertFalse(DailyPick.isRecognizable(isLinkOnly: true, hasPicture: link.imageURL != nil, note: nil))
+        XCTAssertFalse(DailyPick.isRecognizable(isLinkOnly: true, hasPicture: link.imageURL != nil, note: " \n"))
+        XCTAssertTrue(DailyPick.isRecognizable(isLinkOnly: true, hasPicture: link.imageURL != nil, note: "Nails for the wedding"))
+        let choice = DailyPick.Choice(id: UUID(), date: date(25, 16, 30), reason: .weekend)
+        func words(_ note: String?, _ collection: String? = nil) -> DailyPick.Words {
+            DailyPick.words(for: link, savedAt: date(3), note: note, collection: collection, choice: choice, calendar: calendar())
+        }
+        XCTAssertEqual(words("Nails for the wedding\nask Mia"), .init(title: "Nails for the wedding", body: "Instagram reel · Saved Dec 3"))
+        link.imageURL = URL(string: "https://example.com/1.jpg")
+        XCTAssertTrue(DailyPick.isRecognizable(isLinkOnly: true, hasPicture: link.imageURL != nil, note: nil))
+        XCTAssertEqual(words(nil, "K-pop"), .init(title: "Instagram reel", body: "In K-pop · Saved Dec 3"))
+        link.category = .place
+        XCTAssertEqual(words(nil).title, "Instagram reel", "not a question about the weekend")
+        XCTAssertTrue(DailyPick.isRecognizable(isLinkOnly: false, hasPicture: false, note: nil))
+    }
+
+    func testCountsWhatCouldComeUp() {
+        let items = saves(.idea, 3) + [Candidate(category: .idea, savedAt: date(21)), Candidate(category: .idea, savedAt: date(1), isDone: true),
+                                       Candidate(category: .trip, savedAt: date(1), plannedFor: date(26))]
+        XCTAssertEqual(DailyPick.count(in: items, leavingOut: [items[0].id], now: date(21), calendar: calendar()), 3)
+    }
+
     // MARK: Something Else
 
     func testSomethingElseIsAlwaysElse() {
@@ -191,7 +252,7 @@ final class DailyPickTests: XCTestCase {
         let now = date(21, 16, 40)
         while let next = DailyPick.another(from: items, offered: offered, now: now, calendar: calendar()) {
             XCTAssertFalse(offered.contains { $0.id == next.id })
-            offered.append(.init(id: next.id, date: now))
+            offered.append(offer(next.id, now))
         }
         XCTAssertEqual(offered.count, 7, "all of them, and then it says so")
         XCTAssertGreaterThan(Set(offered.prefix(4).map { offer in items.first { $0.id == offer.id }?.category }).count, 1, "not one kind after the other")

@@ -121,6 +121,12 @@ enum AppConfig {
         set { perInstall.set(try? JSONEncoder().encode(newValue), forKey: "dailyOffers") }
     }
 
+    /// When the weekly reminder comes, and came today.
+    static var weeklyDue: [Date] {
+        get { perInstall.array(forKey: "weeklyDue") as? [Date] ?? [] }
+        set { perInstall.set(newValue, forKey: "weeklyDue") }
+    }
+
     // MARK: Interests
 
     /// What people said they save, in the order the library should show it.
