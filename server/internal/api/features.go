@@ -10,8 +10,8 @@ import (
 
 // knownFeatures mirrors Feature in ShareMeKit. Checking names here turns a typo into an error at
 // startup instead of a switch that quietly does nothing.
-var knownFeatures = []string{"picks", "planning", "catchUp", "weeklyReminder", "playPosts", "moreLikeThis",
-	"collections", "editDetails", "groceries", "instagram", "deepRead", "pro", "welcomeOffer", "suggestions"}
+var knownFeatures = []string{"picks", "planning", "catchUp", "weeklyReminder", "dailyPick", "playPosts",
+	"moreLikeThis", "collections", "editDetails", "groceries", "instagram", "deepRead", "pro", "welcomeOffer", "suggestions"}
 
 // ParseFeatures reads "catchUp=off,suggestions=on". Features left out keep the app's own default,
 // which for instagram, pro, welcomeOffer and suggestions is off in the App Store build.

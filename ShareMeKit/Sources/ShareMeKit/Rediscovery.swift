@@ -79,7 +79,7 @@ public enum Rediscovery {
             calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: today).day ?? 0
         }
         let asksAboutDinner = isDinnerTime(now, calendar: calendar)
-            && !candidates.contains { isTonightsDinner($0, now: now, calendar: calendar) }
+            && !hasDinner(in: candidates, on: now, calendar: calendar)
         var planned: [(pick: Pick, date: Date)] = []
         var dinners: [Scored] = [], newDinners: [Scored] = [], others: [Scored] = []
 
@@ -171,6 +171,10 @@ public enum Rediscovery {
     }
 
     fileprivate static let dinnerEnds = 21
+
+    static func hasDinner(in candidates: [Candidate], on day: Date, calendar: Calendar) -> Bool {
+        candidates.contains { isTonightsDinner($0, now: day, calendar: calendar) }
+    }
 
     /// A recipe planned for this evening. Baking cookies tonight still leaves dinner to decide.
     private static func isTonightsDinner(_ item: Candidate, now: Date, calendar: Calendar) -> Bool {
