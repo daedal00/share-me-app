@@ -10,7 +10,6 @@ struct SearchView: View {
     let items: [Item]
     /// Where the search began. What's in it comes first.
     var collection: ItemCollection?
-    /// Found by name, and so is everything in them.
     var collections: [ItemCollection] = []
     @State private var text = ""
     @State private var isActive = true
@@ -19,13 +18,14 @@ struct SearchView: View {
     private var query: String { text.trimmingCharacters(in: .whitespaces) }
 
     private var results: [Item] {
-        let query = query
         // From a collection, that's what's in it until something is typed.
         if query.isEmpty { return collection == nil ? items : items.filter(isInside) }
-        return items.filter { item in
-            let names = collections.isEmpty ? "" : (item.collections ?? []).map(\.name).joined(separator: " ")
-            return SearchMatch.matches(item.searchableText + " " + names, query)
-        }
+        return LibrarySearch.shared.results(for: query, in: items)
+    }
+
+    /// Found by name, to go straight to one.
+    private var named: [ItemCollection] {
+        query.isEmpty || collection != nil ? [] : collections.filter { $0.name.localizedStandardContains(query) }
     }
 
     private func isInside(_ item: Item) -> Bool { item.collections?.contains { $0.id == collection?.id } == true }
@@ -51,7 +51,6 @@ struct SearchView: View {
                 rows(elsewhere)
             }
         } else {
-            let named = query.isEmpty ? [] : collections.filter { SearchMatch.matches($0.name, query) }
             if !named.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(named) { collection in
@@ -71,7 +70,7 @@ struct SearchView: View {
     var body: some View {
         let results = results
         ScrollView {
-            if results.isEmpty, !query.isEmpty, !collections.contains(where: { SearchMatch.matches($0.name, query) }) {
+            if results.isEmpty, !query.isEmpty, named.isEmpty {
                 ContentUnavailableView.search(text: query).padding(.top, 60)
             } else {
                 VStack(alignment: .leading, spacing: 12) { found(results) }
@@ -91,5 +90,6 @@ struct SearchView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $text, isPresented: $isActive, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(collection.map { "Search \($0.name)" } ?? "Recipes, places, links"))
         .sheet(item: $organizing) { CollectionPicker(item: $0) }
+        .task(id: [organizing?.id] + items.map(\.id)) { await LibrarySearch.shared.refresh(items) }
     }
 }

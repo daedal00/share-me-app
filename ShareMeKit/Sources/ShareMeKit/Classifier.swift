@@ -82,7 +82,7 @@ public enum Classifier {
         ("airbnb.com", .trip, 3), ("booking.com", .trip, 3), ("roadtrippers.com", .trip, 6), ("alltrails.com", .trip, 4),
     ]
 
-    public static func scores(text: String, url: URL?, structured: StructuredData? = nil) -> Scores {
+    public static func scores(text: String, url: URL?, structured: StructuredData? = nil, isForSale: Bool = false) -> Scores {
         var values: [ItemCategory: Double] = [:]
         let haystack = TextTools.calmed(text)
         for (category, list) in signals {
@@ -116,11 +116,13 @@ public enum Classifier {
             if structured.place != nil { values[.place, default: 0] += 8 }
             if structured.productPrice != nil || structured.productName != nil { values[.product, default: 0] += 8 }
         }
+        // Less than a recipe or place the page describes, which may have a price as well.
+        if isForSale, structured?.productPrice == nil, structured?.productName == nil { values[.product, default: 0] += 7 }
         values[.idea] = 0
         return Scores(values: values)
     }
 
-    public static func classify(text: String, url: URL?, structured: StructuredData? = nil) -> ItemCategory {
-        scores(text: text, url: url, structured: structured).best
+    public static func classify(text: String, url: URL?, structured: StructuredData? = nil, isForSale: Bool = false) -> ItemCategory {
+        scores(text: text, url: url, structured: structured, isForSale: isForSale).best
     }
 }

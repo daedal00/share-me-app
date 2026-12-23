@@ -439,6 +439,34 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(try library.items().count, 1, "nothing half saved")
     }
 
+    func testPicturesCanBeSearched() async throws {
+        let store = ImageStore(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let library = try TestLibrary(pictures: store)
+        let item = Item(title: "Picture"), other = Item(title: "Lemon bars", note: "for Ana")
+        library.context.insert(item)
+        library.context.insert(other)
+        try store.keep(Sample.photo(width: 300, height: 200), for: item.id)
+        // The simulator may not see things, but it can always tell colors.
+        let words = await store.readWords(of: item.id)
+        XCTAssertEqual(words?.colors, ["red"], "the system's pink is nearly red")
+        let again = await store.readWords(of: item.id)
+        XCTAssertNil(again, "once is enough")
+
+        let search = LibrarySearch(pictures: store)
+        XCTAssertEqual(search.results(for: "lemon", in: [item, other]).map(\.id), [other.id], "before it's ready")
+        await search.refresh([item, other])
+        XCTAssertEqual(search.results(for: "lemmon bar", in: [item, other]).map(\.id), [other.id])
+        XCTAssertEqual(search.results(for: "", in: [item, other]).count, 2)
+        other.title = "Plum tart"
+        await search.refresh([item, other])
+        XCTAssertEqual(search.results(for: "plum", in: [item, other]).map(\.id), [other.id])
+        XCTAssertEqual(search.results(for: "plum", in: [item]).count, 0, "deleted since")
+
+        await store.remove(item.id)
+        let left = await store.words(for: [item.id])
+        XCTAssertTrue(left.isEmpty)
+    }
+
     func testPictureThatIsGoneStillSavesTheNote() async throws {
         let library = try TestLibrary()
         try library.inbox.save(InboxEntry(input: ShareInput(), note: "for Ana", hasPicture: true))

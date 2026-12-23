@@ -374,7 +374,10 @@ final class InboxProcessor {
             }
             // Now, while the address still works.
             let picture = item.imageURL
-            Task { await ImageStore.shared.fetch(id, from: picture) }
+            Task {
+                await ImageStore.shared.fetch(id, from: picture)
+                await ImageStore.shared.readWords(of: id)
+            }
             if item.category == .place { await Self.resolveCoordinates(for: item) }
             saver.save(context)
         }

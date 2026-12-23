@@ -249,12 +249,3 @@ public struct MapArea: Equatable, Sendable {
         return MapArea(latitude: (south + north) / 2, longitude: (west + east) / 2, latitudeSpan: span(north - south, 170), longitudeSpan: span(east - west, 360))
     }
 }
-
-// MARK: - Search
-
-public enum SearchMatch {
-    /// Every word is in there somewhere, in any order and with or without its accents.
-    public static func matches(_ text: String, _ query: String) -> Bool {
-        query.split(whereSeparator: \.isWhitespace).allSatisfy { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
-    }
-}

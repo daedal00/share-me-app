@@ -122,13 +122,4 @@ final class CollectingTests: XCTestCase {
         XCTAssertLessThanOrEqual(MapArea.around([(-80, -179), (80, 179)]).latitudeSpan, 170)
         XCTAssertGreaterThan(MapArea.around([]).longitudeSpan, 0)
     }
-
-    // MARK: Search
-
-    func testSearchFindsWordsInAnyOrder() {
-        XCTAssertTrue(SearchMatch.matches("Cherries on nude, almond", "nude cherries"))
-        XCTAssertTrue(SearchMatch.matches("Devoción, Brooklyn", "devocion"))
-        XCTAssertTrue(SearchMatch.matches("Anything", "  "))
-        XCTAssertFalse(SearchMatch.matches("Cherries on nude", "cherries red"))
-    }
 }

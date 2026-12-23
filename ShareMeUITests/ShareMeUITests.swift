@@ -16,6 +16,7 @@ final class ShareMeUITests: XCTestCase {
     /// What was on screen when a test failed, next to the other pictures.
     override func record(_ issue: XCTIssue) {
         snapshot("failed-" + name.filter { $0.isLetter || $0.isNumber })
+        print("XCTest issue recorded, failed or not: \(name): \(issue.compactDescription)")
         super.record(issue)
     }
 

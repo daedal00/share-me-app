@@ -102,6 +102,7 @@ public struct MetadataFetcher: MetadataFetching {
         merged.priceAmount = primary.priceAmount ?? secondary.priceAmount
         merged.priceCurrency = primary.priceCurrency ?? secondary.priceCurrency
         merged.brand = primary.brand ?? secondary.brand
+        merged.isForSale = primary.isForSale ?? secondary.isForSale
         merged.structured = primary.structured ?? secondary.structured
         merged.url = secondary.url ?? primary.url
         return merged
