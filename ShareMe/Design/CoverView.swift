@@ -212,7 +212,7 @@ struct RouteDot: View {
     }
 }
 
-private struct MapCover<Fallback: View>: View {
+struct MapCover<Fallback: View>: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
     let id: UUID

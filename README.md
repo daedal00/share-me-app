@@ -105,7 +105,7 @@ The names are `picks`, `planning`, `catchUp`, `weeklyReminder`, `playPosts`, `mo
 |---|---|---|
 | `instagram`, `pro` | Off until our server turns them on | On |
 | `welcomeOffer`, `suggestions` | Off until our server turns them on | Off |
-| `interests` | Off, not finished | Off |
+| `interests` | Off, not finished | On |
 | Everything else | On | On |
 
 So a release build sells nothing until you set `SHAREME_API_URL` in the app and `SHAREME_FEATURES="pro=on"` on that server.

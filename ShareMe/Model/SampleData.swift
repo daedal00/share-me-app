@@ -75,6 +75,71 @@ enum SampleData {
         if let text = await ScreenshotReader.text(in: data) { processor.add(ShareInput(text: text), into: context) }
     }
 
+    #if DEBUG
+    // MARK: Collections
+
+    /// Three collections with drawn pictures, one for each way to show them but the list (`-sampleCollections`).
+    @MainActor
+    static func insertCollections(into context: ModelContext) {
+        let now = AppConfig.now
+        func add(_ name: String, _ style: CollectionStyle, _ saves: [(picture: String, title: String, note: String?, isDone: Bool, place: PlaceDetails?)]) -> ItemCollection {
+            let collection = ItemCollection(name: name, style: style)
+            context.insert(collection)
+            for (index, save) in saves.enumerated() {
+                let item = Item(createdAt: now.addingTimeInterval(Double(-3600 * (saves.count - index))), category: save.place == nil ? .idea : .place,
+                                title: save.title, status: .parsed, note: save.note)
+                item.imageURLString = "sample:\(save.picture)"
+                if let place = save.place { item.details = ItemDetails(place: place) }
+                context.insert(item)
+                item.file(in: collection)
+                if save.isDone { item.markDone(true) }
+            }
+            return collection
+        }
+        let nails = add("Nails", CollectionStyle(.looks, .tried), [
+            ("nail-red", "Classic red", nil, false, nil), ("nail-aura", "Aura", nil, false, nil), ("nail-check", "Checkerboard", nil, false, nil),
+            ("nail-tortoise", "Tortoise tips", nil, false, nil), ("nail-chrome", "Chrome, long almond", nil, false, nil),
+            ("nail-lilac", "Lilac glitter", nil, false, nil), ("nail-gold", "Cracked gold", nil, false, nil), ("nail-cat", "Green cat eye", nil, true, nil),
+            ("nail-daisy", "Daisies", nil, true, nil), ("nail-cherry", "Cherries on nude", "Cherries on every nail, please", false, nil),
+        ])
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now
+        nails.setDate(Calendar.current.date(bySettingHour: 15, minute: 0, second: 0, of: tomorrow), hasTime: true)
+        nails.companion = "Dani"
+        _ = add("K-pop photocards", CollectionStyle(.haveWant, .have), [
+            ("card-yuna", "Yuna", "Sunrise", false, nil), ("card-sion", "Sion", "Holo", false, nil), ("card-mina", "Mina", "Tour", false, nil),
+            ("card-haru", "Haru", "Sunrise", true, nil), ("card-jae", "Jae", "Sunrise", true, nil), ("card-nari", "Nari", "Holo", true, nil),
+            ("card-bora", "Bora", "Tour", true, nil), ("card-taeo", "Taeo", "Holo", true, nil), ("card-doha", "Doha", "Tour", true, nil),
+        ])
+        func place(_ name: String, _ city: String, _ latitude: Double, _ longitude: Double) -> PlaceDetails {
+            PlaceDetails(name: name, city: city, latitude: latitude, longitude: longitude)
+        }
+        let trip = add("Highway 1", CollectionStyle(.map, .been), [
+            ("lighthouse", "Point Reyes Lighthouse", nil, true, place("Point Reyes Lighthouse", "Inverness", 37.9956, -123.0231)),
+            ("pier", "Santa Cruz Boardwalk", "Go before sunset", false, place("Santa Cruz Boardwalk", "Santa Cruz", 36.9643, -122.0177)),
+            ("coast", "Bixby Bridge", nil, false, place("Bixby Bridge", "Big Sur", 36.3715, -121.9017)),
+            ("motel", "The motel with the neon sign", nil, false, place("The motel with the neon sign", "Morro Bay", 35.3658, -120.8499)),
+            // A picture without words, so nobody knows where it is.
+            ("redwoods", InboxEntry.pictureTitle, nil, false, nil),
+        ])
+        trip.setDate(Calendar.current.date(byAdding: .day, value: 40, to: now))
+        trip.companion = "Sam"
+        try? context.save()
+    }
+
+    /// Stands in for what someone chooses from their photos (`-samplePhotos`).
+    static func photos(for view: CollectionView) -> [String] {
+        switch view {
+        case .looks: return ["nail-daisy", "nail-gold", "nail-cat", "nail-cherry"]
+        case .haveWant: return ["card-yuna", "card-sion", "card-haru"]
+        case .map, .list: return ["lighthouse", "pier"]
+        }
+    }
+
+    static func photo(_ name: String) -> Data? {
+        Bundle.main.url(forResource: "Sample-\(name)", withExtension: "jpg").flatMap { try? Data(contentsOf: $0) }
+    }
+    #endif
+
     static let items: [ParsedItem] = [
         ExtractionPipeline.parse(input: ShareInput(url: URL(string: "https://www.instagram.com/reel/C4orzo/")), metadata: LinkMetadata(
             description: """

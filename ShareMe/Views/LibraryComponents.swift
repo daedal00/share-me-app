@@ -269,6 +269,8 @@ struct EmptyLibraryView: View {
     let topInset: CGFloat
     @Binding var heroIsPast: Bool
     let onAdd: () -> Void
+    /// Nil hides it.
+    var onStartCollection: (() -> Void)?
     let onSample: () -> Void
     let onConnectInstagram: () -> Void
 
@@ -323,6 +325,11 @@ struct EmptyLibraryView: View {
                 .buttonStyle(.main)
                 .accessibilityIdentifier("emptyAddButton")
                 .padding(.bottom, 8)
+            if let onStartCollection {
+                Button(action: onStartCollection) { OptionLabel(text: "Start a Collection", symbol: "square.grid.2x2") }
+                    .buttonStyle(.option)
+                    .accessibilityIdentifier("startCollection")
+            }
             Button(action: onSample) { OptionLabel(text: "Try a Sample Recipe", symbol: "fork.knife", leadsOn: false) }
                 .buttonStyle(.option)
                 .accessibilityIdentifier("sampleRecipeButton")
