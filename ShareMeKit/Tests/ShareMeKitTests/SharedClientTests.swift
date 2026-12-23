@@ -745,6 +745,15 @@ final class SharedClientTests: XCTestCase {
         XCTAssertNotNil(sent[0])
         XCTAssertEqual(sent[0], sent[1])
 
+        // The same when the person taps Join again, instead of being told that someone used the invite.
+        await routes.watch { _ in }
+        let other = try await ana.client.invite(to: id).invite, dan = phone()
+        await routes.loseAnswer(to: "/accept")
+        await assertFails(.unreachable) { try await dan.client.join(other, myName: "Dan", on: site) }
+        _ = try await dan.client.join(other, myName: "Dan", on: site)
+        let dans = try await dan.client.all()
+        XCTAssertEqual(dans.count, 1)
+
         // If it can't be stored, it isn't sent.
         let next = try await ana.client.invite(to: id).invite, cara = phone()
         _ = try await cara.client.all()
