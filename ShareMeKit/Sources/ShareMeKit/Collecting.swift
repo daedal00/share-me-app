@@ -68,7 +68,9 @@ extension InterestFinder {
 
 // MARK: - Words
 
-extension CollectionView {
+extension CollectionView: Identifiable {
+    public var id: String { rawValue }
+
     public var title: String {
         switch self {
         case .looks: return "Pictures"
@@ -226,6 +228,25 @@ public enum CollectionDay {
         let today = calendar.startOfDay(for: now), weekday = calendar.component(.weekday, from: today)
         if weekday == 1 || weekday == 7 { return today }
         return calendar.date(byAdding: .day, value: 7 - weekday, to: today) ?? today
+    }
+}
+
+// MARK: - Maps
+
+/// The part of the world that shows every stop, with room around it for their names.
+public struct MapArea: Equatable, Sendable {
+    public let latitude: Double, longitude: Double, latitudeSpan: Double, longitudeSpan: Double
+
+    /// About two kilometers, so a single place isn't shown from its doorstep.
+    private static let smallest = 0.02
+
+    public static func around(_ stops: [(latitude: Double, longitude: Double)]) -> MapArea {
+        let latitudes = stops.map(\.latitude), longitudes = stops.map(\.longitude)
+        guard let south = latitudes.min(), let north = latitudes.max(), let west = longitudes.min(), let east = longitudes.max() else {
+            return MapArea(latitude: 0, longitude: 0, latitudeSpan: 90, longitudeSpan: 180)
+        }
+        func span(_ distance: Double, _ largest: Double) -> Double { min(max(distance * 1.6, smallest), largest) }
+        return MapArea(latitude: (south + north) / 2, longitude: (west + east) / 2, latitudeSpan: span(north - south, 170), longitudeSpan: span(east - west, 360))
     }
 }
 

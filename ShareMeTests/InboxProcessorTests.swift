@@ -325,6 +325,56 @@ final class InboxProcessorTests: XCTestCase {
         await library.settle()
     }
 
+    // MARK: Collections
+
+    func testSeveralPicturesAreEachASaveOfTheirOwn() async throws {
+        let library = try TestLibrary()
+        let nails = ItemCollection(name: "Nails", style: CollectionStyle(.looks, .tried))
+        library.context.insert(nails)
+        let adding = PictureImport()
+        // The one in the middle can't be opened.
+        await adding.add([Sample.photo(width: 600, height: 400), nil, Sample.photo(width: 400, height: 600)], to: nails,
+                         with: library.processor, in: library.context) { $0 }
+        await library.settle()
+        XCTAssertEqual(adding.outcome, PictureImport.Outcome(added: 2, failed: 1))
+        XCTAssertEqual(adding.outcome?.message, "2 pictures added, 1 couldn’t be opened or stored")
+        XCTAssertFalse(adding.isRunning)
+        let items = try library.items()
+        XCTAssertEqual(items.count, 2)
+        for item in items {
+            XCTAssertTrue(item.hasOwnPicture)
+            XCTAssertTrue(item.isUnnamed)
+            XCTAssertEqual(item.collections?.map(\.name), ["Nails"])
+            let isThere = await hasFile(item.id)
+            XCTAssertTrue(isThere)
+            await ImageStore.shared.remove(item.id)
+        }
+    }
+
+    func testPictureWithALinkInItStaysAPicture() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let trip = ItemCollection(name: "Trip")
+        library.context.insert(trip)
+        for _ in 0..<2 {
+            XCTAssertTrue(library.processor.add(Sample.photo(width: 60, height: 40), text: "Lemon bars \(link.absoluteString)", to: trip, into: library.context))
+        }
+        await library.settle()
+        XCTAssertEqual(try library.items().filter(\.hasOwnPicture).count, 2)
+        XCTAssertEqual(trip.items?.count, 2)
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
+    func testLinkAddedAgainFromACollectionIsFiledThere() async throws {
+        let library = try TestLibrary()
+        library.processor.add(ShareInput(url: link), into: library.context)
+        let baking = ItemCollection(name: "Baking")
+        library.context.insert(baking)
+        library.processor.add(ShareInput(url: link), to: baking, into: library.context)
+        await library.settle()
+        XCTAssertEqual(try library.onlyItem().collections?.map(\.name), ["Baking"])
+    }
+
     // MARK: Pictures
 
     private func hasFile(_ id: UUID) async -> Bool { await ImageStore.shared.picture(for: id, from: nil) != nil }

@@ -179,22 +179,33 @@ final class InboxProcessor {
     /// Adds something pasted or typed inside the app, or a picture chosen there. False if the picture couldn't be
     /// stored: then nothing was added.
     @discardableResult
-    func add(_ input: ShareInput, picture: Data? = nil, into context: ModelContext) -> Bool {
+    func add(_ input: ShareInput, picture: Data? = nil, to collection: ItemCollection? = nil, into context: ModelContext) -> Bool {
         let normalized = input.normalized()
         if let existing = Self.existing(normalized.url, in: context) {
+            if let collection { existing.file(in: collection) }
             saveAgain(existing, input: normalized, note: nil, category: nil, at: .now, in: context)
             saver.save(context)
             return true
         }
         // With a link, the picture is only a preview of the post.
-        let picture = normalized.url == nil ? picture : nil
-        let entry = InboxEntry(input: normalized, hasPicture: picture != nil)
+        return add(InboxEntry(input: normalized, hasPicture: picture != nil && normalized.url == nil), picture: picture, to: collection, into: context)
+    }
+
+    /// Adds one of several pictures to a collection, as a save of its own. Unlike above, the picture stays even if
+    /// there's a link in its text: the picture is what the person chose. False if it couldn't be stored.
+    func add(_ picture: Data, text: String?, to collection: ItemCollection, into context: ModelContext) -> Bool {
+        add(InboxEntry(input: ShareInput(text: text), hasPicture: true), picture: picture, to: collection, into: context)
+    }
+
+    private func add(_ entry: InboxEntry, picture: Data?, to collection: ItemCollection?, into context: ModelContext) -> Bool {
+        let picture = entry.hasPicture ? picture : nil
         if let picture {
             do { try pictures.keep(picture, for: entry.id) } catch { return false }
         }
         let item = Self.item(from: entry).item
         if picture != nil { item.imageURLString = Item.ownPicture }
         context.insert(item)
+        if let collection { item.file(in: collection) }
         Self.count(item)
         if !saver.save(context), (try? inbox.save(entry, picture: picture)) != nil {
             // Survives the app being closed. The next drain sees it's already here.

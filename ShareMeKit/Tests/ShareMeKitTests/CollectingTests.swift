@@ -110,6 +110,19 @@ final class CollectingTests: XCTestCase {
         XCTAssertEqual(CollectionDay.weekend(after: date(14, 9), calendar: calendar), date(14))
     }
 
+    // MARK: Maps
+
+    func testMapShowsEveryStop() {
+        let area = MapArea.around([(37.99, -123.02), (36.96, -122.02), (34.05, -118.24)])
+        XCTAssertEqual(area.latitude, 36.02, accuracy: 0.001)
+        XCTAssertGreaterThan(area.latitudeSpan, 3.94)
+        XCTAssertGreaterThan(area.longitudeSpan, 4.78)
+        XCTAssertEqual(MapArea.around([(38.7, -9.1)]).latitudeSpan, 0.02)
+        XCTAssertLessThanOrEqual(MapArea.around([(-80, -179), (80, 179)]).longitudeSpan, 360)
+        XCTAssertLessThanOrEqual(MapArea.around([(-80, -179), (80, 179)]).latitudeSpan, 170)
+        XCTAssertGreaterThan(MapArea.around([]).longitudeSpan, 0)
+    }
+
     // MARK: Search
 
     func testSearchFindsWordsInAnyOrder() {
