@@ -36,7 +36,7 @@ For a screenshot-ready library, launch with the `-seedSampleData` argument (Sche
 
 ## How a share becomes an item
 
-1. **Share extension.** Reads the URL or text and writes an `InboxEntry` JSON file to the App Group container straight away, so nothing is lost. It shows a preview with a category guess you can change, then spends up to about 6 seconds fetching the link's metadata to improve the preview.
+1. **Share extension.** Reads the URL, text or picture and writes an `InboxEntry` JSON file to the App Group container straight away, so nothing is lost. It shows a preview with a category guess you can change, then spends up to about 6 seconds fetching the link's metadata to improve the preview.
 2. **App.** On launch or foreground, `InboxProcessor` moves inbox entries into SwiftData, removes each file only once the library is safely on disk, and reads each one as cheaply as it can, stopping as soon as the result is good:
 
 | Step | Where | Cost |
@@ -64,6 +64,7 @@ A name or recipe someone typed is theirs: Read Again, Move To and Deep Read leav
 | TikTok and YouTube posts | Also their public oEmbed address, for the title and picture |
 | Short links (`vm.tiktok.com`, `tiktok.com/t/…`, `instagram.com/share/…`) | Followed to the post they lead to, which is what gets saved, without the part that says who shared it |
 | Text that came with the share, a pasted caption, a screenshot | On the phone |
+| A picture shared by itself, or chosen in the app | A small copy (1600 pixels at most) stays on the phone until its save is deleted, without where or when it was taken. The app sends it nowhere |
 | Instagram messages | The link and title Meta sends to the server |
 
 Every page request, from the app and the server, is made as `ShareMe/1.0`. The server never requests Instagram pages: it reads only the text the phone sends with those posts. There are no logins, saved cookies, unofficial endpoints or proxies, and a refusal isn't retried under another name.

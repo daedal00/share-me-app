@@ -21,7 +21,7 @@ struct ShareSheetView: View {
             Group {
                 if model.phase == .failed {
                     ContentUnavailableView("Nothing to Save", systemImage: "exclamationmark.triangle",
-                                           description: Text("\(AppInfo.name) couldn’t find a link or any text in what was shared."))
+                                           description: Text("\(AppInfo.name) couldn’t find a link, text or a picture it can open in what was shared."))
                         .navigationTitle(AppInfo.name)
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.cancel() } } }
@@ -144,6 +144,12 @@ private struct SharedPicture {
             return SharedPicture(url: url, image: image, deep: DeepColor.of(picture))
         }
         #endif
+        // Shared by itself. It was made small when it was saved.
+        if url.isFileURL {
+            guard let data = try? Data(contentsOf: url), let image = UIImage(data: data), let picture = image.cgImage else { return nil }
+            let deep = await Task.detached(priority: .userInitiated) { DeepColor.of(picture) }.value
+            return SharedPicture(url: url, image: image, deep: deep)
+        }
         guard let small = await PictureLoader.load(url, maximumPixels: 1000) else { return nil }
         let deep = await Task.detached(priority: .userInitiated) { DeepColor.of(small) }.value
         return SharedPicture(url: url, image: UIImage(cgImage: small), deep: deep)

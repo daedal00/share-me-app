@@ -2,7 +2,7 @@ import PhotosUI
 import SwiftUI
 import ShareMeKit
 
-/// Paste a link (or any text) inside the app. Handy on first launch and in the Simulator.
+/// Paste a link (or any text), or choose a picture, inside the app. Handy on first launch and in the Simulator.
 struct AddLinkSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -10,10 +10,32 @@ struct AddLinkSheet: View {
     @State private var text = ""
     @State private var screenshot: PhotosPickerItem?
     @State private var readingScreenshot = false
-    @State private var screenshotFailed = false
+    @State private var picture: ChosenPicture?
+    @State private var problem: Problem?
     @FocusState private var focused: Bool
 
-    private var canSave: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// A small copy of what was chosen. It's saved unless there's a link, which brings its own.
+    private struct ChosenPicture {
+        let data: Data
+        let image: UIImage
+    }
+
+    private enum Problem: String {
+        case unopened = "Couldn’t Open the Picture"
+        case noText = "No Text Found"
+        case unsaved = "Couldn’t Save the Picture"
+
+        var message: String {
+            switch self {
+            case .unopened: return "It may be too large, or not a picture."
+            case .noText: return "\(AppInfo.name) couldn’t read any text in that picture. The link brings its own picture, so this one isn’t needed."
+            case .unsaved: return "Your iPhone may be full."
+            }
+        }
+    }
+
+    private var hasLink: Bool { ShareInput(text: text).normalized().url != nil }
+    private var canSave: Bool { picture != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// Joins what's already there: a link and its post's text belong together.
     private func add(_ more: String) {
@@ -42,10 +64,23 @@ struct AddLinkSheet: View {
                     .pasteStyle()
                     .labelStyle(.titleAndIcon)
                     PhotosPicker(selection: $screenshot, matching: .images) {
-                        OptionLabel(text: readingScreenshot ? "Reading…" : "Choose a Screenshot", symbol: "photo")
+                        OptionLabel(text: readingScreenshot ? "Reading…" : picture == nil ? "Choose a Picture" : "Choose Another Picture", symbol: "photo")
                     }
                     .buttonStyle(.option)
                     .busy(readingScreenshot)
+                    .accessibilityIdentifier("choosePicture")
+                    if let picture, !hasLink {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Image(uiImage: picture.image)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxHeight: 260)
+                                .clipShape(.rect(cornerRadius: Metrics.coverRadius, style: .continuous))
+                                .accessibilityLabel("Your picture")
+                            Button("Remove Picture") { withAnimation(.snappy) { self.picture = nil } }
+                                .buttonStyle(.option)
+                        }
+                    }
                 }
                 .padding(.horizontal, Metrics.margin)
                 .padding(.vertical, 12)
@@ -62,8 +97,7 @@ struct AddLinkSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
-                        processor.add(ShareInput(text: text), into: context)
-                        dismiss()
+                        if processor.add(ShareInput(text: text), picture: picture?.data, into: context) { dismiss() } else { problem = .unsaved }
                     }
                     .fontWeight(.semibold)
                     .disabled(!canSave)
@@ -75,20 +109,28 @@ struct AddLinkSheet: View {
                 guard let picked else { return }
                 Task {
                     readingScreenshot = true
-                    if let data = try? await picked.loadTransferable(type: Data.self), let found = await ScreenshotReader.text(in: data) {
-                        add(found)
-                    } else {
-                        screenshotFailed = true
-                    }
+                    await use(picked)
                     readingScreenshot = false
                     screenshot = nil
                 }
             }
-            .alert("No Text Found", isPresented: $screenshotFailed) {
+            .alert(problem?.rawValue ?? "", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }, presenting: problem) { _ in
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("\(AppInfo.name) couldn’t read any text in that picture.")
+                Text($0.message)
             }
         }
+    }
+
+    /// Reads the text in the picture and keeps a small copy of it.
+    private func use(_ picked: PhotosPickerItem) async {
+        guard let data = try? await picked.loadTransferable(type: Data.self) else {
+            problem = .unopened
+            return
+        }
+        let small = await Task.detached(priority: .userInitiated) { PictureLoader.ownCopy(of: data) }.value
+        let found = await ScreenshotReader.text(in: data)
+        if let small, let image = UIImage(data: small) { withAnimation(.snappy) { picture = ChosenPicture(data: small, image: image) } }
+        if let found { add(found) } else if small == nil { problem = .unopened } else if hasLink { problem = .noText }
     }
 }
