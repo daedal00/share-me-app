@@ -17,19 +17,20 @@ public enum Feature: String, CaseIterable, Sendable {
     case pro
     case welcomeOffer
     case suggestions
+    case sharedCollections
 
     /// What a fresh install does before it has heard from the server, and what it does if it never does.
     /// The App Store build sells nothing, shows no ads and takes no Instagram messages until our own service says so.
     public func isOnByDefault(in build: AppBuild) -> Bool {
         switch self {
-        case .suggestions, .welcomeOffer: return false
+        case .suggestions, .welcomeOffer, .sharedCollections: return false
         case .instagram, .pro: return build == .development
         default: return true
         }
     }
 
     /// Only our own service can turn these on. Anyone can run a server that says so.
-    var isOursToTurnOn: Bool { isAboutMoney || self == .instagram }
+    var isOursToTurnOn: Bool { isAboutMoney || self == .instagram || self == .sharedCollections }
 
     /// Turning Pro off gives everyone what it sells, so someone's own server has no say in it either way.
     var isAboutMoney: Bool { self == .pro || self == .welcomeOffer || self == .suggestions }
@@ -50,6 +51,7 @@ public enum Feature: String, CaseIterable, Sendable {
         case .pro: return "\(AppInfo.name) Pro"
         case .welcomeOffer: return "Welcome Offer"
         case .suggestions: return "Sponsored Suggestions"
+        case .sharedCollections: return "Shared Collections"
         }
     }
 }
@@ -76,6 +78,7 @@ public struct FeatureSet: Equatable, Sendable {
     }
 
     public func isOn(_ feature: Feature) -> Bool {
+        if feature == .sharedCollections, !isOn(.collections) { return false }
         if let choice = local[feature] { return choice }
         let isOnByDefault = feature.isOnByDefault(in: build)
         guard feature.isOursToTurnOn else { return (own ?? hosted)[feature] ?? isOnByDefault }

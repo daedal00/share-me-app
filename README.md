@@ -98,17 +98,17 @@ Parts of the app can be shown or hidden without an App Store release. Set `SHARE
 SHAREME_FEATURES="catchUp=off,suggestions=on"
 ```
 
-The names are `picks`, `planning`, `catchUp`, `weeklyReminder`, `playPosts`, `moreLikeThis`, `collections`, `editDetails`, `groceries`, `instagram`, `deepRead`, `pro`, `welcomeOffer` and `suggestions`. A misspelled name stops the server from starting.
+The names are `picks`, `planning`, `catchUp`, `weeklyReminder`, `playPosts`, `moreLikeThis`, `collections`, `editDetails`, `groceries`, `instagram`, `deepRead`, `pro`, `welcomeOffer`, `suggestions` and `sharedCollections`. A misspelled name stops the server from starting.
 
 | | App Store and TestFlight builds | Development builds |
 |---|---|---|
 | `instagram`, `pro` | Off until our server turns them on | On |
-| `welcomeOffer`, `suggestions` | Off until our server turns them on | Off |
+| `welcomeOffer`, `suggestions`, `sharedCollections` | Off until our server turns them on | Off |
 | Everything else | On | On |
 
 So a release build sells nothing until you set `SHAREME_API_URL` in the app and `SHAREME_FEATURES="pro=on"` on that server.
 
-Apps ask at most once an hour, when they're opened, and keep the last answer when offline. Hiding a feature never deletes what people made with it. With `pro=off` nothing is for sale, so scaling and combined groceries are free. Only the service the app ships with (`SHAREME_API_URL`) can turn those four on, or say anything about `pro` and `welcomeOffer`. Someone's own server decides the other features, and the app still asks ours about these, without saying who is asking. In development builds, Settings > Features switches them on one phone.
+Apps ask at most once an hour, when they're opened, and keep the last answer when offline. Hiding a feature never deletes what people made with it. With `pro=off` nothing is for sale, so scaling and combined groceries are free. Only the service the app ships with (`SHAREME_API_URL`) can turn those five on, or say anything about `pro` and `welcomeOffer`. Someone's own server decides the other features, and the app still asks ours about these, without saying who is asking. In development builds, Settings > Features switches them on one phone.
 
 ## Sponsored suggestions
 
@@ -178,7 +178,7 @@ The server won't start without access control. Pick one or both:
 | `SHAREME_CONCURRENCY` | `8` | Maximum concurrent model calls |
 | `SHAREME_FEATURES` | *(none)* | Show or hide parts of the app, like `catchUp=off,suggestions=on` |
 | `SHAREME_SUGGESTIONS` | *(none)* | JSON file of sponsored suggestions, read at startup. Without it the app shows none |
-| `SHAREME_SHARED` | *(off)* | `on` turns on the server side of shared collections. The app doesn't use it yet |
+| `SHAREME_SHARED` | *(off)* | `on` turns on the server side of shared collections. The app uses it only while the `sharedCollections` feature is on, and has no screens for it yet |
 | `SHAREME_SHARED_DATA` | `shared.db` (`/data/shared.db` in Docker) | Their own database file. Keep it on a persistent disk |
 | `SHAREME_SHARED_BACKUP` | *(none)* | File that gets a fresh copy of it, see below |
 | `SHAREME_SHARED_RESTORED` | *(none)* | Set to something new after restoring a copy made any other way |
