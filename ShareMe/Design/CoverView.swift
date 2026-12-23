@@ -52,14 +52,25 @@ struct CoverView: View {
 /// Too small for words: a save's picture, or just its color.
 struct SmallCover: View {
     let item: Item
+    /// Says what kind of save it is when there's no picture. Off where covers overlap.
+    var showsKind = false
     @State private var picture: Picture?
+    @State private var hasLooked = false
 
     var body: some View {
-        Color(hex: item.digest.glance.paper.color)
+        let paper = item.digest.glance.paper
+        Color(hex: paper.color)
             .overlay {
-                if let picture = picture ?? ImageStore.cached(item.id) { Image(uiImage: picture.image).resizable().scaledToFill() }
+                if let picture = picture ?? ImageStore.cached(item.id) {
+                    Image(uiImage: picture.image).resizable().scaledToFill()
+                } else if showsKind, hasLooked || item.imageURLString == nil {
+                    Image(systemName: item.category.symbolName).font(.system(size: 22, weight: .semibold)).foregroundStyle(Color(hex: paper.ink))
+                }
             }
-            .task(id: item.imageURLString) { picture = await ImageStore.shared.picture(for: item.id, from: item.imageURL) }
+            .task(id: item.imageURLString) {
+                picture = await ImageStore.shared.picture(for: item.id, from: item.imageURL)
+                hasLooked = true
+            }
     }
 }
 

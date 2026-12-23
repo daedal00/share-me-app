@@ -111,7 +111,11 @@ struct ItemDetailView: View {
                     }
                     if item.isLinkOnly { LinkOnlySection(item: item) { recipeStart = $0 } } else { categorySection }
                     // A place has it under its address. A link has nothing to be done with yet, so it's in the menu.
-                    if item.category != .place, !item.isLinkOnly { DoneRow(item: item, onToggle: toggleDone).padding(.top, 24) }
+                    if item.category != .place, !item.isLinkOnly {
+                        // Everything else ends in a line: facts, ingredients and steps.
+                        let hasLineAbove = item.category == .trip || item.category == .idea
+                        DoneRow(item: item, hasLineAbove: hasLineAbove, onToggle: toggleDone).padding(.top, hasLineAbove ? 24 : 0)
+                    }
                     PlanNote(item: item, isSilent: planIsSilent)
                     if !item.isLinkOnly { AddCaptionCard(item: item) }
                     DeepReadCard(item: item)
