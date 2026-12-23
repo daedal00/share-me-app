@@ -114,7 +114,8 @@ struct LibraryRows: View {
     }
 
     private func height(of row: LibraryLayout.Row<Item>) -> CGFloat {
-        if row.isLead { return columns > 2 ? 360 : 232 }
+        // Without a picture, the only save in a section has too little to say for a large cover.
+        if row.isLead, row.items[0].imageURLString != nil { return columns > 2 ? 360 : 232 }
         return row.items.count < columns ? 150 : 214
     }
 }

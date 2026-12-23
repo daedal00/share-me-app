@@ -119,7 +119,10 @@ struct CatchUpView: View {
         let offset = isFront ? drag : depth < 0 && !reduceMotion ? exit(size.width) : 0
         return SavedHero(item: item, size: .card(size.height)) { look in
             VStack(alignment: .leading, spacing: 8) {
-                NameText(text: item.digest.glance.name, size: 52, line: 48, ink: UIColor(hex: look.inkHex), spoken: item.title)
+                // Without a picture, its name takes the place of one.
+                NameText(text: item.digest.glance.name, size: look.isPicture ? 52 : 72, line: look.isPicture ? 48 : 64,
+                         ink: UIColor(hex: look.inkHex), spoken: item.title)
+                if !look.isPicture { Spacer(minLength: 0) }
                 Text(item.digest.subtitle).font(.callout.weight(.medium))
                 Text("Saved \(SavedDate.phrase(item.createdAt, now: AppConfig.now))").font(.subheadline)
             }

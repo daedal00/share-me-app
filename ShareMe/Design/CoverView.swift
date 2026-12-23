@@ -44,7 +44,7 @@ struct CoverView: View {
             PendingCover(title: item.title)
         } else {
             WordCover(glance: item.digest.glance, scale: min(height / 214, 1.1), id: item.id, category: item.category,
-                      city: item.digest.details.place?.city, platform: item.platform, savedAt: item.createdAt)
+                      platform: item.platform, savedAt: item.createdAt)
         }
     }
 }
@@ -98,7 +98,6 @@ struct WordCover: View {
     /// A map is kept under this.
     let id: UUID
     let category: ItemCategory
-    var city: String?
     var platform = SourcePlatform.web
     var savedAt = Date.now
 
@@ -107,9 +106,10 @@ struct WordCover: View {
     var body: some View {
         switch glance.cover {
         case .map(let latitude, let longitude):
-            MapCover(id: id, category: category, latitude: latitude, longitude: longitude) { paper { words([city ?? glance.name]) } }
+            MapCover(id: id, category: category, latitude: latitude, longitude: longitude) { paper { place } }
         case .words(let lines): paper { words(lines) }
-        case .title(let title): paper { sentence(title, size: 25, line: 25) }
+        case .place: paper { place }
+        case .title(let title): paper { self.title(title) }
         case .note(let note): paper { sentence("“\(note)”", size: 34, line: 33) }
         case .price(let price, let store): paper { self.price(price, store: store) }
         case .route(let stops): paper { route(stops) }
@@ -139,6 +139,26 @@ struct WordCover: View {
     private func sentence(_ text: String, size: CGFloat, line: CGFloat) -> some View {
         NameText(text: text, size: size * scale, line: line * scale, tracking: -0.4, maxLines: 6, minimumScale: 0.6,
                  ink: UIColor(hex: glance.paper.ink), growsWithText: false)
+    }
+
+    /// As large on a low cover as on a high one, because there's nothing else on it.
+    private var place: some View {
+        let scale = max(scale, 0.9)
+        return VStack(alignment: .leading, spacing: 0) {
+            NameText(text: glance.name, size: 31 * scale, line: 30 * scale, tracking: -0.4, maxLines: 3, minimumScale: 0.6,
+                     ink: UIColor(hex: glance.paper.ink), growsWithText: false)
+            Spacer(minLength: 6)
+            if let line = glance.placeLine { Text(line).font(.system(size: 14, weight: .semibold)).lineLimit(2) }
+        }
+    }
+
+    private func title(_ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            NameText(text: title, size: 25 * scale, line: 25 * scale, tracking: -0.4, maxLines: 5, minimumScale: 0.6,
+                     ink: UIColor(hex: glance.paper.ink), growsWithText: false)
+            Spacer(minLength: 6)
+            Image(systemName: category.symbolName).font(.system(size: 20, weight: .semibold))
+        }
     }
 
     private func price(_ price: String, store: String?) -> some View {
