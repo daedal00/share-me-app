@@ -2,20 +2,25 @@ import Foundation
 
 /// Words the way search compares them.
 enum SearchWords {
+    /// An emoji is a word too: people do search for 🍋.
     static func split(_ text: String) -> [String] {
-        folded(text).split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let words = folded(text).split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        guard text.utf8.contains(where: { $0 >= 0xE2 }) else { return words }
+        return words + text.unicodeScalars.filter { $0.properties.isEmoji && $0.value > 0x238C && $0.value != 0xFE0F }.map(String.init)
     }
 
     /// Lowercase, without accents, Korean in whole letters. Captions are mostly plain letters, which need far less work.
     static func folded(_ text: String) -> String {
-        text.utf8.allSatisfy { $0 < 0x80 } ? text.lowercased() : Words.folded(text)
+        if text.utf8.allSatisfy({ $0 < 0x80 }) { return text.lowercased() }
+        // Without its tilde, a nail (uña) is the word for "a". Its plural is hardly used for anything else.
+        return Words.folded(text.replacingOccurrences(of: #"\buñas?\b"#, with: "unas", options: [.regularExpression, .caseInsensitive]))
     }
 
     /// What's left of a word without its ending, so "baking", "bakes" and "bake" meet, and so do "roja" and "rojos".
     /// Crude, but both sides are cut the same way, and an exact match always counts for more.
     static func stem(_ word: String) -> String {
         if Words.isKorean(word) { return Words.withoutParticle(word) }
-        guard word.utf8.count >= 4, word.utf8.allSatisfy({ (97...122).contains($0) }) else { return word }
+        guard word != "unas", word.utf8.count >= 4, word.utf8.allSatisfy({ (97...122).contains($0) }) else { return word }
         var stem = word
         func cut(_ ending: String, leaving: Int) -> Bool {
             guard stem.hasSuffix(ending), stem.utf8.count - ending.utf8.count >= leaving else { return false }
@@ -77,7 +82,7 @@ enum SearchWords {
     static let empty: Set<String> = Set("""
     a an the this that those these some any of from in on at to for with by and or is was were are be been it its i me my we our you your he she they who which what where when how
     about like something somewhere thing things one ones post posts saved save video reel find show had have did do there near want
-    el la los las un una unos unas de del al en con por para que y o es era mi mis tu su sus lo esa ese eso esta este esto aquel aquella donde cual como algo cosa guarde
+    el la los las un una unos de del al en con por para que y o es era mi mis tu su sus lo esa ese eso esta este esto aquel aquella donde cual como algo cosa guarde
     그 저 이 거 것 그거 저거 있는 하는 했던 봤던 본 어디 뭐 좀 저장한 저장했던 관련
     """.split(whereSeparator: \.isWhitespace).map(String.init))
 }

@@ -125,7 +125,7 @@ final class SearchTests: XCTestCase {
 
     func testNewSearch() {
         let (score, problems) = Self.score(Self.searches, Self.new)
-        XCTAssertGreaterThanOrEqual(score.topThree, 59, "\(score)\n" + problems.joined(separator: "\n"))
+        XCTAssertGreaterThanOrEqual(score.topThree, 60, "\(score)\n" + problems.joined(separator: "\n"))
     }
 
     func testLibraryIsWhatItSays() {
@@ -186,6 +186,190 @@ final class SearchTests: XCTestCase {
         let (score, problems) = Self.score(Self.unseen, Self.new)
         XCTAssertEqual(Self.unseen.count, 40)
         XCTAssertEqual(Self.score(Self.unseen, Self.old).score, Score(first: 1, topThree: 1, anywhere: 1, count: 40))
-        XCTAssertGreaterThanOrEqual(score.topThree, 31, "\(score)\n" + problems.joined(separator: "\n"))
+        XCTAssertGreaterThanOrEqual(score.topThree, 33, "\(score)\n" + problems.joined(separator: "\n"))
+    }
+
+    // MARK: Parts of it
+
+    private func ids(_ query: String, in documents: [SearchDocument]) -> [String] {
+        let titles = Dictionary(uniqueKeysWithValues: documents.map { ($0.id, $0.title) })
+        return SearchIndex(documents).search(query).compactMap { titles[$0] }
+    }
+
+    private func save(_ title: String, _ caption: String = "", author: String = "", picture: PictureWords = PictureWords(), at date: Date = .distantPast) -> SearchDocument {
+        SearchDocument(id: UUID(), category: .idea, title: title, caption: caption, author: author, picture: picture, dates: [date])
+    }
+
+    func testStems() {
+        for group in [["bake", "baking", "baked", "bakes"], ["berry", "berries"], ["cookie", "cookies", "cooky"], ["roja", "rojo", "rojas", "rojos"], ["knit", "knitted", "knitting"],
+                      ["run", "running"], ["flor", "flores"], ["네일", "네일을", "네일은"]] {
+            XCTAssertEqual(Set(group.map(SearchWords.stem)).count, 1, "\(group.map(SearchWords.stem))")
+        }
+        XCTAssertNotEqual(SearchWords.stem("dress"), SearchWords.stem("dresser"))
+    }
+
+    func testTypos() {
+        func typos(_ a: String, _ b: String) -> Int? { SearchWords.typos(SearchWords.letters(a), SearchWords.letters(b), atMost: 2) }
+        XCTAssertEqual(typos("lemon", "lemon"), 0)
+        XCTAssertEqual(typos("lemno", "lemon"), 1, "swapped")
+        XCTAssertEqual(typos("떡복이", "떡볶이"), 1)
+        XCTAssertNil(typos("lemon", "melted"))
+        XCTAssertNil(typos("", "a"))
+    }
+
+    func testANailIsNotTheWordForA() {
+        let saves = [save("Una mesa para dos"), save("Uñas rojas")]
+        for query in ["uñas", "uña", "unas", "네일", "nails"] { XCTAssertEqual(ids(query, in: saves), ["Uñas rojas"], query) }
+    }
+
+    func testRareWordsAndTitlesCountForMore() {
+        XCTAssertEqual(ids("lemon cake", in: [save("Carrot cake"), save("Chocolate cake"), save("Lemon cake"), save("Plum cake", "with lemon")]).first, "Lemon cake")
+        XCTAssertEqual(ids("lemon", in: [save("Dinner", "orzo with lemon"), save("Lemon bars")]), ["Lemon bars", "Dinner"])
+    }
+
+    func testNewestFirstWhenNothingElseTellsThemApart() {
+        let now = Date()
+        let saves = (0..<5).map { save("Lemon bars", "\($0)", at: now.addingTimeInterval(Double(-$0) * 20 * 86_400)) }
+        let index = SearchIndex(saves.shuffled())
+        XCTAssertEqual(index.search("lemon", now: now), saves.map(\.id))
+        XCTAssertEqual(index.search("  ", now: now), saves.map(\.id), "everything for nothing")
+    }
+
+    func testWhileTyping() {
+        let saves = [save("Restaurant week"), save("Green sofa"), save("가을 네일")]
+        for query in ["r", "res", "restaur"] { XCTAssertEqual(ids(query, in: saves).first, "Restaurant week", query) }
+        XCTAssertEqual(ids("네이", in: saves).first, "가을 네일", "the last letter isn't finished")
+    }
+
+    func testWordsWrittenTogetherOrApart() {
+        let saves = [save("Sunscreen for daily use"), save("Green sofa"), save("초록 소파")]
+        XCTAssertEqual(ids("sun screen", in: saves).first, "Sunscreen for daily use")
+        XCTAssertEqual(ids("greensofa", in: saves).first, "Green sofa")
+        XCTAssertEqual(ids("초록소파", in: saves).first, "초록 소파")
+    }
+
+    func testWhoPostedIt() {
+        let saves = [save("One", author: "@cookwithjamie"), save("Two", author: "@pages.and_paws")]
+        for query in ["@cookwithjamie", "jamie"] { XCTAssertEqual(ids(query, in: saves), ["One"], query) }
+        for query in ["pagesandpaws", "pages.and.paws", "pages and paws"] { XCTAssertEqual(ids(query, in: saves), ["Two"], query) }
+    }
+
+    /// Whatever the old search found by a whole word is still found.
+    func testNothingThatUsedToBeFoundIsLost() {
+        var lost: [String] = []
+        for save in SearchLibrary.saves {
+            for word in [save.title, save.author, save.parts.last ?? "", save.note].flatMap(SearchWords.split) where word.count > 2 && !SearchWords.empty.contains(word) {
+                if !Self.new(word).contains(save.key) { lost.append("\(save.key) \(word)") }
+            }
+        }
+        XCTAssertEqual(lost, [])
+    }
+
+    func testNonsenseFindsNothing() {
+        for query in ["zxqwvk", "🦖", "?!", "ㅋㅋㅋㅋ"] { XCTAssertEqual(Self.new(query), [], query) }
+        XCTAssertEqual(Self.new("🍒"), ["n8"])
+        XCTAssertEqual(ids("lemon", in: []), [])
+    }
+
+    func testChangesAreTakenIn() {
+        var first = save("Lemon bars"), second = save("Orzo")
+        var index = SearchIndex([first, second])
+        first.title = "Plum tart"
+        index.update([first, second])
+        XCTAssertEqual(index.search("lemon"), [])
+        XCTAssertEqual(index.search("plum"), [first.id])
+        index.update([first])
+        XCTAssertEqual(index.search("orzo"), [])
+        XCTAssertEqual(index.count, 1)
+        for number in 0..<300 {
+            second.title = "Orzo \(number)"
+            index.update([first, second])
+        }
+        XCTAssertEqual(index.search("orzo"), [second.id])
+        XCTAssertEqual(index.search("").count, 2)
+    }
+
+    func testDates() throws {
+        let calendar = SearchLibrary.calendar, dates = SearchDates(now: SearchLibrary.now, calendar: calendar)
+        func day(_ year: Int, _ month: Int, _ day: Int) -> Date { calendar.date(from: DateComponents(year: year, month: month, day: day))! }
+        func find(_ text: String) -> SearchDates.Found? { dates.find(in: SearchWords.folded(text)) }
+        for (texts, start, end) in [
+            (["yesterday", "ayer", "어제"], day(2026, 12, 14), day(2026, 12, 15)),
+            (["last week", "la semana pasada", "지난주에"], day(2026, 12, 6), day(2026, 12, 13)),
+            (["last weekend", "지난 주말", "fin de semana pasado"], day(2026, 12, 12), day(2026, 12, 14)),
+            (["last month", "el mes pasado", "지난달", "저번 달에", "from november", "noviembre", "11월"], day(2026, 11, 1), day(2026, 12, 1)),
+            (["last year", "el año pasado", "작년"], day(2025, 1, 1), day(2026, 1, 1)),
+            (["last summer", "verano pasado", "지난 여름"], day(2026, 6, 1), day(2026, 9, 1)),
+            (["last winter"], day(2026, 12, 1), day(2027, 3, 1)),
+            (["in may", "last may", "5월"], day(2026, 5, 1), day(2026, 6, 1)),
+            (["march 2024", "marzo de 2024", "2024년 3월"], day(2024, 3, 1), day(2024, 4, 1)),
+        ] {
+            for text in texts { XCTAssertEqual(find(text)?.interval, DateInterval(start: start, end: end), text) }
+        }
+        XCTAssertTrue(try XCTUnwrap(find("two weeks ago")).interval.contains(day(2026, 12, 1)))
+        XCTAssertTrue(try XCTUnwrap(find("hace 3 meses")).interval.contains(day(2026, 9, 15)))
+        XCTAssertTrue(try XCTUnwrap(find("2주 전")).interval.contains(day(2026, 12, 1)))
+        XCTAssertEqual(find("that cafe from last month")?.rest.split(separator: " "), ["that", "cafe", "from"])
+        for text in ["may be good", "march playlist", "mayo", "summer dress", "winter coat", "week night dinner", "10 minute core", "2025", "today", "오늘의집"].filter({ $0 != "today" }) { XCTAssertNil(find(text), text) }
+    }
+
+    func testOnlyADateListsWhatWasSavedThen() {
+        let found = Self.new("last week")
+        XCTAssertEqual(Set(found), Set(SearchLibrary.saves.filter { (3...9).contains($0.daysAgo) }.map(\.key)))
+    }
+
+    func testColorNames() {
+        func picture(_ inside: (UInt8, UInt8, UInt8), on outside: (UInt8, UInt8, UInt8), size: Int) -> [String] {
+            var pixels: [UInt8] = []
+            for y in 0..<32 { for x in 0..<32 {
+                let isInside = abs(x - 16) < size && abs(y - 16) < size
+                let color = isInside ? inside : outside
+                pixels += [color.0, color.1, color.2, 255]
+            } }
+            return PictureWords.colors(of: pixels, width: 32, height: 32)
+        }
+        let skin: (UInt8, UInt8, UInt8) = (224, 180, 150)
+        XCTAssertTrue(picture((40, 160, 70), on: skin, size: 5).contains("green"), "small, but it stands out")
+        XCTAssertFalse(picture((40, 160, 70), on: skin, size: 1).contains("green"))
+        for (color, name) in [((200, 30, 40), "red"), ((250, 140, 20), "orange"), ((245, 215, 60), "yellow"), ((30, 90, 200), "blue"), ((130, 60, 190), "purple"),
+                              ((245, 120, 180), "pink"), ((110, 70, 40), "brown"), ((15, 15, 18), "black"), ((250, 250, 248), "white"), ((130, 130, 132), "gray"), ((225, 210, 185), "beige")] as [((UInt8, UInt8, UInt8), String)] {
+            XCTAssertEqual(picture(color, on: color, size: 1), [name])
+        }
+        XCTAssertEqual(PictureWords.colors(of: [], width: 32, height: 32), [])
+    }
+
+    // MARK: Speed
+
+    /// Debug builds are many times slower than what people get, so these only catch something going badly wrong.
+    func testFiveThousandSavesAreQuick() {
+        let syllables = ["ka", "lo", "mi", "ten", "sur", "bel", "nor", "qui", "ras", "vem", "do", "phi"]
+        func word(_ n: Int) -> String { syllables[n % 12] + syllables[n / 12 % 12] + syllables[n / 144 % 12] }
+        let documents = (0..<5000).map { number -> SearchDocument in
+            let save = SearchLibrary.saves[number % 300]
+            let more = (0..<30).map { word((number * 31 + $0 * 977) % 20_000) }.joined(separator: " ")
+            return SearchDocument(id: UUID(), category: save.category, title: save.title, caption: save.caption + " " + more, author: save.author, details: save.parts,
+                                  dates: [save.date])
+        }
+        var start = Date()
+        let index = SearchIndex(documents)
+        let building = Date().timeIntervalSince(start)
+        var slowest = 0.0, total = 0.0
+        for search in Self.searches + Self.unseen {
+            start = Date()
+            _ = index.search(search.words)
+            let time = Date().timeIntervalSince(start)
+            slowest = max(slowest, time)
+            total += time
+        }
+        print("SPEED building \(building) s, a search \(total / 100 * 1000) ms, the slowest \(slowest * 1000) ms")
+        XCTAssertLessThan(building, 60)
+        XCTAssertLessThan(slowest, 2)
+    }
+
+    func testEnormousTextIsQuick() {
+        let start = Date()
+        let index = SearchIndex([save(String(repeating: "네일", count: 50_000), String(repeating: "nail ", count: 200_000))])
+        _ = index.search(String(repeating: "네일 nail ", count: 50_000))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 10)
     }
 }

@@ -49,7 +49,17 @@ struct SearchConcepts {
         return result
     }
 
-    func isKnown(_ id: Int, under wide: Int) -> Bool { broader[id]?.contains(wide) == true }
+    /// 초록소파 is "green" and "sofa". Nil if it isn't two words that are known here.
+    func halves(of word: String) -> [String]? {
+        guard Words.isKorean(word), word.count >= 4, korean[word] == nil else { return nil }
+        let stem = Words.withoutParticle(word)
+        for length in 2..<(word.count - 1) {
+            let start = String(word.prefix(length)), end = String(stem.dropFirst(length))
+            if korean[start] != nil, korean[end] != nil { return [start, end] }
+        }
+        return nil
+    }
+
     func kinds(of id: Int) -> [Int] { broader[id] ?? [] }
 
     private func koreanMeanings(of word: String) -> [Int] {
@@ -82,7 +92,7 @@ struct SearchConcepts {
     private static let same = """
     green, verde, 초록, 초록색, 그린, 녹색, olive, sage, emerald
     red, rojo, roja, 빨강, 빨간, 빨간색, 레드, crimson, burgundy, 버건디
-    blue, azul, 파랑, 파란, 파란색, 블루, navy, 남색
+    blue, azul, turquoise, teal, turquesa, 청록색, 파랑, 파란, 파란색, 블루, navy, 남색
     yellow, amarillo, amarilla, 노랑, 노란, 노란색, 옐로우, mustard
     orange, naranja, 주황, 주황색, 오렌지, terracotta
     purple, morado, morada, violeta, lila, violet, lilac, lavender, 보라, 보라색, 퍼플
@@ -112,7 +122,7 @@ struct SearchConcepts {
     jacket, blazer, chaqueta, 자켓, 재킷, 블레이저
     sweater, jumper, cardigan, knitwear, jersey, suéter, 니트, 스웨터, 가디건
     shirt, blouse, camisa, blusa, 셔츠, 블라우스
-    t-shirt, tee, camiseta, 티셔츠
+    t-shirt, tee, tshirt, camiseta, 티셔츠
     shoes, footwear, zapatos, calzado, 신발, 구두
     sneakers, trainers, zapatillas, 운동화, 스니커즈
     boots, botas, 부츠

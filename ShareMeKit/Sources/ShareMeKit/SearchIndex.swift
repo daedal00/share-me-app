@@ -100,8 +100,7 @@ public struct SearchIndex: Sendable {
         known[document.id] = document
 
         var words: [Int: Float] = [:], ideas: [Int: Float] = [:]
-        func isPlain(_ text: String) -> Bool { !text.isEmpty }
-        for (text, weight) in Self.fields(of: document) where isPlain(text) {
+        for (text, weight) in Self.fields(of: document) where !text.isEmpty {
             // Nobody reads that far, and one endless page mustn't slow down the rest.
             let split = SearchWords.split(String(text.prefix(8_000)))
             let stemmed = split.map(SearchWords.stem)
@@ -154,9 +153,11 @@ public struct SearchIndex: Sendable {
         let all = SearchWords.split(when?.rest ?? text)
         var asked = all.filter { !SearchWords.empty.contains($0) }
         if asked.isEmpty, when == nil { asked = all }
+        asked = asked.flatMap { SearchConcepts.shared.halves(of: $0) ?? [$0] }
         // Ages, for what fits equally well.
         let ages = slots.map { slot in Float(max(0, now.timeIntervalSince(slot.dates.max() ?? .distantPast)) / 86_400) }
 
+        guard !asked.isEmpty || TextTools.trimmed(typed).isEmpty || when != nil else { return [] }
         guard !asked.isEmpty else {
             return slots.indices.filter { !slots[$0].isGone && (when == nil || nearness($0, to: when!.interval) == 1) }
                 .sorted { ages[$0] < ages[$1] }.map { slots[$0].id }
@@ -167,7 +168,7 @@ public struct SearchIndex: Sendable {
         for best in found {
             // How many it's in says how much it means. One nobody has can't tell saves apart.
             var count: Float = 0
-            for value in best where value > 0.3 { _ = value; count += 1 }
+            for value in best where value > 0.3 { count += 1 }
             let weight = log(1 + Float(slots.count) / (count + 1))
             total += weight
             for slot in best.indices where best[slot] > 0 { scores[slot] += best[slot] * weight }
@@ -234,7 +235,7 @@ public struct SearchIndex: Sendable {
                 if canBeInside, Self.contains(term.letters, letters) { take(term.postings, 0.35 + 0.3 * Float(letters.count) / Float(term.letters.count)); continue }
             }
             // "Greensofa": both words are in there.
-            if !isKnown, term.letters.count >= (isKorean ? 4 : 4), term.letters.count < letters.count, term.mask & ~mask == 0,
+            if !isKnown, term.letters.count >= 4, term.letters.count < letters.count, term.mask & ~mask == 0,
                letters.starts(with: term.letters) || letters.suffix(term.letters.count).elementsEqual(term.letters) {
                 take(term.postings, 0.6 * Float(term.letters.count) / Float(letters.count))
             }
