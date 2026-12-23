@@ -12,12 +12,14 @@ public struct LinkMetadata: Codable, Hashable, Sendable {
     public var priceAmount: String?
     public var priceCurrency: String?
     public var brand: String?
+    /// The page itself is for something with a price, by its own tags. An article that mentions one isn't.
+    public var isForSale: Bool?
     /// Structured data found in JSON-LD (`schema.org`) blocks on the page.
     public var structured: StructuredData?
 
     public init(url: URL? = nil, title: String? = nil, description: String? = nil, imageURL: URL? = nil,
                 siteName: String? = nil, author: String? = nil, priceAmount: String? = nil,
-                priceCurrency: String? = nil, brand: String? = nil, structured: StructuredData? = nil) {
+                priceCurrency: String? = nil, brand: String? = nil, isForSale: Bool? = nil, structured: StructuredData? = nil) {
         self.url = url
         self.title = title
         self.description = description
@@ -27,6 +29,7 @@ public struct LinkMetadata: Codable, Hashable, Sendable {
         self.priceAmount = priceAmount
         self.priceCurrency = priceCurrency
         self.brand = brand
+        self.isForSale = isForSale
         self.structured = structured
     }
 }
@@ -63,6 +66,7 @@ public enum HTMLMetadataParser {
         "og:image:secure_url", "og:image", "twitter:image", "twitter:image:src", "og:site_name", "application-name",
         "author", "article:author", "twitter:creator", "product:price:amount", "og:price:amount", "price",
         "product:price:currency", "og:price:currency", "pricecurrency", "product:brand", "og:brand", "brand",
+        "og:type", "article:published_time",
     ]
     private static let maximumBlocks = 20
     private static let maximumBlockBytes = 500_000
@@ -72,7 +76,7 @@ public enum HTMLMetadataParser {
         var tags: [String: String] = [:]
         var htmlTitle: String?
         var structured = StructuredData()
-        var blocks = 0
+        var blocks = 0, hasArticle = false
         var scanner = HTMLScanner(html)
         while let tag = scanner.nextTag() {
             switch tag {
@@ -86,7 +90,7 @@ public enum HTMLMetadataParser {
             case .jsonLD(let body):
                 guard blocks < maximumBlocks, body.count <= maximumBlockBytes else { continue }
                 blocks += 1
-                JSONLDParser.merge(json: scanner.text(body), into: &structured)
+                if JSONLDParser.merge(json: scanner.text(body), into: &structured) { hasArticle = true }
             }
         }
 
@@ -101,8 +105,22 @@ public enum HTMLMetadataParser {
         metadata.priceAmount = tags["product:price:amount"] ?? tags["og:price:amount"] ?? tags["price"]
         metadata.priceCurrency = tags["product:price:currency"] ?? tags["og:price:currency"] ?? tags["pricecurrency"]
         metadata.brand = tags["product:brand"] ?? tags["og:brand"] ?? tags["brand"]
+        if isForSale(tags, hasArticle: hasArticle) { metadata.isForSale = true }
         if !structured.isEmpty { metadata.structured = structured }
         return metadata.limited()
+    }
+
+    /// Shops often say what something costs only in these tags. Reviews and gift guides sometimes have them too, for what
+    /// they link to, so a page that calls itself an article, a video or anything else but a product has to be left out.
+    private static func isForSale(_ tags: [String: String], hasArticle: Bool) -> Bool {
+        func isPrice(_ amount: String?) -> Bool { amount?.contains { ("1"..."9").contains($0) } == true }
+        let type = tags["og:type"]?.lowercased() ?? ""
+        // A bare "price" can belong to anything on the page.
+        if type.hasPrefix("product") || type.hasPrefix("og:product") {
+            return isPrice(tags["product:price:amount"]) || isPrice(tags["og:price:amount"]) || isPrice(tags["price"])
+        }
+        guard type.isEmpty || type == "website", !hasArticle, tags["article:published_time"] == nil else { return false }
+        return isPrice(tags["product:price:amount"]) || isPrice(tags["og:price:amount"])
     }
 
     private static func decoded(_ text: String) -> String {
@@ -213,11 +231,14 @@ private struct HTMLScanner {
 
 /// Extracts schema.org Recipe / Product / LocalBusiness data.
 enum JSONLDParser {
-    static func merge(json: String, into structured: inout StructuredData) {
+    /// True if the page says it's an article.
+    static func merge(json: String, into structured: inout StructuredData) -> Bool {
         guard let data = TextTools.decodeHTMLEntitiesIfNeeded(json).data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else { return }
+              let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else { return false }
+        var hasArticle = false
         for node in flatten(object) {
             let types = typeNames(of: node)
+            if !types.isDisjoint(with: articleTypes) { hasArticle = true }
             if types.contains("recipe"), structured.recipe == nil {
                 structured.recipe = recipe(from: node)
                 structured.recipeName = string(node["name"])
@@ -229,7 +250,10 @@ enum JSONLDParser {
                 structured.place = place(from: node, types: types)
             }
         }
+        return hasArticle
     }
+
+    private static let articleTypes: Set<String> = ["article", "newsarticle", "blogposting", "reportagenewsarticle", "analysisnewsarticle", "techarticle", "liveblogposting"]
 
     private static let placeTypes: Set<String> = [
         "restaurant", "cafeorcoffeeshop", "barorpub", "bakery", "foodestablishment", "localbusiness",
