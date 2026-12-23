@@ -42,6 +42,12 @@ public struct SharedCollection: Codable, Equatable, Identifiable, Sendable {
     var isServerWaiting = false
     /// The server's latest keys were refused, so others may be using some that this phone doesn't have.
     var hasRefusedKeys = false
+    /// The server doesn't know this collection, or doesn't say why it has nothing. That may pass, so everything stays, unchanged.
+    public internal(set) var isMissing = false
+    /// The person wants to see pictures from links that others added. Loading one tells its site that they're looking.
+    public var showsPictures = false
+    /// How many times in a row. It may pass, so the person hears of it only when it lasts.
+    var timesRefused = 0
     /// Too much came before the keys did. Fetch it all again once they're here.
     var hasSkipped = false
 
@@ -76,9 +82,9 @@ public struct SharedCollection: Codable, Equatable, Identifiable, Sendable {
         let at: Date
     }
 
-    public init(_ access: SharedAccess, device: SharedID, startedFrom: UUID? = nil) {
+    public init(_ access: SharedAccess, device: SharedID, startedFrom: UUID? = nil, file: UUID = UUID()) {
         id = access.collection
-        file = UUID()
+        self.file = file
         self.device = device
         self.startedFrom = startedFrom
     }
@@ -181,6 +187,7 @@ extension SharedCollection {
         if status == .left { return SharedOutcome(next: .leaveAgain) }
         if status == .ended, access.isOwner { return SharedOutcome(next: .stopAgain) }
         guard status == .active else { return SharedOutcome() }
+        isMissing = false
         var outcome = SharedOutcome(refused: page.broken)
 
         if page.keyNumber < access.keyNumber {

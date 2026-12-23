@@ -91,6 +91,11 @@ extension SharedCollection {
         contents(for: access).saves.values.sorted { ($0.number, $0.id.text) < ($1.number, $1.id.text) }
     }
 
+    /// The picture to load for a save, if any. Its address comes from whoever added it.
+    public func picture(for save: SharedSave, _ access: SharedAccess) -> URL? {
+        save.addedBy == access.me.id || showsPictures ? save.content.imageURL : nil
+    }
+
     /// Saves of the same post together, because two people may both have added it. Removing one means removing them all.
     public func posts(for access: SharedAccess) -> [[SharedSave]] {
         var posts: [[SharedSave]] = [], places: [String: Int] = [:]

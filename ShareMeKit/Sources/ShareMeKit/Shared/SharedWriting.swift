@@ -4,7 +4,7 @@ extension SharedCollection {
     /// Makes a change here at once and leaves it to be sent. Use through `SharedStore.update`, which stores it, with its
     /// count, before anyone can send it.
     public mutating func write(_ record: SharedRecord, as access: SharedAccess, source: UUID? = nil) throws {
-        guard status == .active, !isReadOnly, access.collection == id else { throw SharedError.notAllowed }
+        guard status == .active, !isReadOnly, !isMissing, access.collection == id else { throw SharedError.notAllowed }
         var record = try record.cleaned()
         if case .save(let id, let content) = record { record = .save(id, try content.fitted().content) }
         let now = contents(for: access)
@@ -106,7 +106,7 @@ extension SharedCollection {
         guard access.isOwner, access.collection == id, status == .active, !isReadOnly, !people.contains(access.owner) else { throw SharedError.notAllowed }
         // After a restore, only to finish what was begun before: another of the owner's phones may know of a later change.
         guard isUpToDate(access), !isServerWaiting || access.pending != nil, let known = access.change else { throw SharedError.notReady }
-        let present = known.members.union(entries.values.map(\.author).filter { isNewcomer($0, known) })
+        let present = present(access)
         let people = people.union(access.pending?.departed.keys.map { $0 } ?? [])
         let stays = present.intersection(serverMembers).subtracting(people).union([access.owner])
         let strangers = serverMembers.subtracting(present)
@@ -128,6 +128,12 @@ extension SharedCollection {
     public func repeatedKeyChange(_ access: SharedAccess) throws -> SharedRemoval {
         guard access.isOwner, access.collection == id, let known = access.change else { throw SharedError.notAllowed }
         return try removal(known, leaves: Set(known.departed.keys), strangers: [], isRepeat: true, access)
+    }
+
+    /// Lets the server's list be compared with the people known here.
+    func present(_ access: SharedAccess) -> Set<SharedID> {
+        guard let change = access.change else { return [access.me.id] }
+        return change.members.union(entries.values.map(\.author).filter { isNewcomer($0, change) })
     }
 
     private func removal(_ change: SharedKeyChange, leaves: Set<SharedID>, strangers: Set<SharedID>, isRepeat: Bool, _ access: SharedAccess) throws -> SharedRemoval {
