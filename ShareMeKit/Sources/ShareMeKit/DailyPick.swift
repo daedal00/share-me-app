@@ -101,6 +101,11 @@ public enum DailyPick {
         !isLinkOnly || hasPicture || !TextTools.trimmed(note ?? "").isEmpty
     }
 
+    /// A picture that came without words, and that nobody has named yet.
+    public static func isUnnamedPicture(title: String, text: String) -> Bool {
+        title == InboxEntry.pictureTitle && TextTools.trimmed(text).isEmpty
+    }
+
     /// How many saves could come up, now or once they've rested.
     public static func count(in candidates: [Rediscovery.Candidate], leavingOut: Set<UUID> = [], now: Date = Date(), calendar: Calendar = .current) -> Int {
         candidates.filter { !$0.isDone && !leavingOut.contains($0.id) && !hasPlan($0, now: now, calendar: calendar) }.count
@@ -183,8 +188,8 @@ extension DailyPick {
         let facts = facts(of: item).joined(separator: ", ").capitalizingFirst
         let saved = "Saved \(SavedDate.phrase(savedAt, now: choice.date, calendar: calendar))"
         let collected = collection.map(TextTools.trimmed).flatMap { $0.isEmpty ? nil : "In \($0)" }
-        if glance.isLinkOnly {
-            // "Instagram reel" says little, so the person's own words go first.
+        if glance.isLinkOnly || isUnnamedPicture(title: item.title, text: item.rawText) {
+            // "Instagram reel" and "Picture" say little, so the person's own words go first.
             let own = TextTools.lines(note ?? "").first.map { TextTools.truncated($0, limit: 70) }
             return Words(title: own ?? name, body: [own == nil ? nil : name, collected, saved].compactMap { $0 }.joined(separator: " · "))
         }

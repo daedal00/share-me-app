@@ -104,7 +104,7 @@ enum DailyAlerts {
 @MainActor
 private struct Library {
     let candidates: [Rediscovery.Candidate]
-    /// Still being read, just deleted, or only a link that nobody would recognize.
+    /// Still being read, just deleted, or only a link or a lost picture that nobody would recognize.
     let leftOut: Set<UUID>
     private let items: [UUID: Item]
 
@@ -113,7 +113,8 @@ private struct Library {
         candidates = all.map(\.candidate)
         leftOut = Set(all.filter { item in
             item.status == .pending || item.id == UndoableDelete.pendingID
-                || !DailyPick.isRecognizable(isLinkOnly: item.isLinkOnly, hasPicture: item.imageURLString != nil, note: item.note)
+                || !DailyPick.isRecognizable(isLinkOnly: item.isLinkOnly || DailyPick.isUnnamedPicture(title: item.title, text: item.rawText),
+                                             hasPicture: item.imageURLString != nil, note: item.note)
         }.map(\.id))
         items = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }

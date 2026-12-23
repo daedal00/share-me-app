@@ -16,6 +16,7 @@ final class ShareMeUITests: XCTestCase {
     /// What was on screen when a test failed, next to the other pictures.
     override func record(_ issue: XCTIssue) {
         snapshot("failed-" + name.filter { $0.isLetter || $0.isNumber })
+        print("XCTest issue recorded, failed or not: \(name): \(issue.compactDescription)")
         super.record(issue)
     }
 
@@ -585,7 +586,7 @@ final class ShareMeUITests: XCTestCase {
         let question = app.staticTexts["dailyPickQuestion"]
         XCTAssertTrue(question.waitForExistence(timeout: 8))
         sleep(1)
-        snapshot("design-\(mode)-30-daily-pick-question")
+        snapshot("design-\(mode)-33-daily-pick-question")
         app.buttons["turnOnDailyPick"].tap()
         XCTAssertTrue(question.waitForNonExistence(timeout: 5))
         app.buttons["Settings"].tap()
@@ -594,7 +595,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertEqual(daily.value as? String, "1")
         XCTAssertTrue(app.descendants(matching: .any)["dailyPickTime"].firstMatch.exists)
         sleep(1)
-        snapshot("design-\(mode)-31-daily-pick-settings")
+        snapshot("design-\(mode)-34-daily-pick-settings")
     }
 
     func testPlanningAndPlaying() {

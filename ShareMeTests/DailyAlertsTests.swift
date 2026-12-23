@@ -57,6 +57,20 @@ final class DailyAlertsTests: XCTestCase {
         XCTAssertEqual(DailyAlerts.supply(in: library.context), .enough)
     }
 
+    func testAPictureKeptOnThePhoneCounts() async throws {
+        let picture = add(InboxEntry.pictureTitle)
+        (picture.rawText, picture.platform) = ("", .text)
+        XCTAssertEqual(DailyAlerts.supply(in: library.context), .nothing, "its picture is gone")
+        picture.imageURLString = Item.ownPicture
+        XCTAssertEqual(DailyAlerts.supply(in: library.context), .little)
+        XCTAssertEqual(DailyAlerts.example(in: library.context)?.title, "Picture")
+
+        let reel = add("Reel from Instagram", link: true)
+        reel.imageURLString = Item.ownPicture
+        for number in 1...3 { add("Photocard \(number)") }
+        XCTAssertEqual(DailyAlerts.supply(in: library.context), .enough)
+    }
+
     func testSomethingElseIsNotOfferedAgain() async throws {
         let first = add("Chrome French tips"), second = add("Photocard binder")
         AppConfig.dailyOffers = [.init(id: first.id, date: .now.addingTimeInterval(-60))]

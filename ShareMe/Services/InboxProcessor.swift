@@ -21,15 +21,17 @@ final class InboxProcessor {
     private let saver: LibrarySaver
     private let undoableDelete: UndoableDelete?
     private let inbox: SharedInbox
+    private let pictures: ImageStore
     private let network: NetworkStatus
     private let pipeline: ExtractionPipeline
 
     init(deepReader: DeepReader?, saver: LibrarySaver, undoableDelete: UndoableDelete? = nil, inbox: SharedInbox = AppConfig.inbox,
-         network: NetworkStatus? = nil, pipeline: ExtractionPipeline = ExtractionPipeline(), attempts: ReadAttempts? = nil) {
+         pictures: ImageStore = .shared, network: NetworkStatus? = nil, pipeline: ExtractionPipeline = ExtractionPipeline(), attempts: ReadAttempts? = nil) {
         self.deepReader = deepReader
         self.saver = saver
         self.undoableDelete = undoableDelete
         self.inbox = inbox
+        self.pictures = pictures
         self.network = network ?? NetworkStatus()
         self.pipeline = pipeline
         let folder = AppConfig.isUITesting ? FileManager.default.temporaryDirectory : URL.applicationSupportDirectory
@@ -53,7 +55,8 @@ final class InboxProcessor {
     private func importShares(into context: ModelContext) {
         let unreadable = inbox.unreadable()
         if !unreadable.isEmpty { Logger.library.error("\(unreadable.count) shares can’t be read, and stay in the inbox") }
-        let entries = inbox.entries()
+        inbox.removeStrayPictures()
+        var entries = inbox.entries()
         // If the library can't be read, everything would look new and be saved twice.
         guard !entries.isEmpty, let library = try? context.fetch(FetchDescriptor<Item>()) else { return }
         var byID = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -61,6 +64,8 @@ final class InboxProcessor {
         var byPost = Dictionary(posts, uniquingKeysWith: { first, _ in first })
         var byReel = Dictionary(library.compactMap { item in item.reelID.map { ($0, item) } }, uniquingKeysWith: { first, _ in first })
         var new: [(item: Item, isRead: Bool)] = []
+        /// Shares whose picture couldn't be copied. They wait in the inbox, whole, for the next time.
+        var held = Set<UUID>()
 
         for entry in entries where unsaved[entry.id] != entry {
             // A short link the extension has already followed is known by the post it led to.
@@ -73,7 +78,14 @@ final class InboxProcessor {
                 item.reelID = item.reelID ?? entry.reelID
                 saveAgain(item, input: entry.input, note: entry.note, category: entry.categoryOverride, at: entry.createdAt, in: context)
             } else {
+                let hasPicture: Bool
+                do { hasPicture = try copyPicture(of: entry) } catch {
+                    Logger.library.error("A shared picture can’t be copied, and stays in the inbox")
+                    held.insert(entry.id)
+                    continue
+                }
                 let made = Self.item(from: entry)
+                if hasPicture { made.item.imageURLString = Item.ownPicture }
                 context.insert(made.item)
                 Self.count(made.item)
                 new.append(made)
@@ -84,6 +96,7 @@ final class InboxProcessor {
             unsaved[entry.id] = entry
         }
 
+        entries.removeAll { held.contains($0.id) }
         if saver.save(context) {
             entries.forEach(inbox.removeIfUnchanged)
             unsaved = [:]
@@ -99,16 +112,27 @@ final class InboxProcessor {
         }
     }
 
+    private func copyPicture(of entry: InboxEntry) throws -> Bool {
+        guard let picture = try inbox.picture(for: entry) else { return false }
+        try pictures.keep(picture, for: entry.id)
+        return true
+    }
+
     private static func count(_ item: Item) {
         if !PracticeRecipe.matches(item.rawText) { AppConfig.savesMade += 1 }
+    }
+
+    private static func title(for entry: InboxEntry, link: URL?) -> String {
+        if entry.isOnlyPicture { return InboxEntry.pictureTitle }
+        if entry.reelID != nil, link == nil, entry.input.text == nil { return "Reel from Instagram" }
+        return placeholderTitle(for: entry.input)
     }
 
     private static func item(from entry: InboxEntry) -> (item: Item, isRead: Bool) {
         let link = entry.parsed?.sourceURL ?? entry.input.url
         let item = Item(id: entry.id, createdAt: entry.createdAt, category: entry.categoryOverride ?? .idea,
                         platform: entry.platform ?? SourcePlatform.detect(from: link),
-                        title: entry.reelID != nil && link == nil && entry.input.text == nil ? "Reel from Instagram" : placeholderTitle(for: entry.input),
-                        sourceURL: link, note: entry.note)
+                        title: title(for: entry, link: link), sourceURL: link, note: entry.note)
         item.reelID = entry.reelID
         item.categoryIsChosen = entry.categoryOverride != nil
         guard let parsed = entry.parsed else {
@@ -162,23 +186,32 @@ final class InboxProcessor {
         }
     }
 
-    /// Adds something pasted or typed inside the app.
-    func add(_ input: ShareInput, into context: ModelContext) {
+    /// Adds something pasted or typed inside the app, or a picture chosen there. False if the picture couldn't be
+    /// stored: then nothing was added.
+    @discardableResult
+    func add(_ input: ShareInput, picture: Data? = nil, into context: ModelContext) -> Bool {
         let normalized = input.normalized()
         if let existing = Self.existing(normalized.url, in: context) {
             saveAgain(existing, input: normalized, note: nil, category: nil, at: .now, in: context)
             saver.save(context)
-            return
+            return true
         }
-        let entry = InboxEntry(input: normalized)
+        // With a link, the picture is only a preview of the post.
+        let picture = normalized.url == nil ? picture : nil
+        let entry = InboxEntry(input: normalized, hasPicture: picture != nil)
+        if let picture {
+            do { try pictures.keep(picture, for: entry.id) } catch { return false }
+        }
         let item = Self.item(from: entry).item
+        if picture != nil { item.imageURLString = Item.ownPicture }
         context.insert(item)
         Self.count(item)
-        if !saver.save(context), (try? inbox.save(entry)) != nil {
+        if !saver.save(context), (try? inbox.save(entry, picture: picture)) != nil {
             // Survives the app being closed. The next drain sees it's already here.
             unsaved[entry.id] = entry
         }
         process(item, in: context)
+        return true
     }
 
     /// Reads the post again because the person asked to.

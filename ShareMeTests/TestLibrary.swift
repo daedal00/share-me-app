@@ -1,4 +1,6 @@
+import ImageIO
 import SwiftData
+import UIKit
 import XCTest
 import ShareMeKit
 @testable import ShareMe
@@ -41,7 +43,7 @@ final class TestLibrary {
     var context: ModelContext { container.mainContext }
 
     /// `unfinished` are readings that crashed the app at earlier launches.
-    init(unfinished: [UUID] = []) throws {
+    init(unfinished: [UUID] = [], pictures: ImageStore = .shared) throws {
         for id in unfinished { ReadAttempts(file: readsFile).began(id) }
         container = try LibraryStore.openInMemory()
         let disk = disk
@@ -50,7 +52,7 @@ final class TestLibrary {
             try context.save()
         }
         undoableDelete = UndoableDelete(saver: saver)
-        processor = InboxProcessor(deepReader: nil, saver: saver, undoableDelete: undoableDelete, inbox: inbox,
+        processor = InboxProcessor(deepReader: nil, saver: saver, undoableDelete: undoableDelete, inbox: inbox, pictures: pictures,
                                    network: network, pipeline: ExtractionPipeline(fetcher: web), attempts: ReadAttempts(file: readsFile))
         // Otherwise a failed save could be repaired behind the test's back.
         container.mainContext.autosaveEnabled = false
@@ -72,6 +74,31 @@ final class TestLibrary {
 }
 
 enum Sample {
+    /// A photo with a place and a camera in it, as a phone takes them: stored on its side, and marked so.
+    static func photo(width: Int = 3000, height: Int = 2000) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { context in
+            UIColor.systemPink.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        let result = NSMutableData()
+        let destination = CGImageDestinationCreateWithData(result as CFMutableData, "public.jpeg" as CFString, 1, nil)!
+        let properties: [CFString: Any] = [
+            kCGImagePropertyOrientation: 6,
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 40.7, kCGImagePropertyGPSLatitudeRef: "N",
+                                            kCGImagePropertyGPSLongitude: 73.9, kCGImagePropertyGPSLongitudeRef: "W"] as [CFString: Any],
+            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Phone"] as [CFString: Any],
+        ]
+        CGImageDestinationAddImage(destination, image.cgImage!, properties as CFDictionary)
+        CGImageDestinationFinalize(destination)
+        return result as Data
+    }
+
+    static func properties(_ picture: Data) -> [CFString: Any] {
+        CGImageSourceCreateWithData(picture as CFData, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] } ?? [:]
+    }
+
     static let link = URL(string: "https://example.com/lemon-bars")!
     static let recipePage = LinkMetadata(
         url: link, title: "Lemon Bars", description: "Our best lemon bars.",

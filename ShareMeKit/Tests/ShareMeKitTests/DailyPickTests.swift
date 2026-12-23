@@ -238,6 +238,19 @@ final class DailyPickTests: XCTestCase {
         XCTAssertTrue(DailyPick.isRecognizable(isLinkOnly: false, hasPicture: false, note: nil))
     }
 
+    func testAPictureWithoutWordsIsCalledByItsNote() {
+        let picture = ParsedItem(category: .place, title: InboxEntry.pictureTitle, platform: .text)
+        XCTAssertTrue(DailyPick.isUnnamedPicture(title: picture.title, text: picture.rawText))
+        XCTAssertFalse(DailyPick.isUnnamedPicture(title: "Milky nails", text: ""))
+        XCTAssertFalse(DailyPick.isUnnamedPicture(title: picture.title, text: "Almond, milky pink"))
+        let choice = DailyPick.Choice(id: UUID(), date: date(25, 16, 30), reason: .weekend)
+        func words(_ note: String?) -> DailyPick.Words {
+            DailyPick.words(for: picture, savedAt: date(3), note: note, choice: choice, calendar: calendar())
+        }
+        XCTAssertEqual(words("Nails for the wedding"), .init(title: "Nails for the wedding", body: "Picture · Saved Dec 3"))
+        XCTAssertEqual(words(nil), .init(title: "Picture", body: "Saved Dec 3"), "not a question about the weekend")
+    }
+
     func testCountsWhatCouldComeUp() {
         let items = saves(.idea, 3) + [Candidate(category: .idea, savedAt: date(21)), Candidate(category: .idea, savedAt: date(1), isDone: true),
                                        Candidate(category: .trip, savedAt: date(1), plannedFor: date(26))]
