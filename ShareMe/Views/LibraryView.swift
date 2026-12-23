@@ -134,6 +134,7 @@ struct LibraryView: View {
             Button { showingSettings = true } label: { BarIcon(symbol: "gearshape", look: look) }
                 .accessibilityLabel("Settings")
         }
+        .withoutGlass()
     }
 
     private var library: some View {

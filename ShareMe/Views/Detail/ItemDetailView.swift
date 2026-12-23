@@ -223,21 +223,15 @@ struct ItemDetailView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        // One capsule for both. iOS 26 draws it for a group.
-        if #available(iOS 26.0, *) {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+        // One capsule for both.
+        ToolbarItem(placement: .topBarTrailing) {
+            HStack(spacing: 0) {
                 favorite
                 more
             }
-        } else {
-            ToolbarItem(placement: .topBarTrailing) {
-                HStack(spacing: 0) {
-                    favorite
-                    more
-                }
-                .background(barLook.map { AnyShapeStyle(BarIcon.backing($0)) } ?? AnyShapeStyle(.regularMaterial), in: .capsule)
-            }
+            .background { BarBacking(shape: Capsule(), look: barLook) }
         }
+        .withoutGlass()
         ToolbarItemGroup(placement: .keyboard) {
             Spacer()
             Button("Done") { noteFocused = false }

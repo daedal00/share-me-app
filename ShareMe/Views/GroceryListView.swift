@@ -73,7 +73,7 @@ struct GroceryListView: View {
                             .disabled(done.isEmpty)
                         Button(role: .destructive) { remove { _ in true } } label: { Label("Clear All", systemImage: "trash") }
                     } label: {
-                        BarIcon(symbol: "ellipsis", look: nil, resting: .panel)
+                        BarIcon(symbol: "ellipsis", look: nil, isInSheet: true)
                     }
                     .accessibilityLabel("List Options")
                     .disabled(entries.isEmpty)

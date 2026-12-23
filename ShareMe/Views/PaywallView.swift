@@ -89,7 +89,7 @@ struct PaywallView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { BarIcon(symbol: "xmark", look: nil, resting: .panel) }
+                    Button { dismiss() } label: { BarIcon(symbol: "xmark", look: nil, isInSheet: true) }
                         .accessibilityLabel("Close")
                         .accessibilityIdentifier("closePaywall")
                 }
