@@ -7,6 +7,8 @@ public struct Glance: Equatable, Sendable {
     public enum Cover: Equatable, Sendable {
         case words([String])
         case map(latitude: Double, longitude: Double)
+        /// Its name, with `placeLine` below. A city alone would make two places in it look the same.
+        case place
         case price(String, store: String?)
         case route([String])
         case title(String)
@@ -19,6 +21,8 @@ public struct Glance: Equatable, Sendable {
     public let paper: Paper
     /// Short enough to set large.
     public let name: String
+    /// "Café · Brooklyn".
+    public let placeLine: String?
     /// Only a link was saved, and the post's own words never came with it.
     public let isLinkOnly: Bool
     public let ingredientCount: Int
@@ -39,6 +43,8 @@ public struct Glance: Equatable, Sendable {
         ingredientCount = ingredients.count
         ingredientLine = names.count < 2 ? nil : names.prefix(8).joined(separator: ", ").capitalizingFirst
         time = item.category == .recipe ? details.recipe?.totalTime : nil
+        let line = [details.place?.kind, details.place?.city].compactMap { $0.map(TextTools.trimmed) }.filter { !$0.isEmpty }.joined(separator: " · ")
+        placeLine = item.category == .place && !line.isEmpty ? line : nil
         servings = item.category == .recipe ? details.recipe?.servings : nil
 
         if isLinkOnly {
@@ -56,10 +62,8 @@ public struct Glance: Equatable, Sendable {
         case .place:
             if let latitude = details.place?.latitude, let longitude = details.place?.longitude {
                 cover = .map(latitude: latitude, longitude: longitude)
-            } else if let city = details.place?.city, !city.isEmpty {
-                cover = .words([city])
             } else {
-                cover = .title(shortTitle)
+                cover = .place
             }
         case .product:
             cover = details.product?.price.map { .price($0, store: details.product?.store) } ?? .title(shortTitle)

@@ -16,9 +16,9 @@ final class FeatureFlagTests: XCTestCase {
     /// What someone gets from the App Store before our service has said anything, or if there isn't one.
     func testReleaseDefaults() {
         let release = FeatureSet(build: .release)
-        XCTAssertEqual(Feature.allCases.filter { !release.isOn($0) }, [.instagram, .pro, .welcomeOffer, .suggestions, .sharedCollections])
+        XCTAssertEqual(Feature.allCases.filter { !release.isOn($0) }, [.instagram, .pro, .welcomeOffer, .suggestions, .interests, .sharedCollections])
         XCTAssertEqual(FeatureSet(), release, "forgetting to say which build it is must not turn anything on")
-        XCTAssertEqual(Feature.allCases.filter { !FeatureSet(build: .development).isOn($0) }, [.welcomeOffer, .suggestions, .sharedCollections])
+        XCTAssertEqual(Feature.allCases.filter { !FeatureSet(build: .development).isOn($0) }, [.welcomeOffer, .suggestions, .interests, .sharedCollections])
     }
 
     func testOnlyOurServiceTurnsThemOnInRelease() {

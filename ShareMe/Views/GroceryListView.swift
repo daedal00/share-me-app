@@ -10,6 +10,8 @@ struct GroceryListView: View {
     @FocusState private var isTyping: Bool
     @State private var newItem = ""
     @State private var exportMessage: String?
+    @State private var barBottom: CGFloat = 0
+    @State private var titleIsPast = false
 
     private func rows(checked: Bool) -> [GroceryList.Row] {
         GroceryList.rows(from: entries.filter { $0.isChecked == checked }.map { GroceryList.Entry(id: $0.id, text: $0.text) })
@@ -25,10 +27,20 @@ struct GroceryListView: View {
         NavigationStack {
             let open = rows(checked: false)
             let done = rows(checked: true)
+            let barBottom = barBottom
             List {
+                // In line with everything below it, which the system's large title isn't.
+                Text("Groceries")
+                    .font(.display(.largeTitle))
+                    .foregroundStyle(Color.ink)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, 4)
+                    .padding(.bottom, 6)
+                    .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY <= barBottom } action: { titleIsPast = $0 }
+                    .modifier(PlainRow())
                 VStack(alignment: .leading, spacing: 14) {
                     if !recipes.isEmpty { Text("For \(recipes)").foregroundStyle(Color.inkSecondary) }
-                    TextField("Add an item", text: $newItem)
+                    TextField("Add an item", text: $newItem, prompt: .hint("Add an item"))
                         .submitLabel(.done)
                         .onSubmit(add)
                         .focused($isTyping)
@@ -51,6 +63,13 @@ struct GroceryListView: View {
             }
             .listStyle(.plain)
             .background(Color.page)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { self.barBottom = $0 }
+            .overlay(alignment: .top) {
+                // Solid behind the bar, so rows don't show through it.
+                Color.page.ignoresSafeArea(edges: .top).frame(height: 0)
+                    .overlay(alignment: .bottom) { if titleIsPast { Hairline() } }
+                    .allowsHitTesting(false)
+            }
             .animation(.snappy, value: entries.map(\.isChecked))
             .overlay {
                 if entries.isEmpty {
@@ -60,7 +79,12 @@ struct GroceryListView: View {
                 }
             }
             .navigationTitle("Groceries")
+            .navigationBarTitleDisplayMode(.inline)
+            .modifier(ClearBar(scheme: nil))
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("Groceries").font(.headline).foregroundStyle(Color.ink).opacity(titleIsPast ? 1 : 0).accessibilityHidden(!titleIsPast)
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
@@ -73,7 +97,7 @@ struct GroceryListView: View {
                             .disabled(done.isEmpty)
                         Button(role: .destructive) { remove { _ in true } } label: { Label("Clear All", systemImage: "trash") }
                     } label: {
-                        BarIcon(symbol: "ellipsis", look: nil, resting: .panel)
+                        BarIcon(symbol: "ellipsis", look: nil, isInSheet: true)
                     }
                     .accessibilityLabel("List Options")
                     .disabled(entries.isEmpty)

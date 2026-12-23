@@ -68,24 +68,26 @@ struct RecipeEditor: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            Form {
-                importSection
-                ingredientsSection
-                stepsSection
-                Section {
-                    LabeledContent("Servings") { shortField("Servings", text: $draft.servings, field: .servings) }
-                    LabeledContent("Time") { shortField("Time", text: $draft.time, field: .time) }
-                }
-                if !leftOut.isEmpty {
-                    Section {
-                        Text(leftOut.joined(separator: "\n")).foregroundStyle(Color.inkSecondary).textSelection(.enabled)
-                    } header: {
-                        Text("Left Out")
-                    } footer: {
-                        Text("These lines didn’t look like an ingredient or a step, and won’t be saved. Copy anything you need.")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    importRows
+                    ingredients
+                    steps
+                    ActionRow {
+                        shortField("Servings", text: $draft.servings, field: .servings)
+                        shortField("Time", text: $draft.time, field: .time)
+                    }
+                    .padding(.top, Metrics.sectionGap)
+                    if !leftOut.isEmpty {
+                        PageSection("Left Out") {
+                            Text(leftOut.joined(separator: "\n")).textSelection(.enabled)
+                            note("These lines didn’t look like an ingredient or a step, and won’t be saved. Copy anything you need.")
+                        }
                     }
                 }
+                .modifier(EditorPage())
             }
+            .background(Color.page)
             .scrollDismissesKeyboard(.interactively)
             .onAppear {
                 if path.isEmpty, draft.recipe.isEmpty, !isReading { focused = .ingredients }
@@ -133,67 +135,61 @@ struct RecipeEditor: View {
 
     // MARK: Sections
 
-    private var importSection: some View {
-        Section {
-            NavigationLink(value: Page.paste) { Label("Paste Recipe", systemImage: "doc.on.clipboard") }
+    private var importRows: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            NavigationLink(value: Page.paste) { OptionLabel(text: "Paste Recipe", symbol: "doc.on.clipboard") }
+                .buttonStyle(.option)
             PhotosPicker(selection: $screenshots, maxSelectionCount: Self.maximumScreenshots, selectionBehavior: .ordered, matching: .images) {
-                if isReading {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("Reading…")
-                    }
-                } else {
-                    Label("Choose Screenshots", systemImage: "camera.viewfinder")
-                }
+                OptionLabel(text: isReading ? "Reading…" : "Choose Screenshots", symbol: "photo")
             }
+            .buttonStyle(.option)
             .disabled(isReading)
-        } footer: {
             if let screenshotProblem {
-                Text(screenshotProblem).foregroundStyle(.red).accessibilityIdentifier("screenshotProblem")
+                ProblemLabel(screenshotProblem).accessibilityIdentifier("screenshotProblem").padding(.top, 10)
             } else if hasUnsplitText {
-                Text("The text you pasted hasn’t been split yet, so it won’t be saved.")
+                note("The text you pasted hasn’t been split yet, so it won’t be saved.").padding(.top, 10)
             }
         }
     }
 
-    private var ingredientsSection: some View {
-        Section {
-            TextField("chicken thighs", text: $draft.ingredients, axis: .vertical)
+    private var ingredients: some View {
+        PageSection("Ingredients") {
+            TextField("chicken thighs", text: $draft.ingredients, prompt: .hint("chicken thighs"), axis: .vertical)
                 .lineLimit(lines)
                 .textInputAutocapitalization(.never)
                 .focused($focused, equals: .ingredients)
                 .accessibilityLabel("Ingredients, one on each line")
                 .accessibilityIdentifier("recipeIngredients")
-        } header: {
-            Text("Ingredients")
-        } footer: {
-            if item.servingsScale == 1 {
-                Text("One ingredient on each line. Amounts are optional.")
-            } else {
-                Text("One ingredient on each line, with the amounts for 1×. The recipe page is showing \(item.servingsScale.formatted())×.")
-            }
+                .fieldStyle(isFocused: focused == .ingredients)
+            note(item.servingsScale == 1 ? "One ingredient on each line. Amounts are optional."
+                 : "One ingredient on each line, with the amounts for 1×. The recipe page is showing \(item.servingsScale.formatted())×.")
         }
     }
 
-    private var stepsSection: some View {
-        Section {
-            TextField("Sear the chicken.", text: $draft.steps, axis: .vertical)
+    private var steps: some View {
+        PageSection("Steps") {
+            TextField("Sear the chicken.", text: $draft.steps, prompt: .hint("Sear the chicken."), axis: .vertical)
                 .lineLimit(lines)
                 .focused($focused, equals: .steps)
                 .accessibilityLabel("Steps, one on each line")
                 .accessibilityIdentifier("recipeSteps")
-        } header: {
-            Text("Steps")
-        } footer: {
-            Text("Start each step on a new line. They’re numbered for you.")
+                .fieldStyle(isFocused: focused == .steps)
+            note("Start each step on a new line. They’re numbered for you.")
         }
     }
 
     private func shortField(_ name: String, text: Binding<String>, field: Field) -> some View {
-        TextField("Optional", text: text)
-            .multilineTextAlignment(.trailing)
-            .focused($focused, equals: field)
-            .accessibilityLabel(name)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(name).font(.headline).foregroundStyle(Color.ink).accessibilityHidden(true) // the field says it
+            TextField("Optional", text: text, prompt: .hint("Optional"))
+                .focused($focused, equals: field)
+                .accessibilityLabel(name)
+                .fieldStyle(isFocused: focused == field)
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Actions
@@ -259,29 +255,36 @@ private struct PasteRecipePage: View {
     private static let explanation = "\(AppInfo.name) couldn’t tell the ingredients from the steps. Put a line that says Ingredients above the ingredients and one that says Steps above the steps, then try again."
 
     var body: some View {
-        Form {
-            Section {
-                TextField("Paste or type the whole recipe", text: $text, axis: .vertical)
-                    .lineLimit(typeSize.isAccessibilitySize ? 2...4 : 6...10)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .focused($focused)
-                    .accessibilityLabel("Whole recipe")
-                    .accessibilityIdentifier("pastedRecipe")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("Paste or type the whole recipe", text: $text, prompt: .hint("Paste or type the whole recipe"), axis: .vertical)
+                        .lineLimit(typeSize.isAccessibilitySize ? 2...4 : 6...10)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focused)
+                        .accessibilityLabel("Whole recipe")
+                        .accessibilityIdentifier("pastedRecipe")
+                        .fieldStyle(isFocused: focused)
+                    if cannotSplit {
+                        ProblemLabel(Self.explanation).accessibilityIdentifier("splitProblem")
+                    } else {
+                        Text("From a comment, a website or your notes. You can correct the ingredients and steps before saving.")
+                            .font(.footnote)
+                            .foregroundStyle(Color.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 PasteButton(payloadType: String.self) { strings in
                     guard let first = strings.first else { return }
                     text = text.isEmpty ? first : text + "\n" + first
                 }
                 .pasteStyle()
                 .labelStyle(.titleAndIcon)
-            } footer: {
-                if cannotSplit {
-                    Text(Self.explanation).foregroundStyle(.red).accessibilityIdentifier("splitProblem")
-                } else {
-                    Text("From a comment, a website or your notes. You can correct the ingredients and steps before saving.")
-                }
             }
+            .modifier(EditorPage())
         }
+        .background(Color.page)
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Paste Recipe")
         .navigationBarTitleDisplayMode(.inline)
@@ -299,5 +302,17 @@ private struct PasteRecipePage: View {
             }
         }
         .onDisappear { cannotSplit = false }
+    }
+}
+
+/// Like the rest of the app, and as wide as text should get.
+private struct EditorPage: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(Color.ink)
+            .padding(.horizontal, Metrics.margin)
+            .padding(.vertical, 12)
+            .frame(maxWidth: Metrics.textWidth, alignment: .leading)
+            .frame(maxWidth: .infinity)
     }
 }

@@ -9,33 +9,42 @@ public struct InboxEntry: Codable, Hashable, Identifiable, Sendable {
     public var categoryOverride: ItemCategory?
     /// Where it came from, when there's no link to tell.
     public var platform: SourcePlatform?
+    /// A picture was shared, not a link to one. It waits in a file beside this one.
+    public var hasPicture: Bool
     /// Filled in when the extension had time to parse before closing.
     public var parsed: ParsedItem?
 
     public init(id: UUID = UUID(), createdAt: Date = Date(), input: ShareInput, note: String? = nil,
-                categoryOverride: ItemCategory? = nil, platform: SourcePlatform? = nil, parsed: ParsedItem? = nil) {
+                categoryOverride: ItemCategory? = nil, platform: SourcePlatform? = nil, hasPicture: Bool = false, parsed: ParsedItem? = nil) {
         self.id = id
         self.createdAt = createdAt
         self.input = input
         self.note = note
         self.categoryOverride = categoryOverride
         self.platform = platform
+        self.hasPicture = hasPicture
         self.parsed = parsed
     }
 }
 
 extension InboxEntry {
+    /// What a picture without words is called until someone names it.
+    public static let pictureTitle = "Picture"
+
+    public var isOnlyPicture: Bool { hasPicture && input.url == nil && TextTools.trimmed(input.text ?? "").isEmpty }
+
     /// Files can wait here across an update. If one part no longer decodes, the rest still gets saved.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         func value<T: Decodable>(_ key: CodingKeys) -> T? { try? container.decode(T.self, forKey: key) }
         self.init(id: try container.decode(UUID.self, forKey: .id), createdAt: value(.createdAt) ?? Date(),
                   input: try container.decode(ShareInput.self, forKey: .input), note: value(.note),
-                  categoryOverride: value(.categoryOverride), platform: value(.platform), parsed: value(.parsed))
+                  categoryOverride: value(.categoryOverride), platform: value(.platform), hasPicture: value(.hasPicture) ?? false,
+                  parsed: value(.parsed))
     }
 }
 
-/// File-based queue in the App Group container: one JSON file per share. The extension and
+/// File-based queue in the App Group container: one JSON file per share, and its picture if it had one. The extension and
 /// the app never write the same file at the same time, and nothing needs a database lock.
 public struct SharedInbox: Sendable {
     public let directory: URL
@@ -63,15 +72,44 @@ public struct SharedInbox: Sendable {
         directory.appendingPathComponent("\(id.uuidString).json")
     }
 
-    public func save(_ entry: InboxEntry) throws {
+    /// The picture goes first: until the entry is there too, nobody looks for it. Saving an entry again without
+    /// its picture leaves that as it is.
+    public func save(_ entry: InboxEntry, picture: Data? = nil) throws {
+        if let picture { try write(picture, to: pictureURL(for: entry.id)) }
+        do { try write(encoder.encode(entry), to: fileURL(for: entry.id)) } catch {
+            if picture != nil { try? FileManager.default.removeItem(at: pictureURL(for: entry.id)) }
+            throw error
+        }
+    }
+
+    private func write(_ data: Data, to file: URL) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let data = try encoder.encode(entry)
         #if os(iOS)
         // Encrypted whenever the phone is locked.
-        try data.write(to: fileURL(for: entry.id), options: [.atomic, .completeFileProtection])
+        try data.write(to: file, options: [.atomic, .completeFileProtection])
         #else
-        try data.write(to: fileURL(for: entry.id), options: .atomic)
+        try data.write(to: file, options: .atomic)
         #endif
+    }
+
+    public func pictureURL(for id: UUID) -> URL { directory.appendingPathComponent("\(id.uuidString).jpg") }
+
+    /// Nil if there's none. Throws if there is one that can't be read right now, so it isn't taken for gone.
+    public func picture(for entry: InboxEntry) throws -> Data? {
+        let file = pictureURL(for: entry.id)
+        guard entry.hasPicture, FileManager.default.fileExists(atPath: file.path) else { return nil }
+        return try Data(contentsOf: file)
+    }
+
+    /// Clears pictures left when the share sheet was stopped between a picture and its entry. A new one may still
+    /// be getting its entry, so those are left alone.
+    public func removeStrayPictures(olderThan age: TimeInterval = 86_400, now: Date = Date()) {
+        let all = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        let names = Set(all.filter { $0.pathExtension == "json" }.map { $0.deletingPathExtension().lastPathComponent })
+        for file in all where file.pathExtension == "jpg" && !names.contains(file.deletingPathExtension().lastPathComponent) {
+            guard let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, now.timeIntervalSince(date) > age else { continue }
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 
     public func entries() -> [InboxEntry] {
@@ -91,8 +129,11 @@ public struct SharedInbox: Sendable {
         try? decoder.decode(InboxEntry.self, from: Data(contentsOf: file))
     }
 
+    /// The entry goes first, so there's never one that has lost its picture.
     public func remove(_ id: UUID) {
-        try? FileManager.default.removeItem(at: fileURL(for: id))
+        let file = fileURL(for: id)
+        try? FileManager.default.removeItem(at: file)
+        if !FileManager.default.fileExists(atPath: file.path) { try? FileManager.default.removeItem(at: pictureURL(for: id)) }
     }
 
     /// Removes an entry that's now in the library, unless the share sheet has added to it since it was read.

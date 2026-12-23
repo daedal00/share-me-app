@@ -324,4 +324,93 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(ReadAttempts(file: library.readsFile).plan(for: [id]).oneByOne, [id])
         await library.settle()
     }
+
+    // MARK: Pictures
+
+    private func hasFile(_ id: UUID) async -> Bool { await ImageStore.shared.picture(for: id, from: nil) != nil }
+
+    func testSharedPictureIsKeptUntilItsSaveIsDeleted() async throws {
+        let library = try TestLibrary()
+        let entry = InboxEntry(input: ShareInput(), note: "for spring", hasPicture: true)
+        try library.inbox.save(entry, picture: XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo())))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertTrue(item.hasOwnPicture)
+        XCTAssertEqual(item.title, "Picture")
+        XCTAssertEqual(item.note, "for spring")
+        XCTAssertEqual(item.status, .parsed)
+        XCTAssertFalse(item.isLinkOnly)
+        XCTAssertTrue(library.inbox.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: library.inbox.pictureURL(for: entry.id).path))
+        var isThere = await hasFile(entry.id)
+        XCTAssertTrue(isThere)
+
+        // Words added later may come with a page that has a picture. It must not take this one's place.
+        var read = item.parsed
+        (read.title, read.imageURL) = ("Lemon Bars", URL(string: "https://example.com/other.jpg"))
+        item.apply(read)
+        XCTAssertTrue(item.hasOwnPicture)
+
+        UndoableDelete.erase([item], in: library.context, saver: library.saver)
+        for _ in 0..<200 where isThere {
+            try? await Task.sleep(for: .milliseconds(10))
+            isThere = await hasFile(entry.id)
+        }
+        XCTAssertFalse(isThere)
+    }
+
+    func testPictureStaysInTheInboxUntilTheLibraryIsSaved() async throws {
+        let library = try TestLibrary()
+        let entry = InboxEntry(input: ShareInput(), hasPicture: true), picture = Data("picture".utf8)
+        try library.inbox.save(entry, picture: picture)
+        library.disk.isFull = true
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(try library.inbox.picture(for: entry), picture)
+        library.disk.isFull = false
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertTrue(library.inbox.isEmpty)
+        XCTAssertEqual(try library.items().count, 1)
+        await ImageStore.shared.remove(entry.id)
+    }
+
+    func testPictureThatCantBeCopiedWaitsWhole() async throws {
+        let library = try TestLibrary(pictures: ImageStore(folder: URL(fileURLWithPath: "/dev/null/Pictures")))
+        let entry = InboxEntry(input: ShareInput(), hasPicture: true), other = InboxEntry(input: ShareInput(text: "Call the plumber"))
+        try library.inbox.save(entry, picture: Data("picture".utf8))
+        try library.inbox.save(other)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(try library.onlyItem().id, other.id)
+        XCTAssertEqual(library.inbox.entries(), [entry])
+        XCTAssertFalse(library.processor.add(ShareInput(), picture: Data("picture".utf8), into: library.context))
+        XCTAssertEqual(try library.items().count, 1, "nothing half saved")
+    }
+
+    func testPictureThatIsGoneStillSavesTheNote() async throws {
+        let library = try TestLibrary()
+        try library.inbox.save(InboxEntry(input: ShareInput(), note: "for Ana", hasPicture: true))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.note, "for Ana")
+        XCTAssertFalse(item.hasOwnPicture)
+    }
+
+    func testPictureAddedInTheApp() async throws {
+        let library = try TestLibrary()
+        let picture = try XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo()))
+        XCTAssertTrue(library.processor.add(ShareInput(text: "Almond, milky pink"), picture: picture, into: library.context))
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertTrue(item.hasOwnPicture)
+        XCTAssertEqual(item.title, "Almond, milky pink")
+        await ImageStore.shared.remove(item.id)
+
+        library.processor.add(ShareInput(url: link), picture: picture, into: library.context)
+        await library.settle()
+        XCTAssertFalse(try XCTUnwrap(library.items().first { $0.sourceURL == link }).hasOwnPicture, "a link brings its own")
+    }
 }

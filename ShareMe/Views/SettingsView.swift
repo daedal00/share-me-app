@@ -20,7 +20,7 @@ struct SettingsView: View {
                 if Features.isOn(.pro) || store.isPro { Section {
                     if store.isPro {
                         LabeledContent("\(AppInfo.name) Pro", value: "Active")
-                        Button("Manage Subscription") { managing = true }
+                        Button("Manage Subscription") { managing = true }.foregroundStyle(Color.ink)
                     } else {
                         Button { paywall = .settings } label: {
                             HStack {
@@ -33,7 +33,7 @@ struct SettingsView: View {
                             }
                         }
                         .accessibilityIdentifier("proRow")
-                        Button("Restore Purchases") { Task { await store.restore() } }
+                        Button("Restore Purchases") { Task { await store.restore() } }.foregroundStyle(Color.ink)
                     }
                 } footer: {
                     if let remaining = deepReader.remaining, !store.isPro { Text("\(remaining) free Deep Reads left this month.") }
@@ -65,8 +65,8 @@ struct SettingsView: View {
 
                 Section {
                     NavigationLink("Reading & Privacy") { ReadingSettings() }
-                    Link("Terms of Use", destination: AppConfig.termsURL)
-                    if let privacy = AppConfig.privacyURL { Link("Privacy Policy", destination: privacy) }
+                    Link(destination: AppConfig.termsURL) { LinkRow(text: "Terms of Use") }
+                    if let privacy = AppConfig.privacyURL { Link(destination: privacy) { LinkRow(text: "Privacy Policy") } }
                 }
 
                 Section {
@@ -220,6 +220,20 @@ extension ReadingSettings {
             parts.append("Our server keeps what it finds on a public page for up to 30 days, so the next person to save that post gets it instantly. When it has to use the text your iPhone sent, it keeps the result for up to 7 days and gives it only to someone who sends the same link and the same text.")
         }
         return parts.joined(separator: "\n\n")
+    }
+}
+
+/// Leads out of the app.
+private struct LinkRow: View {
+    let text: String
+
+    var body: some View {
+        HStack {
+            Text(text).foregroundStyle(Color.ink)
+            Spacer()
+            Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.inkSecondary).accessibilityHidden(true)
+        }
+        .contentShape(.rect)
     }
 }
 

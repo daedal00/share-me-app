@@ -265,6 +265,13 @@ final class SimilarityTests: XCTestCase {
         XCTAssertEqual(Similarity.words(in: "The BEST easy recipe, 2 cups Cafés & grass!"), ["cafe", "grass"])
     }
 
+    func testTwoLetterKoreanWordsCount() {
+        XCTAssertEqual(Similarity.words(in: "가을 네일, 포카 정리! 꿀 a"), ["가을", "네일", "포카", "정리"])
+        func document(_ text: String) -> Similarity.Document { .init(id: UUID(), category: .idea, text: text) }
+        let nails = document("가을 네일 추천"), others = [document("가을 네일 모음"), document("포카 정리 추천")]
+        XCTAssertEqual(Similarity.closest(to: nails, in: others).map(\.id), [others[0].id])
+    }
+
     func testLargeLibraryIsQuick() {
         let words = (0..<400).map { "word\(String(UnicodeScalar(97 + $0 % 26)!))\(String(UnicodeScalar(97 + $0 / 26)!))" }
         let library = (0..<3000).map { index in

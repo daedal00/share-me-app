@@ -65,8 +65,10 @@ struct PaywallView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    let isLarge = typeSize.isAccessibilitySize
                     NameText(text: reason.headline, size: 46, line: 43)
-                    whatYouGet
+                    // In large text the examples would fill the screen, and what it costs comes first.
+                    if !isLarge { whatYouGet }
                     if store.isPro {
                         Label("You have \(AppInfo.name) Pro", systemImage: "checkmark").font(.headline).foregroundStyle(Color.done)
                     } else if offers.isEmpty {
@@ -74,8 +76,10 @@ struct PaywallView: View {
                     } else {
                         plans
                     }
-                    // Pinned, it would cover most of a screen with text this large.
-                    if typeSize.isAccessibilitySize, !store.isPro { footer }
+                    if isLarge {
+                        whatYouGet
+                        if !store.isPro { LegalLinks() }
+                    }
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 12)
@@ -84,12 +88,12 @@ struct PaywallView: View {
             }
             .background(Color.page)
             .safeAreaInset(edge: .bottom) {
-                if !typeSize.isAccessibilitySize, !store.isPro { footer.padding(.horizontal, 24).frame(maxWidth: .infinity).background(Color.page) }
+                if !store.isPro { footer.padding(.horizontal, 24).frame(maxWidth: .infinity).background(Color.page) }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { BarIcon(symbol: "xmark", look: nil, resting: .panel) }
+                    Button { dismiss() } label: { BarIcon(symbol: "xmark", look: nil, isInSheet: true) }
                         .accessibilityLabel("Close")
                         .accessibilityIdentifier("closePaywall")
                 }
@@ -117,8 +121,8 @@ struct PaywallView: View {
         case .saves, .settings, .groceries, .scaling:
             VStack(alignment: .leading, spacing: 14) {
                 let showsList = reason != .scaling && Features.isOn(.groceries)
-                if showsList { GroceryExample() } else { ScalingExample() }
-                Text(features.map { showsList && $0.reason == .groceries ? "Amounts added up and sorted by aisle." : $0.detail }.joined(separator: "\n")).fixedSize(horizontal: false, vertical: true)
+                if !typeSize.isAccessibilitySize { if showsList { GroceryExample() } else { ScalingExample() } }
+                Text(features.map { showsList && !typeSize.isAccessibilitySize && $0.reason == .groceries ? "Amounts added up and sorted by aisle." : $0.detail }.joined(separator: "\n")).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -167,7 +171,7 @@ struct PaywallView: View {
                     ActionLabel(store.isPurchasing ? "Waiting for the App Store…" : offer.trialDays == nil ? "Subscribe" : "Start Free Trial",
                                 isBusy: store.isPurchasing, spinner: .white)
                 }
-                .buttonStyle(ActionButtonStyle(kind: .main, height: 56))
+                .buttonStyle(ActionButtonStyle(kind: .main, height: typeSize.isAccessibilitySize ? 64 : 56))
                 .busy(store.isPurchasing)
                 .accessibilityIdentifier("purchaseButton")
                 Text(offer.terms)
@@ -177,10 +181,13 @@ struct PaywallView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 4)
             }
-            LegalLinks()
+            // In large text only what's needed to decide stays in reach. The links are at the end of the page.
+            if typeSize.isAccessibilitySize { Color.clear.frame(height: 6) } else { LegalLinks() }
         }
         .padding(.top, 10)
         .frame(maxWidth: Metrics.textWidth)
+        // It would cover the plans in the very largest sizes, which show the price too.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
 

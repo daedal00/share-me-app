@@ -50,9 +50,9 @@ actor ImageStore {
         return cache
     }()
 
-    init() {
+    init(folder: URL? = nil) {
         let base = AppConfig.isUITesting ? FileManager.default.temporaryDirectory : URL.applicationSupportDirectory
-        folder = base.appendingPathComponent("Pictures", isDirectory: true)
+        self.folder = folder ?? base.appendingPathComponent("Pictures", isDirectory: true)
     }
 
     // MARK: Pictures
@@ -90,7 +90,14 @@ actor ImageStore {
         for file in files where file.lastPathComponent.hasPrefix(id.uuidString) { try? FileManager.default.removeItem(at: file) }
     }
 
-    private func file(_ id: UUID, _ ending: String) -> URL { folder.appendingPathComponent("\(id.uuidString).\(ending)") }
+    /// Stores a picture the person shared. There's no address to get it from again, so the caller has to know if it
+    /// didn't work. Not on the actor: it must be done before the item is saved.
+    nonisolated func keep(_ picture: Data, for id: UUID) throws {
+        makeFolder()
+        try picture.write(to: file(id, "jpg"), options: .atomic)
+    }
+
+    nonisolated private func file(_ id: UUID, _ ending: String) -> URL { folder.appendingPathComponent("\(id.uuidString).\(ending)") }
 
     private func download(_ url: URL, to id: UUID) async -> Picture? {
         guard let small = await PictureLoader.load(url, maximumPixels: Self.maximumPixels) else { return nil }
@@ -116,7 +123,7 @@ actor ImageStore {
         return picture
     }
 
-    private func makeFolder() { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    nonisolated private func makeFolder() { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
 
     #if DEBUG
     /// "sample:orzo" is a drawing in the debug build, for screenshots. UI tests have no network to rely on.

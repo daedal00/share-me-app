@@ -87,10 +87,10 @@ extension Color {
     static let line = Color(light: 0xE3E3E6, dark: 0x2C2C2F, strong: (0x8B8B90, 0x8B8B90))
     /// Fields, and rows under a finger.
     static let panel = Color(light: 0xF3F3F4, dark: 0x1A1A1C)
-    /// The one color for things to tap. In code, and set as the tint at the root, because the running app
-    /// showed system blue when it was left to the asset catalog's accent color.
+    /// The one color for things to tap, as a fill with white on it.
     static let brand = Color(hex: 0xD9381E)
-    /// The same color, for words on the page.
+    /// The same color, for words on the page. Set as the tint at the root, in code, because the running app
+    /// showed system blue when it was left to the asset catalog's accent color.
     static let accentText = Color(light: 0xC42F16, dark: 0xFF8266)
     static let done = Color(light: 0x1F7A43, dark: 0x62C987)
     static let controlRing = Color(hex: 0x8B8B90)
@@ -105,6 +105,7 @@ extension Color {
     /// What a choice slides along, and the choice.
     static let track = Color(light: 0xEBEBED, dark: 0x1F1F22)
     static let thumb = Color(light: 0xFFFFFF, dark: 0x48484C)
+    static let pasteFill = Color(light: 0x121212, dark: 0x48484C)
     static let switchOn = Color(light: 0x1F7A43, dark: 0x2F8F55)
     /// Behind a symbol under a finger.
     static let touch = Color(black: 0.09, white: 0.12)

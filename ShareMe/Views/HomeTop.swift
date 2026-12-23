@@ -172,12 +172,14 @@ private struct TodayPage: View {
     private func summary(_ look: HeroLook) -> some View {
         NavigationLink(value: Route.item(item)) {
             VStack(alignment: .leading, spacing: 12) {
-                // Large text needs the room for everything else.
-                let isHuge = !look.isPicture && !typeSize.isAccessibilitySize
-                NameText(text: item.digest.glance.name, size: isHuge ? 92 : 66, line: isHuge ? 80 : 60, tracking: isHuge ? -3 : -1.5,
-                         maxLines: look.isPicture ? 3 : 4, minimumScale: look.isPicture ? 0.6 : 0.5, ink: UIColor(hex: look.inkHex))
+                // Large text needs the room for the buttons. The name still grows with it, to about 60.
+                let isLarge = typeSize.isAccessibilitySize
+                let isHuge = !look.isPicture && !isLarge
+                NameText(text: item.digest.glance.name, size: isHuge ? 92 : look.isPicture ? 66 : 46, line: isHuge ? 80 : look.isPicture ? 60 : 42,
+                         tracking: isHuge ? -3 : -1.5, maxLines: look.isPicture ? 3 : 4, minimumScale: look.isPicture ? 0.6 : 0.5,
+                         ink: UIColor(hex: look.inkHex))
                 if !look.isPicture { Spacer(minLength: 0) }
-                if !look.isPicture, let line = item.digest.glance.ingredientLine {
+                if !look.isPicture, !isLarge, let line = item.digest.glance.ingredientLine {
                     look.ink.frame(height: 2)
                     Text(line).font(.display(.title2)).lineLimit(3)
                 }
@@ -200,8 +202,8 @@ private struct TodayPage: View {
         let glance = item.digest.glance
         guard item.category == .recipe else { return item.digest.subtitle }
         var parts = [glance.time].compactMap { $0 }
-        // Without a picture they're all listed already.
-        if glance.ingredientCount > 0, look.isPicture || glance.ingredientLine == nil { parts.append("\(glance.ingredientCount) ingredients") }
+        // Without a picture they're all listed already, except in large text.
+        if glance.ingredientCount > 0, look.isPicture || typeSize.isAccessibilitySize || glance.ingredientLine == nil { parts.append("\(glance.ingredientCount) ingredients") }
         if let servings = glance.servings.map(Facts.servings) { parts.append(servings.label.hasPrefix("serving") ? "serves \(servings.value)" : servings.spoken) }
         return parts.isEmpty ? item.digest.subtitle : parts.joined(separator: " · ")
     }
