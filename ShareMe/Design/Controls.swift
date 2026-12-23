@@ -302,6 +302,19 @@ private struct TouchCircleStyle: ButtonStyle {
 
 // MARK: - Typing and switching
 
+/// What went wrong, right below where it did.
+struct ProblemLabel: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.circle")
+            .font(.footnote)
+            .foregroundStyle(Color.accentText)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 private struct FieldStyle: ViewModifier {
     let isFocused: Bool
     let problem: String?
@@ -321,12 +334,7 @@ private struct FieldStyle: ViewModifier {
                         .allowsHitTesting(false)
                 }
                 .animation(Feel.calm, value: isFocused)
-            if let problem {
-                Label(problem, systemImage: "exclamationmark.circle")
-                    .font(.footnote)
-                    .foregroundStyle(Color.accentText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            if let problem { ProblemLabel(problem) }
         }
         .animation(Feel.calm, value: problem)
         .sensoryFeedback(.error, trigger: problem) { _, new in new != nil }
