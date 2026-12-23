@@ -170,22 +170,54 @@ func (s *Store) Close() error { return s.db.Close() }
 
 // Backup writes a copy that knows it is one. Copying the live file any other way can catch it half written, and takes
 // along what was erased: the database only marks that space as free.
-func (s *Store) Backup(path string) error {
-	part := path + ".part"
-	_ = os.Remove(part)
-	defer os.Remove(part)
-	db, err := bolt.Open(part, 0o600, &bolt.Options{Timeout: 5 * time.Second})
-	if err != nil {
+func (s *Store) Backup(path string) (err error) {
+	// Compact finishes reading before it has written everything, so it may only read a file that nobody writes to.
+	plain, part := path+".plain", path+".part"
+	for _, name := range []string{plain, part} {
+		_ = os.Remove(name) // left over from a stop halfway
+	}
+	defer func() { err = errors.Join(err, remove(plain), remove(part)) }()
+	if err := s.db.View(func(tx *bolt.Tx) error { return tx.CopyFile(plain, 0o600) }); err != nil {
 		return err
 	}
-	err = bolt.Compact(db, s.db, 1<<20)
-	if err == nil {
-		err = db.Update(func(tx *bolt.Tx) error { return tx.Bucket(bucketServer).Put(keyBackup, []byte{1}) })
-	}
-	if err := errors.Join(err, db.Close()); err != nil {
+	if err := compact(part, plain); err != nil {
 		return err
 	}
 	return os.Rename(part, path)
+}
+
+// compact writes a copy without erased data, marks it as a copy, and checks it.
+func compact(to, from string) error {
+	source, err := bolt.Open(from, 0o600, &bolt.Options{Timeout: 5 * time.Second, ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	db, err := bolt.Open(to, 0o600, &bolt.Options{Timeout: 5 * time.Second})
+	if err != nil {
+		return err
+	}
+	err = bolt.Compact(db, source, 1<<20)
+	if err == nil {
+		err = db.Update(func(tx *bolt.Tx) error { return tx.Bucket(bucketServer).Put(keyBackup, []byte{1}) })
+	}
+	if err == nil {
+		err = db.View(func(tx *bolt.Tx) error {
+			var problems []error
+			for problem := range tx.Check() { // to the end, or its goroutine never stops
+				problems = append(problems, problem)
+			}
+			return errors.Join(problems...)
+		})
+	}
+	return errors.Join(err, db.Close())
+}
+
+func remove(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func randomID() string {

@@ -168,6 +168,9 @@ func (m *meta) write(b *bolt.Bucket, r Record, collection, member string, now ti
 		return "full", nil
 	}
 	if isFull && !isRemoved && (r.Kind != "removed" || (!exists && records.Get([]byte("save/"+r.Subject)) == nil)) {
+		if r.Kind == "save" || r.Kind == "done" {
+			return "full", nil // not "try later": a removal may be waiting behind it
+		}
 		return "", ErrNoRoom
 	}
 	if m.Counts[member] == nil {
