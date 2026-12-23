@@ -142,7 +142,7 @@ xcodebuild test -project ShareMe.xcodeproj -scheme ShareMe \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro'   # app and UI tests
 ```
 
-`swift test` plays about a hundred random stories of phones sharing a collection. After changing how they merge, run all 1,000, which takes about two minutes: `SHAREME_STORIES=1 swift test --package-path ShareMeKit --filter SharedMergeTests`.
+`swift test` plays about a hundred random stories of phones sharing a collection. After changing how they merge, run all 1,000, which takes about two minutes: `SHAREME_STORIES=1 swift test --package-path ShareMeKit --filter SharedMergeTests`. The tests that start the real server need its program: see `SharedRealServerTests.swift`.
 
 CI (`.github/workflows/ci.yml`) runs all three on every pull request, builds the Docker image, and saves UI screenshots as an artifact.
 

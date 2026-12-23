@@ -20,7 +20,16 @@ jobs:
     container: swift:6.1-jammy@sha256:e5c743bd011ff5a374ce97373ce212acf11703e25f2840879e2619a15500b3d3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Some of the tests start the real server.
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - run: CGO_ENABLED=0 go build -buildvcs=false -o /tmp/shareme-server ./cmd/shareme-server
+        working-directory: server
       - run: swift test --package-path ShareMeKit
+        env:
+          SHAREME_TEST_SERVER: /tmp/shareme-server
 
   server:
     name: Server tests (Go)
