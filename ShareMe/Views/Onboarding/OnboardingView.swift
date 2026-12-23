@@ -249,18 +249,16 @@ private struct ExampleCovers: View {
     private struct Example {
         let glance: Glance
         let category: ItemCategory
-        let city: String?
 
-        init(_ category: ItemCategory, _ title: String, city: String? = nil, _ details: ItemDetails) {
+        init(_ category: ItemCategory, _ title: String, _ details: ItemDetails) {
             glance = Glance(ParsedItem(category: category, title: title, platform: .web, details: details))
             self.category = category
-            self.city = city
         }
     }
 
     private static let orzo = Example(.recipe, "Lemon orzo", ItemDetails(recipe: RecipeDetails(ingredients: ["1 cup orzo", "1 lemon", "2 tbsp butter", "1/2 cup parmesan", "basil"])))
     private static let mug = Example(.product, "Stoneware mug", ItemDetails(product: ProductDetails(price: "$28", store: "Etsy")))
-    private static let cafe = Example(.place, "Café", city: "Brooklyn", ItemDetails(place: PlaceDetails(city: "Brooklyn", latitude: 40.7160, longitude: -73.9647)))
+    private static let cafe = Example(.place, "Café", ItemDetails(place: PlaceDetails(city: "Brooklyn", latitude: 40.7160, longitude: -73.9647)))
     private static let coast = Example(.trip, "Pacific coast", ItemDetails(trip: TripDetails(stops: ["San Francisco", "Big Sur", "Los Angeles"])))
     private static let burrata = Example(.recipe, "Tomatoes and burrata", ItemDetails(recipe: RecipeDetails(ingredients: ["4 tomatoes", "1 burrata", "basil"])))
     private static let mapID = UUID(uuidString: "5A3E1B52-6C0F-4B7E-9D51-2F1C7A0E8D11")!
@@ -287,7 +285,7 @@ private struct ExampleCovers: View {
     }
 
     private func cover(_ example: Example, _ order: Int, height: CGFloat, textScale: CGFloat) -> some View {
-        WordCover(glance: example.glance, scale: textScale, id: Self.mapID, category: example.category, city: example.city)
+        WordCover(glance: example.glance, scale: textScale, id: Self.mapID, category: example.category)
             .frame(maxWidth: .infinity)
             .frame(height: max(height, 0))
             .clipShape(.rect(cornerRadius: Metrics.coverRadius, style: .continuous))

@@ -323,9 +323,11 @@ final class ShareMeUITests: XCTestCase {
         wait(for: [on], timeout: 3)
         sleep(1)
         snapshot("56-cooked")
+        XCTAssertEqual(app.buttons["cook"].label, "Cook Again")
         done.tap()
         let off = expectation(for: NSPredicate(format: "value IN {'Off', '0'}"), evaluatedWith: done)
         wait(for: [off], timeout: 3)
+        XCTAssertEqual(app.buttons["cook"].label, "Start Cooking")
     }
 
     func testAmountsThatStayTheSameSaySo() {
@@ -529,6 +531,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
         openCard("Trip:")
         XCTAssertTrue(app.staticTexts["More like this"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Open Route"].exists)
         let plan = app.buttons["planItem"]
         revealInItem(plan)
         plan.tap()
@@ -546,6 +549,8 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(day.isSelected)
         sleep(1)
         snapshot("77-pick-a-time")
+        XCTAssertTrue(app.buttons["Another Day"].isHittable)
+        XCTAssertTrue(app.buttons["confirmPlan"].isHittable, "the sheet is high enough for all of it")
         let weekday = String(day.label.prefix { $0 != "," })
         XCTAssertEqual(app.buttons["confirmPlan"].label, "Plan for \(weekday)")
         app.buttons["confirmPlan"].tap()
@@ -708,6 +713,12 @@ final class ShareMeUITests: XCTestCase {
         revealInItem(paste)
         XCTAssertTrue(app.buttons["chooseRecipeScreenshot"].exists)
         snapshot("90-recipe-empty")
+        // There's nothing to cook yet, so planning is out of the way, in the menu.
+        XCTAssertFalse(app.buttons["planItem"].exists)
+        app.buttons["More"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Plan It"].waitForExistence(timeout: 3))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.95)).tap()
+        XCTAssertTrue(app.buttons["Plan It"].waitForNonExistence(timeout: 3))
 
         // Text that can't be split stays, with a reason.
         paste.tap()
@@ -772,8 +783,14 @@ final class ShareMeUITests: XCTestCase {
         sleep(1)
         snapshot("17-large-text")
         checkNothingIsUnderTheBar()
+        // It's the last of the buttons, so the main one is in sight too.
+        XCTAssertLessThanOrEqual(app.buttons["Not Now"].firstMatch.frame.maxY, app.buttons["searchButton"].frame.minY, "what to do now has to be in sight")
         openCard("Recipe: One-pan")
         snapshot("18-large-text-recipe")
+        XCTAssertGreaterThanOrEqual(app.buttons["cook"].frame.height, 64)
+        let plan = app.buttons["planItem"]
+        for _ in 0..<12 where plan.frame.maxY > app.frame.height * 0.8 { app.swipeUp() }
+        XCTAssertLessThan(plan.frame.minY, app.buttons["cook"].frame.minY, "a row on the page, not in the bar")
     }
 
     /// The hero's buttons start out above the search bar, or below the screen.
@@ -887,7 +904,8 @@ final class ShareMeUITests: XCTestCase {
         shoot("23-paywall")
 
         start("-showPaywall", "-samplePrices", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
-        XCTAssertTrue(app.buttons["closePaywall"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["purchaseButton"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["purchaseButton"].isHittable)
         shoot("24-paywall-large-text")
 
         start("-sampleInstagram")
@@ -921,5 +939,97 @@ final class ShareMeUITests: XCTestCase {
         catchUp.tap()
         XCTAssertTrue(app.buttons["catchUpKeep"].waitForExistence(timeout: 5))
         shoot("29-catch-up")
+    }
+    func testDesignThreeLight() { photographPartThree("light") }
+    func testDesignThreeDark() { photographPartThree("dark", "-forceDarkMode") }
+
+    /// Saves without pictures, what's done, planned and caught up on, and filling in a recipe.
+    private func photographPartThree(_ mode: String, _ arguments: String...) {
+        func start(_ more: String...) {
+            app.launchArguments = ["-uiTesting"] + more + arguments
+            app.launch()
+        }
+        func shoot(_ name: String) {
+            sleep(1)
+            snapshot("design-\(mode)-\(name)")
+        }
+        func goBack() {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
+            for _ in 0..<5 { app.swipeDown(velocity: .fast) }
+        }
+        func revealDone() -> XCUIElement {
+            let done = app.descendants(matching: .any).matching(identifier: "done").firstMatch
+            for _ in 0..<6 where !done.exists || done.frame.maxY > app.frame.height * 0.8 { app.swipeUp() }
+            return done
+        }
+
+        start("-seedSampleData", "-clock", "17:04")
+        reveal(button(beginning: "All"))
+        button(beginning: "Places").tap()
+        shoot("30-places-no-picture")
+        openCard("Place: Devoci")
+        shoot("31-place-no-picture")
+
+        start("-seedSampleData", "-clock", "17:04")
+        XCTAssertTrue(app.staticTexts["picksHeadline"].waitForExistence(timeout: 5))
+        openCard("Trip:")
+        app.buttons["planItem"].tap()
+        button(beginning: "Tomorrow Evening").tap()
+        _ = revealDone()
+        shoot("32-trip-planned")
+        app.buttons["planItem"].tap()
+        button(beginning: "Pick a Time").tap()
+        XCTAssertTrue(app.buttons["confirmPlan"].waitForExistence(timeout: 3))
+        shoot("33-pick-a-time")
+        app.buttons["Cancel"].tap()
+        goBack()
+        openCard("Recipe: One-pan")
+        revealDone().tap()
+        shoot("34-cooked")
+
+        start("-seedSampleData")
+        let catchUp = app.buttons["catchUp"]
+        reveal(catchUp)
+        catchUp.tap()
+        XCTAssertTrue(app.buttons["catchUpLetGo"].waitForExistence(timeout: 5))
+        shoot("35-catch-up-no-picture")
+        app.buttons["catchUpLetGo"].tap()
+        for page in 2...4 {
+            XCTAssertTrue(app.navigationBars["\(page) of 4"].waitForExistence(timeout: 3))
+            app.buttons["catchUpKeep"].tap()
+        }
+        XCTAssertTrue(app.staticTexts["3 kept · 1 let go"].waitForExistence(timeout: 3))
+        shoot("36-caught-up")
+
+        start()
+        XCTAssertTrue(app.buttons["emptyAddButton"].waitForExistence(timeout: 5))
+        app.buttons["emptyAddButton"].tap()
+        XCTAssertTrue(app.textFields["addLinkField"].waitForExistence(timeout: 5))
+        shoot("37-add-link")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.textFields["addLinkField"].waitForNonExistence(timeout: 5))
+        openRecipeWithNothingRead()
+        let paste = app.buttons["pasteRecipe"]
+        revealInItem(paste)
+        shoot("38-recipe-empty")
+        paste.tap()
+        let pasted = field("pastedRecipe")
+        XCTAssertTrue(pasted.waitForExistence(timeout: 5))
+        pasted.tap()
+        pasted.typeText("My favorite")
+        app.buttons["splitRecipe"].tap()
+        XCTAssertTrue(field("splitProblem").waitForExistence(timeout: 3))
+        shoot("39-cannot-split")
+        pasted.typeText("\nIngredients\n2 cups cream\nchicken thighs\nMethod\nSear the chicken.\nAdd the cream.")
+        app.buttons["splitRecipe"].tap()
+        XCTAssertTrue(field("recipeIngredients").waitForExistence(timeout: 5))
+        shoot("40-recipe-editor")
+
+        start("-seedSampleData", "-clock", "17:04", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
+        XCTAssertTrue(app.staticTexts["picksHeadline"].waitForExistence(timeout: 5))
+        shoot("41-large-text-no-picture")
+        openCard("Recipe: One-pan")
+        shoot("42-large-text-recipe")
     }
 }

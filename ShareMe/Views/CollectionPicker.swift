@@ -15,7 +15,7 @@ struct CollectionPicker: View {
                 Section {
                     HStack {
                         Image(systemName: "plus.circle.fill").foregroundStyle(.tint)
-                        TextField("New Collection", text: $newName)
+                        TextField("New Collection", text: $newName, prompt: .hint("New Collection"))
                             .submitLabel(.done)
                             .onSubmit(create)
                             .accessibilityIdentifier("newCollectionField")

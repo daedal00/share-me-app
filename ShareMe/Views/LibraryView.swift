@@ -82,14 +82,14 @@ struct LibraryView: View {
                 .safeAreaInset(edge: .bottom) { bottomBar }
                 .background(Color.page)
                 .onGeometryChange(for: Viewport.self) { Viewport($0) } action: { screen = $0 }
-                .navigationDestination(for: Route.self) { page($0).tint(Color.brand) }
+                .navigationDestination(for: Route.self) { page($0).tint(Color.accentText) }
                 .modifier(sheets)
                 .modifier(SalesPrompt(isIdle: isIdle, movement: movement, paywall: $paywall))
-                .tint(Color.brand)
+                .tint(Color.accentText)
                 .animation(.snappy, value: filter)
                 .animation(.snappy, value: items.count)
         }
-        .tint(backTint ?? Color.brand)
+        .tint(backTint ?? Color.accentText)
         .onChange(of: router.itemToOpen, initial: true) { _, id in open(id) }
         .onChange(of: router.catchUpOn, initial: true) { _, named in
             guard let named else { return }
@@ -134,6 +134,7 @@ struct LibraryView: View {
             Button { showingSettings = true } label: { BarIcon(symbol: "gearshape", look: look) }
                 .accessibilityLabel("Settings")
         }
+        .withoutGlass()
     }
 
     private var library: some View {

@@ -214,35 +214,37 @@ struct ClearBar: ViewModifier {
     }
 }
 
-/// A toolbar symbol that can be made out on any picture. iOS 26 puts its own glass behind it.
+/// A toolbar symbol that can be made out on any picture, on a backing of its own.
 struct BarIcon: View {
     let symbol: String
     let look: HeroLook?
-    /// Behind it when there's no hero.
-    var resting = Color.clear
+    /// In a sheet, where there's never a hero. iOS 26 puts its glass behind it there.
+    var isInSheet = false
     /// Off when it shares a capsule with others.
     var hasBacking = true
     /// Red on the page. On a picture it stays readable.
     var isOn = false
 
-    private var color: Color { look.map { Self.ink($0) } ?? (isOn ? .accentText : .ink) }
+    private var color: Color { look?.ink ?? (isOn ? .accentText : .ink) }
 
-    /// The glass of iOS 26 turns light or dark by itself, whatever the picture, and its `ink` turns with it.
-    /// White drawn on it would wash out. It's always light over a light hero.
+    /// For the system's own Back button. The glass of iOS 26 turns light or dark by itself, whatever the picture,
+    /// and its `ink` turns with it. White drawn on it would wash out. It's always light over a light hero.
     static func ink(_ look: HeroLook) -> Color {
         if #available(iOS 26.0, *), look.scheme == .dark { return .ink }
         return look.ink
     }
 
     var body: some View {
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, *), isInSheet {
             image.foregroundStyle(color)
         } else {
             image
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(color)
                 .frame(width: 44, height: 44)
-                .background(hasBacking ? look.map { Self.backing($0) } ?? resting : .clear, in: .circle)
+                .background {
+                    if isInSheet { Circle().fill(Color.panel) } else if hasBacking { BarBacking(shape: Circle(), look: look) }
+                }
                 .contentShape(.circle)
         }
     }
@@ -253,6 +255,28 @@ struct BarIcon: View {
 
     static func backing(_ look: HeroLook) -> Color {
         look.isPicture ? .black.opacity(0.45) : .black.opacity(look.scheme == .dark ? 0.25 : 0.1)
+    }
+}
+
+/// Behind buttons in a bar: dark over a hero, and like any other raised control over the page.
+struct BarBacking<S: InsettableShape>: View {
+    let shape: S
+    let look: HeroLook?
+
+    var body: some View {
+        if let look { shape.fill(BarIcon.backing(look)) } else { RaisedShape(shape: shape) }
+    }
+}
+
+extension ToolbarContent {
+    /// Takes away the glass of iOS 26, which turns salmon or yellow over a hero. For what has a `BarBacking`.
+    @ToolbarContentBuilder
+    func withoutGlass() -> some ToolbarContent {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) { sharedBackgroundVisibility(.hidden) } else { self }
+        #else
+        self
+        #endif
     }
 }
 
