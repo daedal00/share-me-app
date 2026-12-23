@@ -10,6 +10,7 @@ struct NameText: View {
     var maxLines = 4
     var minimumScale: CGFloat = 0.6
     var ink = UIColor.ink
+    var isCentered = false
     /// Off for covers, which are pictures of a kind and stay the size they are.
     var growsWithText = true
     /// The full name, when `text` is a shorter one.
@@ -21,7 +22,7 @@ struct NameText: View {
     var body: some View {
         let scale = growsWithText ? min(scale, 1.3) : 1
         TightText(style: .init(text: text, size: size * scale, line: line * scale, tracking: tracking * scale,
-                               maxLines: maxLines, minimumScale: minimumScale, ink: resolvedInk))
+                               maxLines: maxLines, minimumScale: minimumScale, ink: resolvedInk, isCentered: isCentered))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken ?? text)
             .accessibilityAddTraits([.isHeader, .isStaticText])
@@ -70,6 +71,7 @@ final class TightTextView: UIView {
         var maxLines: Int
         var minimumScale: CGFloat
         var ink: UIColor
+        var isCentered: Bool
     }
 
     struct Fit {
@@ -106,6 +108,7 @@ final class TightTextView: UIView {
             paragraph.minimumLineHeight = line
             paragraph.maximumLineHeight = line
             paragraph.lineBreakMode = .byWordWrapping
+            if style.isCentered { paragraph.alignment = .center }
             let attributes: [NSAttributedString.Key: Any] = [.font: font, .kern: style.tracking * scale, .foregroundColor: style.ink, .paragraphStyle: paragraph]
             let string = NSAttributedString(string: style.text, attributes: attributes)
             let bounds = string.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin, context: nil)

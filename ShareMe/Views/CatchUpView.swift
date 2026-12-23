@@ -47,16 +47,18 @@ struct CatchUpView: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        // The last page has already said so.
-                        if letGo > 0, decisions.count < items.count { confirmingDelete = true } else { finish(deleting: true) }
-                    }
-                    .fontWeight(.semibold)
-                    .confirmationDialog("Delete what you let go?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                        Button(letGo == 1 ? "Delete 1 Save" : "Delete \(letGo) Saves", role: .destructive) { finish(deleting: true) }
-                        Button(letGo == 1 ? "Leave It for Later" : "Leave Them for Later") { finish(deleting: false) }
-                    } message: {
-                        Text("This can’t be undone.")
+                    // The last page has a large one of its own, which has already said what it deletes.
+                    if decisions.count < items.count {
+                        Button("Done") {
+                            if letGo > 0 { confirmingDelete = true } else { finish(deleting: true) }
+                        }
+                        .fontWeight(.semibold)
+                        .confirmationDialog("Delete what you let go?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                            Button(letGo == 1 ? "Delete 1 Save" : "Delete \(letGo) Saves", role: .destructive) { finish(deleting: true) }
+                            Button(letGo == 1 ? "Leave It for Later" : "Leave Them for Later") { finish(deleting: false) }
+                        } message: {
+                            Text("This can’t be undone.")
+                        }
                     }
                 }
             }
@@ -185,17 +187,22 @@ struct CatchUpView: View {
         let kept = decisions.filter { $0 == .keep }.count
         let gone = letGo
         let planned = decisions.count - kept - gone
-        return VStack(alignment: .leading, spacing: 24) {
-            Spacer()
-            VStack(alignment: .leading, spacing: 8) {
-                NameText(text: "All caught up", size: 52, line: 48)
+        return ViewThatFits(in: .vertical) {
+            summaryPage(planned: planned, kept: kept, gone: gone)
+            ScrollView { summaryPage(planned: planned, kept: kept, gone: gone) }
+        }
+    }
+
+    private func summaryPage(planned: Int, kept: Int, gone: Int) -> some View {
+        VStack(spacing: 24) {
+            Spacer(minLength: 0)
+            VStack(spacing: 8) {
+                NameText(text: "All caught up", size: 60, line: 54, isCentered: true)
                 Text([(planned, "planned"), (kept, "kept"), (gone, "let go")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: " · "))
                     .foregroundStyle(Color.inkSecondary)
-                if gone > 0 {
-                    Text("What you let go is deleted when you tap Done.").font(.footnote).foregroundStyle(Color.inkSecondary)
-                }
+                    .multilineTextAlignment(.center)
             }
-            Spacer()
+            Spacer(minLength: 0)
             if Features.isOn(.weeklyReminder) {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle("Remind Me Weekly", isOn: Binding(get: { weekly }, set: setWeekly)).switchStyle()
@@ -203,13 +210,22 @@ struct CatchUpView: View {
                          : "One notification on Thursdays with a few saves worth opening. It stops if you stay away.")
                         .font(.footnote)
                         .foregroundStyle(Color.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.top, 16)
+                .padding(.vertical, 16)
                 .overlay(alignment: .top) { Hairline() }
+                .overlay(alignment: .bottom) { Hairline() }
+            }
+            VStack(spacing: 12) {
+                if gone > 0 {
+                    Text("What you let go is deleted when you tap Done.").font(.footnote).foregroundStyle(Color.inkSecondary).multilineTextAlignment(.center)
+                }
+                Button("Done") { finish(deleting: true) }.buttonStyle(ActionButtonStyle(kind: .main, height: 56))
             }
         }
-        .multilineTextAlignment(.leading)
-        .padding(20)
+        .padding(.horizontal, Metrics.margin)
+        .padding(.top, 20)
+        .padding(.bottom, 16)
     }
 
     private func decide(_ decision: Decision) {
