@@ -37,7 +37,8 @@ public struct SearchDocument: Sendable, Equatable {
                   // A page's own data may never have been in the caption.
                   caption: ([item.rawText, item.summary ?? ""] + (item.details.recipe?.ingredients ?? [])).joined(separator: "\n"),
                   note: note ?? "", author: item.author ?? "",
-                  details: ([place?.name, place?.city, place?.kind, place?.address, product?.store, product?.brand, product?.price].compactMap { $0 } + (item.details.trip?.stops ?? [])),
+                  details: ([place?.name, place?.city, place?.kind, place?.address, product?.store, product?.brand, product?.price,
+                            item.platform == .web ? item.sourceURL?.host : nil].compactMap { $0 } + (item.details.trip?.stops ?? [])),
                   collections: collections, picture: picture, dates: dates)
     }
 }

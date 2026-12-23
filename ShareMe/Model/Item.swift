@@ -173,6 +173,7 @@ final class Item {
         }
     }
 
+    /// For the moment before `LibrarySearch` is ready.
     var searchableText: String {
         [title, summary ?? "", note ?? "", author ?? "", rawText, subtitle].joined(separator: " ")
     }

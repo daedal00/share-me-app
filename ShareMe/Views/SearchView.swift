@@ -14,10 +14,7 @@ struct SearchView: View {
 
     private var query: String { text.trimmingCharacters(in: .whitespaces) }
 
-    private var results: [Item] {
-        let query = query
-        return query.isEmpty ? items : items.filter { $0.searchableText.localizedCaseInsensitiveContains(query) }
-    }
+    private var results: [Item] { LibrarySearch.shared.results(for: query, in: items) }
 
     var body: some View {
         let results = results
@@ -43,5 +40,6 @@ struct SearchView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $text, isPresented: $isActive, placement: .navigationBarDrawer(displayMode: .always), prompt: "Recipes, places, links")
         .sheet(item: $organizing) { CollectionPicker(item: $0) }
+        .task(id: [organizing?.id] + items.map(\.id)) { await LibrarySearch.shared.refresh(items) }
     }
 }

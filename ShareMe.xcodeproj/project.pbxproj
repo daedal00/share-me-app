@@ -88,6 +88,7 @@
 		CC24A2E5CE698DA678A2EAE0 /* Sample-orzo.jpg in Resources */ = {isa = PBXBuildFile; fileRef = FF94098ABB5F3742E82F5552 /* Sample-orzo.jpg */; };
 		D293919E9EA4883875986D4A /* Sample-tacos.jpg in Resources */ = {isa = PBXBuildFile; fileRef = ACA283EC6AF82CA60CD0809C /* Sample-tacos.jpg */; };
 		D2EBB43920BA2FCE77BD88F7 /* LibrarySaver.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9EE7EC688FEF630D4DDB6B5 /* LibrarySaver.swift */; };
+		5EA2C4000000000000000002 /* LibrarySearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA2C4000000000000000001 /* LibrarySearch.swift */; };
 		D65626B1ED53DDED1ED60F83 /* PlanMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BD0E81E4F92EC9BE7E6ED04 /* PlanMenu.swift */; };
 		DA58A5DB68115F9C6FAF5CAA /* ClockStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C432D789F3E2615EDFC0385 /* ClockStyle.swift */; };
 		DA929976AE29443C27AD5116 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E691F9D8CEC6307A34CC8BBB /* LibraryView.swift */; };
@@ -217,6 +218,7 @@
 		D4DBECA4DD812F5877C8E2AD /* ShareMeUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ShareMeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D8A173BEB6F54B3F35C1B993 /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
 		D9EE7EC688FEF630D4DDB6B5 /* LibrarySaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySaver.swift; sourceTree = "<group>"; };
+		5EA2C4000000000000000001 /* LibrarySearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySearch.swift; sourceTree = "<group>"; };
 		DB1750A26C0EAC67F124614E /* LibraryUnavailableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryUnavailableView.swift; sourceTree = "<group>"; };
 		E394FF6E5EE63082C0018180 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		E691F9D8CEC6307A34CC8BBB /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
@@ -374,6 +376,7 @@
 				A8FD8D33AFDDAD6B7C4AFF09 /* InstagramInbox.swift */,
 				36BE198BCEBD53773EC5768C /* Keychain.swift */,
 				D9EE7EC688FEF630D4DDB6B5 /* LibrarySaver.swift */,
+				5EA2C4000000000000000001 /* LibrarySearch.swift */,
 				89D211A3B82BCE4C0467D2FA /* NetworkStatus.swift */,
 				4D5B82E3D73A7FFE642F1E05 /* ProStore.swift */,
 				31DB68E3763866735861C7E8 /* Reminders.swift */,
@@ -696,6 +699,7 @@
 				BCE3F1C734D065CA1472A109 /* Keychain.swift in Sources */,
 				9A8C2734B0426318A281A273 /* LibraryComponents.swift in Sources */,
 				D2EBB43920BA2FCE77BD88F7 /* LibrarySaver.swift in Sources */,
+				5EA2C4000000000000000002 /* LibrarySearch.swift in Sources */,
 				1C00C05340724B585A3E54A3 /* LibrarySchema.swift in Sources */,
 				4F6CD7826CD012EC98E28387 /* LibraryUnavailableView.swift in Sources */,
 				DA929976AE29443C27AD5116 /* LibraryView.swift in Sources */,
