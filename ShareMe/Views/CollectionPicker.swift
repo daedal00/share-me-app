@@ -42,6 +42,8 @@ struct CollectionPicker: View {
             }
         }
         .presentationDetents([.medium, .large])
+        // At half height iOS 26 would let the library show through the list.
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
     }
 
     private func row(_ collection: ItemCollection) -> some View {
