@@ -346,6 +346,56 @@ final class InboxTests: XCTestCase {
         inbox.remove(entry.id)
         XCTAssertTrue(inbox.isEmpty)
     }
+
+    private let inbox = SharedInbox(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    private var names: [String] { ((try? FileManager.default.contentsOfDirectory(atPath: inbox.directory.path)) ?? []).sorted() }
+
+    func testPictureWaitsWithItsEntryAndGoesWithIt() throws {
+        let entry = InboxEntry(input: ShareInput(), hasPicture: true)
+        try inbox.save(entry, picture: Data("picture".utf8))
+        XCTAssertEqual(inbox.entries(), [entry])
+        XCTAssertTrue(inbox.unreadable().isEmpty, "the picture isn't a share")
+        XCTAssertEqual(try inbox.picture(for: entry), Data("picture".utf8))
+
+        // The share sheet adds a note after the app has read it.
+        var changed = entry
+        changed.note = "for Ana"
+        try inbox.save(changed)
+        inbox.removeIfUnchanged(entry)
+        XCTAssertEqual(try inbox.picture(for: changed), Data("picture".utf8))
+        inbox.removeIfUnchanged(changed)
+        XCTAssertEqual(names, [])
+        XCTAssertNil(try inbox.picture(for: changed))
+    }
+
+    func testEntryFromAnOlderVersionHasNoPicture() throws {
+        let entry = InboxEntry(input: ShareInput(text: "Lemon bars"))
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(entry)) as? [String: Any])
+        json["hasPicture"] = nil
+        XCTAssertEqual(try JSONDecoder().decode(InboxEntry.self, from: JSONSerialization.data(withJSONObject: json)), entry)
+    }
+
+    func testPictureThatCantBeReadIsNotTakenForGone() throws {
+        let entry = InboxEntry(input: ShareInput(), hasPicture: true)
+        try inbox.save(entry)
+        // Something is there, but it isn't a file that can be read.
+        try FileManager.default.createDirectory(at: inbox.pictureURL(for: entry.id), withIntermediateDirectories: true)
+        XCTAssertThrowsError(try inbox.picture(for: entry))
+    }
+
+    func testOnlyOldPicturesWithoutAnEntryAreCleared() throws {
+        let kept = InboxEntry(input: ShareInput(), hasPicture: true), damaged = UUID(), stray = UUID()
+        try inbox.save(kept, picture: Data("a".utf8))
+        try Data("b".utf8).write(to: inbox.pictureURL(for: stray))
+        // An entry that can't be read now may be readable later, and will want its picture.
+        try Data("{".utf8).write(to: inbox.directory.appendingPathComponent("\(damaged.uuidString).json"))
+        try Data("c".utf8).write(to: inbox.pictureURL(for: damaged))
+        inbox.removeStrayPictures()
+        XCTAssertEqual(names.count, 5, "its entry may be on its way")
+        inbox.removeStrayPictures(now: Date().addingTimeInterval(2 * 86_400))
+        XCTAssertEqual(names.count, 4)
+        XCTAssertFalse(names.contains("\(stray.uuidString).jpg"))
+    }
 }
 
 final class YouTubeTitleTests: XCTestCase {
