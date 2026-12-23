@@ -7,6 +7,7 @@ final class ShareMeUITests: XCTestCase {
     private var app: XCUIApplication!
     /// The library's title. The app's own name is only there while it's empty.
     private static let library = "Your saves"
+    private static let emptyTitle = "Share it here. Find it later."
 
     override func setUp() {
         continueAfterFailure = false
@@ -39,7 +40,7 @@ final class ShareMeUITests: XCTestCase {
 
     func testEmptyStateAndAddLink() {
         launch(seeded: false)
-        XCTAssertTrue(app.staticTexts["Your next dinner starts with Share"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[Self.emptyTitle].waitForExistence(timeout: 5))
         snapshot("01-empty")
 
         app.buttons["emptyAddButton"].tap()
@@ -104,7 +105,7 @@ final class ShareMeUITests: XCTestCase {
         place.tap()
         let selected = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: place)
         wait(for: [selected], timeout: 3)
-        XCTAssertFalse(app.buttons["Recipe"].isSelected)
+        XCTAssertFalse(app.buttons["Idea"].isSelected)
         snapshot("31-share-sheet-recategorized")
     }
 
@@ -203,11 +204,11 @@ final class ShareMeUITests: XCTestCase {
         next.tap()
 
         let close = app.buttons["closePaywall"]
-        XCTAssertTrue(app.staticTexts["Your next dinner starts with Share"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[Self.emptyTitle].waitForExistence(timeout: 5))
         XCTAssertFalse(close.waitForExistence(timeout: 4), "onboarding ends in the library")
 
         // The sample isn't a save, so it takes five more.
-        app.buttons["sampleRecipeButton"].tap()
+        app.buttons["sampleButton"].tap()
         for text in ["Call the plumber", "Paint the hallway green", "Learn to juggle", "Fix the bike"] { save(text, with: "addButton") }
         XCTAssertFalse(close.waitForExistence(timeout: 4), "four saves and a sample")
         save("Plant some tulips", with: "addButton")
@@ -230,6 +231,27 @@ final class ShareMeUITests: XCTestCase {
         save("Write to grandma", with: "addButton")
         XCTAssertFalse(close.waitForExistence(timeout: 4), "it comes up by itself once")
         XCTAssertFalse(decline.exists)
+    }
+
+    /// Someone who saves nails gets a sample about nails, and nothing about cooking until there's a recipe.
+    func testNothingIsAboutFoodForSomeoneWhoSavesNails() {
+        launch("-showOnboarding", "-clock", "17:04")
+        let next = app.buttons["onboardingContinue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.tap()
+        XCTAssertTrue(button(beginning: "Ideas, Nails").waitForExistence(timeout: 3))
+        button(beginning: "Ideas, Nails").tap()
+        app.buttons["skipOnboarding"].tap()
+        XCTAssertTrue(app.staticTexts[Self.emptyTitle].waitForExistence(timeout: 5))
+        app.buttons["sampleButton"].tap()
+        XCTAssertTrue(button(beginning: "Idea: Chrome French tips").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["searchButton"].exists)
+        XCTAssertFalse(app.buttons["groceriesButton"].exists)
+        XCTAssertFalse(app.staticTexts["picksHeadline"].exists)
+        sleep(1)
+        snapshot("04-first-idea")
+        save("Ingredients: 2 eggs, 1 avocado, chili flakes. Toast the bread and smash the avocado on top.", with: "addButton")
+        XCTAssertTrue(app.buttons["groceriesButton"].waitForExistence(timeout: 10), "a recipe brings the cart")
     }
 
     func testWelcomeOfferIsOffUnlessTurnedOn() {
@@ -255,7 +277,7 @@ final class ShareMeUITests: XCTestCase {
         // The trial reminder asks for notification permission.
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
         if allow.waitForExistence(timeout: 10) { allow.tap() }
-        XCTAssertTrue(app.staticTexts["Your next dinner starts with Share"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts[Self.emptyTitle].waitForExistence(timeout: 10))
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.buttons["Manage Subscription"].waitForExistence(timeout: 5))
         snapshot("47-settings-pro")
@@ -404,8 +426,8 @@ final class ShareMeUITests: XCTestCase {
         snapshot("65-instagram-connected")
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
-        openCard("Recipe: Crispy chili eggs")
-        XCTAssertTrue(button(beginning: "1 tbsp chili crisp").waitForExistence(timeout: 3))
+        openCard("Idea: Cherry nails")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'two tiny cherries'")).firstMatch.waitForExistence(timeout: 3))
         snapshot("62-from-instagram")
         // Instagram gave no link to this one, and the page says so.
         let noLink = app.staticTexts["noLink"]
@@ -416,7 +438,7 @@ final class ShareMeUITests: XCTestCase {
 
     func testCollections() {
         launch("-seedSampleData")
-        let place = button(beginning: "Place: Devoci")
+        let place = button(beginning: "Place: Café Quill")
         reveal(place)
         place.press(forDuration: 1.2)
         app.buttons["Collections"].tap()
@@ -586,7 +608,7 @@ final class ShareMeUITests: XCTestCase {
         let question = app.staticTexts["dailyPickQuestion"]
         XCTAssertTrue(question.waitForExistence(timeout: 8))
         sleep(1)
-        snapshot("design-\(mode)-33-daily-pick-question")
+        snapshot("design-\(mode)-43-daily-pick-question")
         app.buttons["turnOnDailyPick"].tap()
         XCTAssertTrue(question.waitForNonExistence(timeout: 5))
         app.buttons["Settings"].tap()
@@ -595,7 +617,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertEqual(daily.value as? String, "1")
         XCTAssertTrue(app.descendants(matching: .any)["dailyPickTime"].firstMatch.exists)
         sleep(1)
-        snapshot("design-\(mode)-34-daily-pick-settings")
+        snapshot("design-\(mode)-44-daily-pick-settings")
     }
 
     func testPlanningAndPlaying() {
@@ -929,7 +951,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["pasteRecipe"].exists)
         shoot("09-link-only")
         goBack()
-        openCard("Place: Devoci")
+        openCard("Place: Café Quill")
         shoot("10-place")
         goBack()
         app.buttons["searchButton"].tap()
@@ -967,6 +989,9 @@ final class ShareMeUITests: XCTestCase {
         start("-showOnboarding")
         XCTAssertTrue(app.buttons["onboardingContinue"].waitForExistence(timeout: 5))
         shoot("21-onboarding")
+        app.buttons["onboardingContinue"].tap()
+        XCTAssertTrue(button(beginning: "Ideas, Nails").waitForExistence(timeout: 3))
+        shoot("45-onboarding-interests")
         app.buttons["skipOnboarding"].tap()
         XCTAssertTrue(app.buttons["emptyAddButton"].waitForExistence(timeout: 5))
         shoot("22-empty")
@@ -1040,7 +1065,7 @@ final class ShareMeUITests: XCTestCase {
         reveal(button(beginning: "All"))
         button(beginning: "Places").tap()
         shoot("30-places-no-picture")
-        openCard("Place: Devoci")
+        openCard("Place: Café Quill")
         shoot("31-place-no-picture")
 
         start("-seedSampleData", "-clock", "17:04")

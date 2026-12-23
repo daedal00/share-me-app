@@ -41,7 +41,7 @@ struct SearchView: View {
         .background(Color.page)
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $text, isPresented: $isActive, placement: .navigationBarDrawer(displayMode: .always), prompt: "Recipes, places, links")
+        .searchable(text: $text, isPresented: $isActive, placement: .navigationBarDrawer(displayMode: .always), prompt: "Names, places, notes, any word")
         .sheet(item: $organizing) { CollectionPicker(item: $0) }
     }
 }

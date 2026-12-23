@@ -281,7 +281,7 @@ struct EmptyLibraryView: View {
                 hero
                 ShareRowPicture().padding(.top, -Self.overlap)
                 VStack(alignment: .leading, spacing: 20) {
-                    Text("Don’t see it? Swipe to the end of the row and tap More.\n\nOften only the link comes across. Add the text with a screenshot or a paste to get the ingredients and steps.")
+                    Text("Don’t see it? Swipe to the end of the row and tap More.\n\nOften only the link comes across. Add the text with a screenshot or a paste, and you can search for what it says.")
                         .font(.subheadline)
                         .foregroundStyle(Color.inkSecondary)
                     buttons
@@ -300,8 +300,8 @@ struct EmptyLibraryView: View {
         let barBottom = topInset
         return VStack(alignment: .leading, spacing: 16) {
             Text(AppInfo.name).font(.name(29)).frame(height: 44)
-            NameText(text: "Your next dinner starts with Share", size: 64, line: 58, tracking: -1.5, ink: .white)
-            Text("On a reel, a video or a web page, tap Share, then \(AppInfo.name).").fontWeight(.medium)
+            NameText(text: "Share it here. Find it later.", size: 64, line: 58, tracking: -1.5, ink: .white)
+            Text("On a post, a picture or a web page, tap Share, then \(AppInfo.name).").fontWeight(.medium)
         }
         .foregroundStyle(.white)
         .frame(maxWidth: Metrics.textWidth, alignment: .leading)
@@ -323,9 +323,9 @@ struct EmptyLibraryView: View {
                 .buttonStyle(.main)
                 .accessibilityIdentifier("emptyAddButton")
                 .padding(.bottom, 8)
-            Button(action: onSample) { OptionLabel(text: "Try a Sample Recipe", symbol: "fork.knife", leadsOn: false) }
+            Button(action: onSample) { OptionLabel(text: "Try a Sample", symbol: PracticeSave.category(for: AppConfig.interests).symbolName, leadsOn: false) }
                 .buttonStyle(.option)
-                .accessibilityIdentifier("sampleRecipeButton")
+                .accessibilityIdentifier("sampleButton")
             if instagram.isAvailable, !instagram.isConnected {
                 Button(action: onConnectInstagram) { OptionLabel(text: "Save by Sending on Instagram", symbol: "paperplane") }
                     .buttonStyle(.option)

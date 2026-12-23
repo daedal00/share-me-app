@@ -119,7 +119,7 @@ final class InboxProcessor {
     }
 
     private static func count(_ item: Item) {
-        if !PracticeRecipe.matches(item.rawText) { AppConfig.savesMade += 1 }
+        if !PracticeSave.matches(item.rawText) { AppConfig.savesMade += 1 }
     }
 
     private static func title(for entry: InboxEntry, link: URL?) -> String {

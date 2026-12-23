@@ -24,7 +24,7 @@ enum SampleData {
         let day: Double = 86_400
         insert(into: context)
         for item in (try? context.fetch(FetchDescriptor<Item>())) ?? [] {
-            for (word, picture) in [("orzo", "orzo"), ("Devoción", "cafe"), ("Sonoratown", "tacos"), ("cookies", "cookies")] where item.title.contains(word) {
+            for (word, picture) in [("orzo", "orzo"), ("Café Quill", "cafe"), ("nails", "nails"), ("kitchen", "home"), ("cookies", "cookies")] where item.title.contains(word) {
                 item.imageURLString = "sample:\(picture)"
             }
             // Old enough to come before the newer dinners.
@@ -35,17 +35,15 @@ enum SampleData {
         let noodles = RecipeDetails(servings: "2 servings", totalTime: "15 min",
                                     ingredients: ["8 oz spaghetti", "2 tbsp white miso", "3 tbsp butter", "1 tsp black pepper", "2 scallions"],
                                     steps: ["Boil the spaghetti until tender.", "Whisk the miso and butter with a splash of the water.", "Toss, and top with scallions."])
-        let salad = RecipeDetails(servings: "4 servings", totalTime: "10 min", ingredients: ["2 cups tomatoes", "1 cucumber", "1 cup feta", "a handful of mint"],
-                                  steps: ["Chop everything.", "Toss with oil and salt."])
         let extras: [(age: Double, note: String?, parsed: ParsedItem)] = [
             (0.1, nil, ExtractionPipeline.parse(input: ShareInput(url: reel("C5one")), metadata: nil, categoryOverride: .recipe)),
-            (0.2, "The green pasta Mia sent", ExtractionPipeline.parse(input: ShareInput(url: reel("C5two")), metadata: nil, categoryOverride: .recipe)),
+            (0.2, "The red ones for the wedding", ExtractionPipeline.parse(input: ShareInput(url: reel("C5two")), metadata: nil)),
             (1, nil, ParsedItem(category: .recipe, title: "Miso butter noodles", platform: .text, details: ItemDetails(recipe: noodles))),
-            (1.2, nil, ParsedItem(category: .place, title: "Lucali", author: "@slicehunter", platform: .instagram, sourceURL: reel("C5three"), rawText: "Lucali",
-                                  details: ItemDetails(place: PlaceDetails(name: "Lucali", address: "575 Henry St, Brooklyn", city: "Brooklyn", kind: "Pizza",
+            (1.2, nil, ParsedItem(category: .place, title: "Studio Petal", platform: .instagram, sourceURL: reel("C5three"), rawText: "Studio Petal",
+                                  details: ItemDetails(place: PlaceDetails(name: "Studio Petal", address: "12 Alder St, Brooklyn", city: "Brooklyn", kind: "Nail Salon",
                                                                            latitude: 40.6818, longitude: -74.0003)))),
-            (1.4, nil, ParsedItem(category: .recipe, title: "Tomato feta salad", imageURL: URL(string: "sample:salad"), author: "@greens", platform: .instagram,
-                                  sourceURL: reel("C5four"), rawText: "Tomato feta salad", details: ItemDetails(recipe: salad))),
+            (1.4, nil, ParsedItem(category: .idea, title: "Cherry nails for spring", imageURL: URL(string: "sample:cherries"), platform: .instagram,
+                                    sourceURL: reel("C5four"), rawText: "Cherry nails for spring")),
         ]
         for extra in extras {
             let item = Item(createdAt: AppConfig.now.addingTimeInterval(-extra.age * day), title: extra.parsed.title, note: extra.note)
@@ -78,7 +76,7 @@ enum SampleData {
     static let items: [ParsedItem] = [
         ExtractionPipeline.parse(input: ShareInput(url: URL(string: "https://www.instagram.com/reel/C4orzo/")), metadata: LinkMetadata(
             description: """
-            8,102 likes, 95 comments - chef.anna on May 2, 2024: "One-pan lemon orzo dinner in 25 minutes!
+            8,102 likes, 95 comments - anna.example on May 2, 2024: "One-pan lemon orzo dinner in 25 minutes!
 
             Ingredients
             1 cup orzo
@@ -95,15 +93,17 @@ enum SampleData {
             4. Top with basil and serve.
             Serves 2 #recipe #orzo"
             """)),
-        ExtractionPipeline.parse(input: ShareInput(text: "the coziest cafe in the city ☕️ get the cardamom bun 📍 Devoción, 69 Grand St, Brooklyn https://www.tiktok.com/@nycbites/video/1"), metadata: nil),
-        ExtractionPipeline.parse(input: ShareInput(url: URL(string: "https://www.etsy.com/listing/1/ceramic-mug")), metadata: LinkMetadata(
-            title: "Speckled Stoneware Mug | Etsy", siteName: "Etsy", priceAmount: "28.00", priceCurrency: "USD")),
+        ExtractionPipeline.parse(input: ShareInput(text: "the coziest cafe in the city ☕️ get the cardamom bun 📍 Café Quill, 48 Alder St, Brooklyn https://www.tiktok.com/@example/video/1"), metadata: nil),
+        ExtractionPipeline.parse(input: ShareInput(url: URL(string: "https://www.fern.example/linen-jacket")), metadata: LinkMetadata(
+            title: "Cropped Linen Jacket | Fern", siteName: "Fern", priceAmount: "64.00", priceCurrency: "USD",
+            structured: StructuredData(productName: "Cropped Linen Jacket", productPrice: "$64"))),
         ExtractionPipeline.parse(input: ShareInput(url: URL(string: "https://www.instagram.com/reel/C4pch/")), metadata: LinkMetadata(
-            description: #"2,301 likes, 40 comments - wander.with.jo on June 9, 2024: "Pacific Coast Highway road trip 🚗 San Francisco → Santa Cruz → Big Sur → San Luis Obispo → Santa Barbara → Los Angeles. 5 days, 450 miles. #roadtrip""#)),
-        ExtractionPipeline.parse(input: ShareInput(text: "Best tacos in LA 🌮 📍 Sonoratown, 208 E 8th St, Los Angeles. Get the chivichanga https://www.instagram.com/p/xyz/"), metadata: nil),
-        ExtractionPipeline.parse(input: ShareInput(url: URL(string: "https://www.tiktok.com/@home/video/2")), metadata: LinkMetadata(
-            description: "A Sunday reset routine that actually sticks. Open the windows, 20 minute tidy, plan three dinners, and take a slow walk.")),
-        ExtractionPipeline.parse(input: ShareInput(url: URL(string: "https://www.tiktok.com/@bake/video/3")), metadata: LinkMetadata(
+            description: #"2,301 likes, 40 comments - jo.example on June 9, 2024: "Pacific Coast Highway road trip 🚗 San Francisco → Santa Cruz → Big Sur → San Luis Obispo → Santa Barbara → Los Angeles. 5 days, 450 miles. #roadtrip""#)),
+        ExtractionPipeline.parse(input: ShareInput(url: URL(string: "https://www.instagram.com/reel/C4nails/")), metadata: LinkMetadata(
+            description: #"5,120 likes, 61 comments - mina.example on March 3, 2024: "Chrome French tips on short almond nails 💅 Ask for a milky pink base, a thin tip and chrome on top. #nails #nailart""#)),
+        ExtractionPipeline.parse(input: ShareInput(url: URL(string: "https://www.tiktok.com/@example/video/2")), metadata: LinkMetadata(
+            description: "Green tile kitchen in a sunny Santa Cruz apartment. Pacific coast light, open shelves and brass handles.")),
+        ExtractionPipeline.parse(input: ShareInput(url: URL(string: "https://www.tiktok.com/@example/video/3")), metadata: LinkMetadata(
             description: """
             Brown butter chocolate chip cookies 🍪
             Ingredients: 1 cup butter, 1 cup brown sugar, 2 eggs, 2 1/4 cups flour, 1 tsp baking soda, 2 cups chocolate chips

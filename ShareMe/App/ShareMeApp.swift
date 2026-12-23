@@ -153,8 +153,8 @@ enum SharePreview {
     static func fromLaunchArguments() -> ShareModel? {
         guard AppConfig.hasArgument("-previewShareSheet") else { return nil }
         let model = ShareModel()
-        model.preview = SampleData.items.first
-        if AppConfig.hasArgument("-showcase") { model.preview?.imageURL = URL(string: "sample:orzo") }
+        model.preview = SampleData.items.first { $0.category == .idea }
+        if AppConfig.hasArgument("-showcase") { model.preview?.imageURL = URL(string: "sample:nails") }
         model.category = model.preview?.category
         model.phase = .saved
         model.isLooking = false

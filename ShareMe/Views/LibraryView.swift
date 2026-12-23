@@ -34,7 +34,7 @@ struct LibraryView: View {
     @Environment(DeepReader.self) private var deepReader
     @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Item.createdAt, order: .reverse) private var allItems: [Item]
-    @Query(filter: #Predicate<GroceryEntry> { !$0.isChecked }) private var groceries: [GroceryEntry]
+    @Query private var groceries: [GroceryEntry]
 
     @Query(sort: \ItemCollection.createdAt, order: .reverse) private var collections: [ItemCollection]
 
@@ -128,7 +128,7 @@ struct LibraryView: View {
     private var root: some View {
         if items.isEmpty {
             EmptyLibraryView(topInset: screen.topInset, heroIsPast: $heroIsPast, onAdd: { showingAdd = true },
-                             onSample: { processor.add(ShareInput(text: PracticeRecipe.text), into: context) },
+                             onSample: { processor.add(ShareInput(text: PracticeSave.text(for: PracticeSave.category(for: AppConfig.interests))), into: context) },
                              onConnectInstagram: { showingInstagram = true })
                 .toolbar { settingsButton(heroIsPast ? nil : .brand) }
         } else {
@@ -217,8 +217,11 @@ struct LibraryView: View {
                 UndoBanner(title: pending.title) { undoableDelete.undo() }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if !items.isEmpty || !groceries.isEmpty {
-                HomeBar(groceries: Features.isOn(.groceries) ? groceries.count : nil, onGroceries: { showingGroceries = true },
+            let toBuy = groceries.count { !$0.isChecked }
+            if !items.isEmpty || toBuy > 0 {
+                // For people who cook, or who have a list already.
+                let hasUse = !groceries.isEmpty || items.contains { $0.category == .recipe }
+                HomeBar(groceries: Features.isOn(.groceries) && hasUse ? toBuy : nil, onGroceries: { showingGroceries = true },
                         onSearch: { path.append(.search) }, onAdd: { showingAdd = true })
             }
         }
