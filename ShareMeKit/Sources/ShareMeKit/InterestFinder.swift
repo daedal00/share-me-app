@@ -10,12 +10,17 @@ public enum InterestFinder {
     public static func interest(in text: String, category: ItemCategory) -> Interest? { interest(in: Words(text), category: category) }
 
     static func interest(in words: Words, category: ItemCategory) -> Interest? {
-        var points: [Int: Double] = [:]
-        for clue in index.clues(in: words) where Interest.all[clue.interest].fits.contains(category) { points[clue.interest, default: 0] += clue.points }
-        for number in points.keys where !Interest.all[number].emoji.isDisjoint(with: words.emoji) { points[number, default: 0] += hinting }
+        let points = points(in: words) { $0.fits.contains(category) }
         let ranked = points.sorted { ($0.value, $1.key) > ($1.value, $0.key) }
         guard let best = ranked.first, best.value >= minimum, best.value - (ranked.dropFirst().first?.value ?? 0) >= lead else { return nil }
         return Interest.all[best.key]
+    }
+
+    static func points(in words: Words, where isWanted: (Interest) -> Bool = { _ in true }) -> [Int: Double] {
+        var points: [Int: Double] = [:]
+        for clue in index.clues(in: words) where isWanted(Interest.all[clue.interest]) { points[clue.interest, default: 0] += clue.points }
+        for number in points.keys where !Interest.all[number].emoji.isDisjoint(with: words.emoji) { points[number, default: 0] += hinting }
+        return points
     }
 
     private static let index = InterestIndex(Interest.all)
