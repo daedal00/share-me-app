@@ -52,6 +52,17 @@ enum SampleData {
         }
         try? context.save()
     }
+
+    /// What Instagram's file could have in it (`-sampleExport`). One of these is in the showcase already.
+    static var export: InstagramExport {
+        let names = ["mina.makes", "jo_travels", "studio.petal", "haru.eats"], collections = ["Nails", "Lisbon in May", "Ramen places"]
+        let saves = (0..<30).map { number in
+            InstagramExport.Save(url: URL(string: "https://www.instagram.com/\(number % 4 == 3 ? "p" : "reel")/\(number == 0 ? "C5two" : "D\(number)x")/")!,
+                                 savedAt: AppConfig.now.addingTimeInterval(Double(-number * 9 - 20) * 86_400), author: names[number % names.count],
+                                 collections: number % 5 == 4 ? [] : [collections[number % 3]])
+        }
+        return InstagramExport(saves: saves, collections: collections)
+    }
     #endif
 
     /// Draws a phone-like screenshot of a recipe post and runs it through the real text recognition.

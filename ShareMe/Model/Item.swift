@@ -58,6 +58,8 @@ final class Item {
     /// The person typed this name or recipe, so reading the post again must not replace it.
     var titleIsEdited: Bool = false
     var recipeIsEdited: Bool = false
+    /// The import from Instagram it came in with. Nil for everything saved here.
+    var importID: UUID?
 
     init(id: UUID = UUID(), createdAt: Date = .now, category: ItemCategory = .idea, platform: SourcePlatform = .web,
          title: String, sourceURL: URL? = nil, status: ItemStatus = .pending, note: String? = nil) {

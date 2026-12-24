@@ -7,6 +7,7 @@ struct AddLinkSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Environment(InboxProcessor.self) private var processor
+    @Environment(SavesImport.self) private var saves
     /// Where it goes, besides the library.
     var collection: ItemCollection?
     @State private var text = ""
@@ -14,6 +15,9 @@ struct AddLinkSheet: View {
     @State private var readingScreenshot = false
     @State private var picture: ChosenPicture?
     @State private var problem: Problem?
+    @State private var bringing = false
+    /// The import before, to tell whether there's been another.
+    @State private var lastImport: UUID?
     @FocusState private var focused: Bool
 
     /// A small copy of what was chosen. It's saved unless there's a link, which brings its own.
@@ -71,6 +75,7 @@ struct AddLinkSheet: View {
                     .buttonStyle(.option)
                     .busy(readingScreenshot)
                     .accessibilityIdentifier("choosePicture")
+                    if collection == nil, Features.isOn(.instagramImport) { bringButton }
                     if let picture, !hasLink {
                         VStack(alignment: .leading, spacing: 8) {
                             Image(uiImage: picture.image)
@@ -107,6 +112,7 @@ struct AddLinkSheet: View {
                 }
             }
             .onAppear { focused = true }
+            .sheet(isPresented: $bringing, onDismiss: { if saves.job != nil, saves.job?.id != lastImport { dismiss() } }) { BringSavesView() }
             .onChange(of: screenshot) { _, picked in
                 guard let picked else { return }
                 Task {
@@ -122,6 +128,18 @@ struct AddLinkSheet: View {
                 Text($0.message)
             }
         }
+    }
+
+    private var bringButton: some View {
+        Button {
+            focused = false
+            lastImport = saves.job?.id
+            bringing = true
+        } label: {
+            OptionLabel(text: "Bring Your Instagram Saves", symbol: "tray.and.arrow.down")
+        }
+        .buttonStyle(.option)
+        .accessibilityIdentifier("addBringSaves")
     }
 
     /// Keeps a small copy of the picture, then reads the text in it.

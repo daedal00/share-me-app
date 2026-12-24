@@ -81,6 +81,7 @@ struct ItemDetailView: View {
         .onChange(of: barLook, initial: true) { _, look in backTint = look.map { BarIcon.ink($0) } ?? .ink }
         .onAppear {
             item.markOpened()
+            processor.readImported(item, in: context)
             backTint = barLook.map { BarIcon.ink($0) } ?? .ink
             UIApplication.shared.isIdleTimerDisabled = isCooking
         }

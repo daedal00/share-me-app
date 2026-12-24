@@ -10,6 +10,7 @@ struct ShareMeApp: App {
     @State private var processor: InboxProcessor
     @State private var saver: LibrarySaver
     @State private var imports = PictureImport()
+    @State private var savesImport: SavesImport
     @State private var undoableDelete: UndoableDelete
     @State private var instagram: InstagramInbox
     @State private var router: NotificationRouter
@@ -50,6 +51,7 @@ struct ShareMeApp: App {
         let saver = LibrarySaver()
         let undoableDelete = UndoableDelete(saver: saver)
         _saver = State(initialValue: saver)
+        _savesImport = State(initialValue: SavesImport(saver: saver))
         _undoableDelete = State(initialValue: undoableDelete)
         _processor = State(initialValue: InboxProcessor(deepReader: deepReader, saver: saver, undoableDelete: undoableDelete))
     }
@@ -69,6 +71,7 @@ struct ShareMeApp: App {
             .environment(deepReader)
             .environment(processor)
             .environment(imports)
+            .environment(savesImport)
             .environment(saver)
             .environment(undoableDelete)
             .environment(instagram)
@@ -87,6 +90,7 @@ struct RootView: View {
     @Environment(InboxProcessor.self) private var processor
     @Environment(UndoableDelete.self) private var undoableDelete
     @Environment(LibrarySaver.self) private var saver
+    @Environment(SavesImport.self) private var savesImport
     @Environment(InstagramInbox.self) private var instagram
     @Environment(SuggestionStore.self) private var suggestions
     @Environment(NotificationRouter.self) private var router
@@ -121,6 +125,12 @@ struct RootView: View {
         .task(id: scenePhase == .active) {
             if scenePhase == .active, !AppConfig.isUITesting { await LibrarySearch.shared.readOldPictures() }
         }
+        // The file with someone's saves, from the Files app or Mail.
+        .onOpenURL { file in
+            guard file.isFileURL, Features.isOn(.instagramImport) else { return }
+            savesImport.isAsked = true
+            Task { await savesImport.open([file], in: context) }
+        }
         .sheet(item: $sharePreview) { model in
             ShareSheetView(model: model)
         }
@@ -136,6 +146,7 @@ struct RootView: View {
                 processor.resume()
                 processor.drain(into: context)
                 Task { await collectFromInstagram() }
+                Task { await savesImport.resume(in: context) }
                 DailyAlerts.clearDelivered()
                 CollectionAlerts.refresh(in: context)
                 Task {

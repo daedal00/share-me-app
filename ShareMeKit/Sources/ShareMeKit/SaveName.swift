@@ -24,7 +24,7 @@ public enum SaveName {
     }
 
     /// "Video by @mina": something to go by, but still only a link.
-    static func saysOnlyWho(_ item: ParsedItem) -> Bool { item.platform != .web && byline.matches(item.title) }
+    public static func saysOnlyWho(_ item: ParsedItem) -> Bool { item.platform != .web && byline.matches(item.title) }
 
     private static let byline = Pattern(#"^(?:recipe|reel|story|video|pin|post) by \S"#)
     private static let placeholder = Pattern(#"^(?:recipe|place|shopping|trip|idea|reel|story|video|pin|post) from \S+$"#)
