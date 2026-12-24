@@ -289,6 +289,7 @@ private struct Shelf {
         if let item = saves[save.key], !item.isDeleted, item.modelContext != nil {
             // Its own, when the app was closed before this was written down.
             let isOwn = item.importID == job.id
+            if let read { give(read, to: item) }
             job.count(isNew: isOwn)
             for home in homes where item.collections?.contains(where: { $0.id == home.id }) != true {
                 item.file(in: home, byHand: false)
@@ -305,6 +306,18 @@ private struct Shelf {
         if !homes.isEmpty { item.collections = homes }
         saves[save.key] = item
         job.count(isNew: true)
+    }
+
+    /// The words the file has for a save that has none, unless the person has changed it.
+    private func give(_ read: ParsedItem, to item: Item) {
+        guard item.rawText.isEmpty, item.status != .pending, !item.titleIsEdited, !item.recipeIsEdited, !item.categoryIsChosen, !item.wordsAreAdded else { return }
+        let isNameless = item.needsName
+        item.apply(read, reachedLink: false, isFinal: item.status == .parsed)
+        // A page that was reached and had no words keeps all it said, its lack of words too.
+        guard item.rawText.isEmpty else { return }
+        item.rawText = read.rawText
+        item.mix(in: read.origin)
+        if isNameless { item.title = read.title }
     }
 
     private mutating func collection(_ name: String, in context: ModelContext, _ job: inout SavesImport.Job) -> ItemCollection {

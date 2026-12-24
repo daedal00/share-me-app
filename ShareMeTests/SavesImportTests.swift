@@ -432,6 +432,24 @@ final class SavesImportTests: XCTestCase {
         XCTAssertEqual(try left(), ["D1x"])
     }
 
+    func testImportingAgainGivesWordsToASaveWithNone() async throws {
+        await imports.start(saves(captioned: [nil, nil, nil]), in: library.context)
+        try item(1).rename(to: "Zebra")
+        // Its page was reached, and had nothing to say.
+        library.web.page = LinkMetadata(url: try item(2).sourceURL!)
+        library.processor.readImported(try item(2), in: library.context)
+        await library.settle()
+        let caption = "Chrome tips for short nails"
+        await imports.start(saves(captioned: [caption, caption, caption]), in: library.context)
+        XCTAssertEqual(try (0..<3).map { try item($0).rawText }, [caption, "", caption])
+        XCTAssertEqual(try (0..<3).map { try item($0).title }, [caption, "Zebra", caption])
+        XCTAssertNil(try item(0).origin)
+        // Words that are there already stay.
+        await imports.start(saves(captioned: ["Something else", nil, nil]), in: library.context)
+        XCTAssertEqual(try item(0).rawText, caption)
+        XCTAssertEqual(try library.items().count, 3)
+    }
+
     // MARK: Reading
 
     func testIsReadWhenOpenedAndKeepsItsNameIfThereIsNothing() async throws {
