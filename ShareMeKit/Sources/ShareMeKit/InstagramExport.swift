@@ -363,7 +363,8 @@ private struct Reader {
             entry.hasLink = true
             guard text.utf8.count <= FieldLimit.address, let url = URL(string: text), SourcePlatform.detect(from: url) == .instagram else { return }
             if let post = PostIdentity.postURL(url) {
-                if !entry.posts.contains(post) { entry.posts.append(post) }
+                // One, or more than one: which others there are is found out later.
+                if entry.posts.count < 2, !entry.posts.contains(post) { entry.posts.append(post) }
                 if entry.postDepth == 0 { entry.postDepth = depth }
                 entry.account = entry.account ?? SaveName.author(in: url, on: .instagram).map { String($0.dropFirst()) }
             } else {

@@ -318,6 +318,15 @@ final class InstagramExportTests: XCTestCase {
 
     // MARK: Limits
 
+    func testACollectionWithThousandsInItIsReadQuickly() throws {
+        let filed = (0..<16_000).map { record("C\($0)x") }
+        let file = try savedCollections([("Nails", filed)])
+        let start = Date()
+        XCTAssertEqual(try read(file, "saved_collections.json").counts, ["Nails": 16_000])
+        XCTAssertLessThan(Date().timeIntervalSince(start), 6)
+    }
+
+
     /// Small values take far more memory once read than in the file, so there's an end to how many are read.
     func testAFileWithTooManyValuesIsNotRead() {
         let many = "[" + String(repeating: "1,", count: 10_000_001) + "1]"
