@@ -330,6 +330,10 @@ public struct SharedInvite: Equatable, Sendable {
     /// Shown to the server to join. It can't be turned back into the secret or the key.
     public var joinToken: Data { derived("shared/join-token/1") }
 
+    /// All the server keeps of it.
+    var joinHash: String { Self.hash(joinToken.base64URL) }
+    static func hash(_ joinToken: String) -> String { Data(SHA256.hash(data: Data(joinToken.utf8))).base64URL }
+
     private func derived(_ label: String) -> Data {
         HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: secret), salt: id.bytes, info: Data(label.utf8), outputByteCount: 32)
             .withUnsafeBytes { Data($0) }
@@ -411,3 +415,6 @@ extension SharedIdentity: Secret {}
 extension SharedInvite: Secret {}
 extension SharedKeyChange: Secret {}
 extension SharedWelcome: Secret {}
+extension SharedCollection: Secret {}
+extension SharedID: Secret {}
+extension SharedEntry: Secret {}

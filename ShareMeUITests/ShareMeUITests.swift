@@ -427,6 +427,10 @@ final class ShareMeUITests: XCTestCase {
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
         openCard("Idea: Cherry nails")
+        // An idea's own words are its caption, one tap away.
+        let caption = button(beginning: "Original Caption")
+        revealInItem(caption)
+        caption.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'two tiny cherries'")).firstMatch.waitForExistence(timeout: 3))
         snapshot("62-from-instagram")
         // Instagram gave no link to this one, and the page says so.
@@ -497,6 +501,8 @@ final class ShareMeUITests: XCTestCase {
         let save = app.buttons["saveDate"]
         XCTAssertTrue(save.waitForExistence(timeout: 20))
         button(beginning: "Tomorrow").tap()
+        // Choosing a day adds the time and the reminder, which moves the field down.
+        sleep(1)
         let companion = app.textFields["companionField"]
         companion.tap()
         companion.typeText("Dani\n")
@@ -554,7 +560,9 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["collectionDay"].waitForExistence(timeout: 5))
         app.buttons["Not Now"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["collectionDay"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(button(beginning: "Collection: Nails").exists, "only its place at the top is given up")
+        let nails = button(beginning: "Collection: Nails")
+        for _ in 0..<3 where !nails.exists { app.swipeUp() }
+        XCTAssertTrue(nails.exists, "only its place at the top is given up")
     }
 
     /// Off until it's turned on. At noon, an appointment tomorrow has its reminder tonight.

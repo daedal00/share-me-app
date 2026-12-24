@@ -96,6 +96,11 @@ extension ItemDetails {
     func updated(with new: ItemDetails, for category: ItemCategory, keepsOld: Bool) -> ItemDetails {
         var result = ItemDetails(recipe: new.recipe ?? recipe, place: new.place ?? place,
                                  product: new.product ?? product, trip: new.trip ?? trip)
+        func pick<T>(_ new: [T], _ old: [T]) -> [T] { new.isEmpty || (keepsOld && !old.isEmpty) ? old : new }
+        result.places = pick(new.places, places)
+        result.facts = pick(new.facts, facts)
+        result.list = pick(new.list, list)
+        result.steps = pick(new.steps, steps)
         if keepsOld {
             if let recipe, !recipe.isEmpty { result.recipe = recipe }
             if let place, place.name != nil { result.place = place }

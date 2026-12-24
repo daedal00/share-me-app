@@ -1,7 +1,7 @@
 import XCTest
 @testable import ShareMeKit
 
-/// Removing people when something goes wrong, from the security review's own attempts.
+/// Removing people when something goes wrong.
 final class SharedRemovalTests: XCTestCase {
     private func content(_ title: String) -> SharedContent { SharedContent(ParsedItem(category: .idea, title: title, platform: .web)) }
 
