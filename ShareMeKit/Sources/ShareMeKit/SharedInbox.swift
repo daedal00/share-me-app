@@ -38,6 +38,13 @@ extension InboxEntry {
     /// What a picture without words is called until someone names it.
     public static let pictureTitle = "Picture"
 
+    /// The way it's kept, when it isn't an invite the app can open.
+    public var withoutInviteSecret: InboxEntry {
+        var entry = self
+        (entry.input, entry.note) = (input.withoutInviteSecret, note.map(SharedInvite.withoutSecrets))
+        return entry
+    }
+
     public var isOnlyPicture: Bool { hasPicture && input.url == nil && TextTools.trimmed(input.text ?? "").isEmpty }
 
     /// Files can wait here across an update. If one part no longer decodes, the rest still gets saved.

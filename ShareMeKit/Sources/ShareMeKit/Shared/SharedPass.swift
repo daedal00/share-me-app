@@ -129,7 +129,22 @@ extension SharedInvite {
     /// Finds one anywhere in what someone pasted, because people copy the whole message.
     public static func find(in text: String, on sites: [URL]) -> SharedInvite? {
         guard text.utf8.count <= 5_000 else { return nil }
-        return text.split(whereSeparator: \.isWhitespace).lazy.compactMap { word in sites.lazy.compactMap { SharedInvite(String(word), on: $0) }.first }.first
+        // People put quotes, brackets and full stops around links.
+        return text.split(whereSeparator: \.isWhitespace).lazy.map { $0.trimmingCharacters(in: edges) }
+            .compactMap { word in sites.lazy.compactMap { SharedInvite(word, on: $0) }.first }.first
+    }
+
+    private static let edges = CharacterSet(charactersIn: ".,;:!?()[]<>\"'“”‘’«»…*")
+    private static let secretInLink = Pattern(#"(/j/[a-z0-9_-]+/?(?:\?[^\s#]*)?)(?:#|%23)[a-z0-9_.%=~-]*"#)
+    private static let secretInCode = Pattern(#"(?<![a-z0-9_-])([a-z0-9_-]{22})\.[a-z0-9_-]{43}(?![a-z0-9_-])"#)
+
+    /// Whether there's something in it that looks like an invite, to whatever site.
+    public static func isIn(_ text: String) -> Bool { secretInLink.matches(text) || secretInCode.matches(text) }
+
+    /// The text without the secret of any invite in it. Everything that's kept, read or sent to be read goes through this.
+    public static func withoutSecrets(_ text: String) -> String {
+        guard isIn(text) else { return text }
+        return secretInCode.replacing(in: secretInLink.replacing(in: text, with: "$1"), with: "$1")
     }
 
     /// Where links that open the app begin, for a domain like `share.example.com`. Nil if it's anything more or less than that.
@@ -137,4 +152,16 @@ extension SharedInvite {
         guard let domain, domain.contains("."), domain.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-.".contains($0)) }) else { return nil }
         return URL(string: "https://" + domain)
     }
+}
+
+extension URL {
+    public var withoutInviteSecret: URL {
+        let text = absoluteString, safe = SharedInvite.withoutSecrets(text)
+        return safe == text ? self : URL(string: safe) ?? self
+    }
+}
+
+extension ShareInput {
+    public var holdsInvite: Bool { [url?.absoluteString, text].compactMap { $0 }.contains(where: SharedInvite.isIn) }
+    public var withoutInviteSecret: ShareInput { ShareInput(url: url?.withoutInviteSecret, text: text.map(SharedInvite.withoutSecrets)) }
 }

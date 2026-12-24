@@ -69,11 +69,12 @@ final class InboxProcessor {
         /// Shares whose picture couldn't be copied. They wait in the inbox, whole, for the next time.
         var held = Set<UUID>()
 
-        for entry in entries where unsaved[entry.id] != entry {
-            if takesInvite([entry.input.text, entry.input.url?.absoluteString].compactMap { $0 }.joined(separator: "\n")) {
-                unsaved[entry.id] = entry
+        for arrival in entries where unsaved[arrival.id] != arrival {
+            if takesInvite([arrival.input.text, arrival.input.url?.absoluteString].compactMap { $0 }.joined(separator: "\n")) {
+                unsaved[arrival.id] = arrival
                 continue
             }
+            let entry = arrival.withoutInviteSecret
             // A short link the extension has already followed is known by the post it led to.
             let post = PostIdentity.key(for: entry.parsed?.sourceURL ?? entry.input.url)
             if let item = byID[entry.id] {
@@ -109,7 +110,7 @@ final class InboxProcessor {
                 if let post { byPost[post] = made.item }
                 if let reel = entry.reelID { byReel[reel] = made.item }
             }
-            unsaved[entry.id] = entry
+            unsaved[arrival.id] = arrival
         }
 
         entries.removeAll { held.contains($0.id) }
@@ -210,7 +211,7 @@ final class InboxProcessor {
     /// stored: then nothing was added.
     @discardableResult
     func add(_ input: ShareInput, picture: Data? = nil, to collection: ItemCollection? = nil, into context: ModelContext) -> Bool {
-        let normalized = input.normalized()
+        let normalized = input.withoutInviteSecret.normalized()
         if let existing = Self.existing(normalized.url, in: context) {
             if let collection { existing.file(in: collection) }
             saveAgain(existing, input: normalized, note: nil, category: nil, at: .now, in: context)
@@ -289,7 +290,7 @@ final class InboxProcessor {
 
     /// Adds words the site didn't pass on, then reads the item again.
     func addCaption(_ text: String, to item: Item, in context: ModelContext) {
-        let caption = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let caption = SharedInvite.withoutSecrets(text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !caption.isEmpty else { return }
         item.rawText = item.rawText.isEmpty ? caption : "\(caption)\n\n\(item.rawText)"
         // Whatever the page gave was too little to protect from the caption.

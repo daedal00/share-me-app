@@ -176,10 +176,10 @@ final class Sharing {
     /// Home shows it.
     func show(_ id: UUID) { toOpen = id }
 
-    /// Whether it was an invite. Nothing is joined yet.
+    /// Whether it was an invite. Nothing is joined yet, and if sharing is off they're told so.
     @discardableResult
     func open(_ text: String) -> Bool {
-        guard canStart, let invite = findInvite(in: text) else { return false }
+        guard let invite = findInvite(in: text) else { return false }
         come(with: invite)
         return true
     }

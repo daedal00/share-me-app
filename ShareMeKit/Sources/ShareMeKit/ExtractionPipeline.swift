@@ -70,7 +70,7 @@ public struct ExtractionPipeline: Sendable {
 
     /// Like `extract`, and also says whether the link could be read, so it can be tried again if not.
     public func read(_ input: ShareInput, categoryOverride: ItemCategory? = nil) async -> Reading {
-        let input = input.normalized()
+        let input = input.withoutInviteSecret.normalized()
         var metadata: LinkMetadata?
         var isRefused = false
         if let url = input.url, let fetcher {
@@ -82,7 +82,7 @@ public struct ExtractionPipeline: Sendable {
 
     /// Pure, offline step: everything after the network.
     public static func parse(input rawInput: ShareInput, metadata: LinkMetadata?, categoryOverride: ItemCategory? = nil) -> ParsedItem {
-        let input = rawInput.normalized()
+        let input = rawInput.withoutInviteSecret.normalized()
         let url = metadata?.url ?? input.url
         // A short link is kept as the post it led to, so it plays here and the next share of it is recognized.
         let link = PostIdentity.namesPost(input.url) ? input.url : url.flatMap(PostIdentity.postURL) ?? input.url

@@ -421,10 +421,37 @@ final class SharedWordsTests: XCTestCase {
     }
 
     func testEveryFailureHasWords() {
+        for around in ["(%)", "“%”", "%.", "<%>,"] {
+            XCTAssertEqual(SharedInvite.find(in: "Look: " + around.replacingOccurrences(of: "%", with: link.absoluteString), on: [site]), invite, around)
+        }
         let all: [SharedFailure] = [.badRequest, .unauthorized, .notAllowed, .notFound, .oldKey, .changed, .waiting, .paused, .taken, .tooMany, .full, .removed, .left, .ended,
                                     .used, .tooBig, .slowDown, .tooManyStarted, .busy, .failed, .off, .offline, .unreachable, .later, .ownInvite, .alreadyIn, .needsNewCollection]
         for failure in all {
             for task in [SharedWords.Task.looking, .joining, .sharing, .inviting, .removing, .changing] {
+
+    /// Nothing that's kept or read has the secret of an invite in it.
+    func testTheSecretOfAnInviteIsLeftOut() async throws {
+        let invite = SharedInvite(), link = try XCTUnwrap(invite.link(on: site)), secret = try XCTUnwrap(link.fragment)
+        let other = try XCTUnwrap(invite.link(on: URL(string: "https://elsewhere.example")!))
+        for text in [link.absoluteString, "Join (\(link.absoluteString)). See you", invite.code, "code: \(invite.code)!", other.absoluteString,
+                     link.absoluteString.replacingOccurrences(of: "#", with: "%23"), String(repeating: "a ", count: 5_000) + link.absoluteString] {
+            XCTAssertTrue(SharedInvite.isIn(text), text)
+            let safe = SharedInvite.withoutSecrets(text)
+            XCTAssertFalse(safe.contains(secret), safe)
+            XCTAssertTrue(safe.contains(invite.id.text), "the rest stays")
+            for input in [ShareInput(text: text), ShareInput(url: link, text: text)] {
+                XCTAssertTrue(input.holdsInvite)
+                let read = await ExtractionPipeline(fetcher: nil).read(input).item
+                for kept in [read, ExtractionPipeline.parse(input: input, metadata: nil)] {
+                    XCTAssertFalse(String(decoding: try JSONEncoder().encode(kept), as: UTF8.self).contains(secret), text)
+                }
+                XCTAssertFalse(input.withoutInviteSecret.holdsInvite)
+            }
+        }
+        XCTAssertEqual(SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: link)).url?.fragment, nil)
+        for text in ["https://example.com/a#part", "Buy yarn. Then knit", "https://www.instagram.com/p/ABC/"] { XCTAssertEqual(SharedInvite.withoutSecrets(text), text) }
+        XCTAssertEqual(SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: URL(string: "https://example.com/a#part"))).url?.fragment, "part")
+    }
                 let words = SharedWords.problem(failure, while: task)
                 XCTAssertTrue(words.hasSuffix("."), words)
                 XCTAssertFalse(words.contains("_") || words.contains("server"), words)

@@ -133,3 +133,33 @@ final class SharedCopiesTests: XCTestCase {
         XCTAssertTrue(library.inbox.entries().isEmpty)
     }
 }
+
+    /// Switched off or not, it's an invite and never a save.
+    func testAnInviteIsKnownWhileSharingIsOff() throws {
+        let sharing = Sharing(service: SampleSharing()), site = try XCTUnwrap(sharing.service.site)
+        XCTAssertFalse(sharing.isOn)
+        let link = try XCTUnwrap(SharedInvite().link(on: site))
+        XCTAssertTrue(sharing.open("Join: \(link.absoluteString)."))
+        XCTAssertTrue(sharing.isComing)
+        XCTAssertFalse(sharing.open("Buy yarn"))
+    }
+
+    /// One to somewhere else can't be opened here, but it's still someone's key.
+    func testTheSecretOfAnInviteIsNotKept() throws {
+        let library = try TestLibrary()
+        let link = try XCTUnwrap(SharedInvite().link(on: XCTUnwrap(URL(string: "https://elsewhere.example")))), secret = try XCTUnwrap(link.fragment)
+        let another = try XCTUnwrap(SharedInvite().link(on: XCTUnwrap(URL(string: "https://third.example"))))
+        try library.inbox.save(InboxEntry(input: ShareInput(url: link, text: "See \(link.absoluteString)"), note: link.absoluteString))
+        library.processor.drain(into: library.context)
+        library.processor.add(ShareInput(text: "Join \(another.absoluteString)"), into: library.context)
+        let items = try library.items()
+        XCTAssertEqual(items.count, 2)
+        for item in items {
+            for kept in [item.title, item.rawText, item.note ?? "", item.sourceURLString ?? ""] {
+                XCTAssertFalse(kept.contains(secret), kept)
+                XCTAssertFalse(SharedInvite.isIn(kept), kept)
+            }
+        }
+        library.processor.addCaption(link.absoluteString, to: items[0], in: library.context)
+        XCTAssertFalse(items[0].rawText.contains(secret))
+    }

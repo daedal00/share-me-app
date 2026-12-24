@@ -135,6 +135,11 @@ final class ShareModel {
         // Instant guess from the shared text alone, so the sheet never looks empty.
         sort()
         phase = .saved
+        // The app opens an invite. There's nothing to read.
+        guard !input.holdsInvite else {
+            isLooking = false
+            return
+        }
 
         // 2. Enrich with page metadata.
         let reading = await pipeline.read(input)
