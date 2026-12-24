@@ -17,8 +17,7 @@ public struct SharedNotice: Equatable, Sendable {
 
 extension SharedDisplay {
     /// Nil when all is well. The one that matters most, if there's more than one.
-    /// - Parameter strangersAreLate: they've had time enough to say who they are.
-    public func notice(isOnline: Bool, strangersAreLate: Bool = false) -> SharedNotice? {
+    public func notice(isOnline: Bool) -> SharedNotice? {
         let app = AppInfo.name, owner = owner.flatMap { $0.isMe ? nil : $0.name }
         switch state {
         case .left:
@@ -31,7 +30,7 @@ extension SharedDisplay {
             return SharedNotice(title: "This stayed on your old iPhone", text: "Sharing doesn’t move to another iPhone. Ask for a new invite, or save a copy.", way: .saveCopy)
         case .needsUpdate:
             return SharedNotice(title: "Update \(app) to change this", text: "It was made with a newer version. Until you update, you can only read it.")
-        case .problem(let problem): return notice(problem, owner: owner, strangersAreLate: strangersAreLate)
+        case .problem(let problem): return notice(problem, owner: owner)
         case .starting:
             return isOnline ? SharedNotice(title: "Setting it up", text: "This takes a moment. Then you can invite people.")
                 : SharedNotice(title: "Not shared yet", text: "You’re offline. It’s set up when you’re back online, and then you can invite people.")
@@ -43,10 +42,10 @@ extension SharedDisplay {
         if !isOnline {
             return SharedNotice(title: "You’re offline", text: unsent > 0 ? "Others see what you changed when you’re back online." : "This may not be the latest. You can still add things and tick them off.")
         }
-        return strangers.isEmpty ? nil : newcomers(strangersAreLate)
+        return strangers.isEmpty ? nil : newcomers()
     }
 
-    private func notice(_ problem: SharedEntry.Problem, owner: String?, strangersAreLate: Bool) -> SharedNotice {
+    private func notice(_ problem: SharedEntry.Problem, owner: String?) -> SharedNotice {
         let app = AppInfo.name
         switch problem {
         case .notFound:
@@ -59,22 +58,24 @@ extension SharedDisplay {
             return SharedNotice(title: "Time for a new one", text: "Too many people have come and gone to remove or invite anyone else here. Start a new one with the same saves, then invite everyone again.", way: .startAgain)
         case .keysRefused, .needsNewCollection:
             return SharedNotice(title: "Sharing stopped working here", text: "Ask \(owner ?? "the owner") for a new collection and an invite, or save a copy.", way: .saveCopy)
-        case .strangersHoldUpKeys: return newcomers(strangersAreLate)
+        case .strangersHoldUpKeys: return newcomers()
+        case .newKeysLate:
+            return SharedNotice(title: "You can’t invite anyone right now", text: "Someone left, and closing the door behind them is taking longer than usual. \(app) keeps trying. Everything else works.")
         case .tooManyStarted:
             return SharedNotice(title: "Not shared yet", text: "You’ve started as many as you can this month. This one is set up next month, and until then only you see it.")
         }
     }
 
     /// Nearly always someone who was invited, so it says that first.
-    private func newcomers(_ areLate: Bool) -> SharedNotice {
-        let count = strangers.count, app = AppInfo.name
-        let holdsUp = state == .problem(.strangersHoldUpKeys) ? " You can invite people again after that." : ""
-        guard areLate else {
+    private func newcomers() -> SharedNotice {
+        let count = strangers.count, late = lateStrangers.count, app = AppInfo.name
+        guard late > 0 else {
             return SharedNotice(title: count == 1 ? "Someone just joined" : "\(count) people just joined",
-                                text: "You’ll see \(count == 1 ? "their name" : "their names") once \(app) has been open on their \(count == 1 ? "iPhone" : "iPhones") for a moment.\(holdsUp)")
+                                text: "Wait for them to open \(app) on their \(count == 1 ? "iPhone" : "iPhones"). Then you’ll see \(count == 1 ? "their name" : "their names")."
+                                    + (state == .problem(.strangersHoldUpKeys) ? " You can invite people again after that." : ""))
         }
-        return SharedNotice(title: count == 1 ? "Someone hasn’t said who they are" : "\(count) people haven’t said who they are",
-                            text: "Ask the people you invited to open \(app). If it’s none of them, you can remove \(count == 1 ? "that person" : "them").", way: .seePeople)
+        return SharedNotice(title: late == 1 ? "Someone hasn’t said who they are" : "\(late) people haven’t said who they are",
+                            text: "Ask the people you invited to open \(app). If it’s none of them, you can remove \(late == 1 ? "that person" : "them").", way: .seePeople)
     }
 }
 

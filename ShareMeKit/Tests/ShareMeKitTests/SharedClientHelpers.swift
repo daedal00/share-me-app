@@ -18,6 +18,7 @@ actor PretendRoutes: SharedTransport {
     var onAsk: (@Sendable (String) -> Void)?
 
     func answer(_ end: String, _ replies: SharedReply?...) { instead.append((end, replies)) }
+    func answer(_ end: String, _ replies: [SharedReply?]) { instead.append((end, replies)) }
     func stopAnswering() { instead = [] }
     func loseAnswer(to end: String) { losesAnswer = end }
     func watch(_ work: @escaping @Sendable (String) -> Void) { onAsk = work }

@@ -58,6 +58,8 @@ public struct SharedDisplay: Identifiable, Equatable, Sendable {
     public var posts: [Post]
     /// They're in, but their phones haven't said who they are. Only the owner's phone knows.
     public var strangers: Set<SharedID>
+    /// Those who have had a day to do so. Removing them can be offered.
+    public var lateStrangers: Set<SharedID>
     public var isMine: Bool
     /// What the server won't take. It's only on this phone.
     public var refused: Int
@@ -68,11 +70,11 @@ public struct SharedDisplay: Identifiable, Equatable, Sendable {
     public var startedFrom: UUID?
     public var hasInvites: Bool
 
-    public init(id: UUID = UUID(), name: String, style: CollectionStyle, state: State = .working, people: [Person], posts: [Post], strangers: Set<SharedID> = [],
+    public init(id: UUID = UUID(), name: String, style: CollectionStyle, state: State = .working, people: [Person], posts: [Post], strangers: Set<SharedID> = [], lateStrangers: Set<SharedID> = [],
                 isMine: Bool = true, refused: Int = 0, unsent: Int = 0, showsPictures: Bool = false, hidesPictures: Bool = false, startedFrom: UUID? = nil, hasInvites: Bool = false) {
         (self.id, self.name, self.style, self.state, self.people, self.posts, self.strangers) = (id, name, style, state, people, posts, strangers)
         (self.isMine, self.refused, self.unsent, self.showsPictures, self.hidesPictures) = (isMine, refused, unsent, showsPictures, hidesPictures)
-        (self.startedFrom, self.hasInvites) = (startedFrom, hasInvites)
+        (self.startedFrom, self.hasInvites, self.lateStrangers) = (startedFrom, hasInvites, lateStrangers)
     }
 }
 
@@ -87,6 +89,7 @@ extension SharedDisplay {
             state = collection.isReadOnly ? .needsUpdate : entry.problem.map(State.problem) ?? (entry.isStarted ? .working : .starting)
         }
         self.init(collection, entry.access, id: entry.id, state: state, strangers: entry.strangers, hasInvites: entry.hasInvites)
+        lateStrangers = entry.lateStrangers
     }
 
     /// One of `SharedClient.withoutKeys`. Who this person was in it went with the keys.

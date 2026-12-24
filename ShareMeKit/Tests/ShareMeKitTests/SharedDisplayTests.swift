@@ -107,7 +107,6 @@ final class SharedDisplayTests: XCTestCase {
         XCTAssertEqual(SharedWords.with(shown), "With Ben and someone new")
         XCTAssertEqual(shown.notice(isOnline: true)?.title, "Someone just joined")
         XCTAssertNil(shown.notice(isOnline: true)?.way, "no word of removing them yet")
-        XCTAssertEqual(shown.notice(isOnline: true, strangersAreLate: true)?.way, .seePeople)
 
         // Removing Ben would take Cara with him, so waiting comes first.
         let ben = shown.others[0].id
@@ -251,7 +250,7 @@ final class SharedWordsTests: XCTestCase {
     }
 
     func testEveryStateSaysWhatToDo() {
-        let problems: [SharedEntry.Problem] = [.notFound, .waitingForOwner, .keysRefused, .needsNewCollection, .strangersHoldUpKeys, .tooManyStarted]
+        let problems: [SharedEntry.Problem] = [.notFound, .waitingForOwner, .keysRefused, .needsNewCollection, .strangersHoldUpKeys, .newKeysLate, .tooManyStarted]
         let states = [.starting, .left, .removed, .ended, .withoutKeys, .needsUpdate] + problems.map(SharedDisplay.State.problem)
         for state in states {
             for isMine in [true, false] {

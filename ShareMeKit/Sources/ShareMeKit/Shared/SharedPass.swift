@@ -27,6 +27,10 @@ struct SharedPass: Codable, Equatable, Sendable {
     var goodbye: SharedGoodbye?
     /// Invites made here and when they end, so nobody joins their own collection.
     var invites: [SharedID: Date] = [:]
+    /// When new keys were made only because the server asked. Optional, like the next one, because older passes don't have it.
+    var askedKeyChanges: [Date]?
+    /// When this phone first saw each of the people who haven't said who they are.
+    var strangersSince: [SharedID: Date]?
 }
 
 /// The person has left or stopped sharing. The server may be restored from before that, so it's repeated for as long as

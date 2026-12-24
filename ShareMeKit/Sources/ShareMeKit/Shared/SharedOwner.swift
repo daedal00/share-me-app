@@ -83,9 +83,21 @@ extension SharedClient {
     }
 
     /// Not while there's someone new who hasn't had time to say who they are: they would have to go.
-    func shouldChangeKeys(_ id: UUID) -> Bool {
-        guard let entry = entries[id], !entry.needsNewCollection else { return false }
-        return entry.needsKeys && entry.strangers.isEmpty
+    func shouldChangeKeys(_ id: UUID) throws -> Bool {
+        guard let entry = entries[id], !entry.needsNewCollection, entry.needsKeys, entry.strangers.isEmpty else { return false }
+        guard !entry.misses else { return true }
+        guard entry.pass.access.keyNumber < SharedLimit.keys else {
+            entries[id]?.needsNewCollection = true
+            return false
+        }
+        // Someone may have come and gone unseen. Only the server knows that, so it's believed a few times a day.
+        let time = now(), lately = (entry.pass.askedKeyChanges ?? []).filter { abs(time.timeIntervalSince($0)) < Self.day }
+        guard lately.count < Self.askedKeyChangesPerDay else {
+            entries[id]?.timesPutOff += 1
+            return false
+        }
+        try changePass(id) { $0.askedKeyChanges = lately + [time] }
+        return true
     }
 
     /// Someone is in who isn't in the change that was begun, and who hasn't said who they are yet.
@@ -196,6 +208,7 @@ extension SharedClient {
 
     private func inviteNow(_ id: UUID) async throws -> (invite: SharedInvite, expires: Date) {
         guard let entry = entries[id], entry.pass.access.isOwner, entry.pass.isStarted, entry.collection?.status == .active else { throw SharedError.notAllowed }
+        guard !entry.needsNewCollection else { throw SharedFailure.needsNewCollection }
         // While someone still has to go, a newcomer would get keys that they have too.
         guard try await catchUp(id, byHand: true) == .nothing, entries[id]?.needsKeys == false else { throw SharedFailure.waiting }
         guard let entry = entries[id], let collection = entry.collection, let keys = entry.pass.access.change else { throw SharedError.notReady }
