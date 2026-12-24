@@ -59,6 +59,7 @@
 		58161B3F5938CD7FA3CB597E /* Sample-cookies.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 73E56DFBDC82603E9AEFB96F /* Sample-cookies.jpg */; };
 		5AF0B7D73EAF7A1AB3224A27 /* ShareMeKit in Frameworks */ = {isa = PBXBuildFile; productRef = 39D288ECAE508D0307993D97 /* ShareMeKit */; };
 		5BC41EA291CB383DBD7492B1 /* CollectionParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1FA1CC6C587FB1E80BE2DDF /* CollectionParts.swift */; };
+		5DF7F838EABCB452DD4CE4E2 /* NameAFewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 540E69F30AE16B31364EBA6B /* NameAFewTests.swift */; };
 		6173B7F5F7D1C0C9239DD33D /* InboxProcessorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD211C057F493E2A08D2A997 /* InboxProcessorTests.swift */; };
 		6266526C330ACAEC95F24CDB /* CollectionAlertsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB3C75ADE14E299C3D1E2AA9 /* CollectionAlertsTests.swift */; };
 		62C0EBA0146813CCF9B4E456 /* Sample-nail-gold.jpg in Resources */ = {isa = PBXBuildFile; fileRef = B30F3C65D9296AA84EBC293A /* Sample-nail-gold.jpg */; };
@@ -239,6 +240,7 @@
 		4F3D3579D25E9FD1D6AF7994 /* TrialReminder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrialReminder.swift; sourceTree = "<group>"; };
 		521124BAF40692FD4C9BBD96 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		52A389E3F3605ABBE3B549FD /* SuggestionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionStore.swift; sourceTree = "<group>"; };
+		540E69F30AE16B31364EBA6B /* NameAFewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NameAFewTests.swift; sourceTree = "<group>"; };
 		542521A2DE96EF4055DA29AD /* Digest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Digest.swift; sourceTree = "<group>"; };
 		56C1C47C79C035E6C02FA8FB /* NameAFewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NameAFewView.swift; sourceTree = "<group>"; };
 		5B4F2DD2F5040D4278454BBA /* SharedCollections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedCollections.swift; sourceTree = "<group>"; };
@@ -642,6 +644,7 @@
 				BD211C057F493E2A08D2A997 /* InboxProcessorTests.swift */,
 				0F223560515B24E01F74E61E /* LargeLibraryTests.swift */,
 				BDBB0CF3D6CE9A22A74277D2 /* LibraryStoreTests.swift */,
+				540E69F30AE16B31364EBA6B /* NameAFewTests.swift */,
 				B8753E708EC21139DA67CE92 /* SavesImportTests.swift */,
 				84D5CCF5416283E1180D1ADE /* SharedKeychainTests.swift */,
 				FB7E82722099A14A38B04C99 /* ShareModelTests.swift */,
@@ -761,7 +764,6 @@
 				};
 			};
 			buildConfigurationList = 362FC172476BB2FFB71B345C /* Build configuration list for PBXProject "ShareMe" */;
-			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -774,11 +776,12 @@
 				AEF20167C94F975B9907BDBD /* XCLocalSwiftPackageReference "ShareMeKit" */,
 			);
 			preferredProjectObjectVersion = 77;
+			productRefGroup = 49C8D0CEBF9E896B5332E10C /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				DF5371E4D56FD1FA546F46F4 /* ShareExtension */,
 				2955523053F329FC5B6C434A /* ShareMe */,
+				DF5371E4D56FD1FA546F46F4 /* ShareExtension */,
 				787121C947C0DF71416DE99F /* ShareMeTests */,
 				87F6B84AB72F501E67C10875 /* ShareMeUITests */,
 			);
@@ -969,6 +972,7 @@
 				6173B7F5F7D1C0C9239DD33D /* InboxProcessorTests.swift in Sources */,
 				FC174EA789B7A5482B31FD90 /* LargeLibraryTests.swift in Sources */,
 				79691ED7ED57A4342665C25C /* LibraryStoreTests.swift in Sources */,
+				5DF7F838EABCB452DD4CE4E2 /* NameAFewTests.swift in Sources */,
 				E103E1107AF788350521A9DC /* SavesImportTests.swift in Sources */,
 				F9A3976EAC632558A490DF9E /* ShareModelTests.swift in Sources */,
 				B58936F7ACEF8DA21B348E84 /* SharedKeychainTests.swift in Sources */,

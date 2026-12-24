@@ -247,7 +247,7 @@ struct LibraryView: View {
                                    description: openCollection == nil ? nil : Text("Touch and hold anything in your library, then choose Collections."))
                 .padding(.top, 40)
         } else {
-            LibraryRows(sections: sections, columns: columns, onNameAFew: Features.isOn(.instagramImport) ? { bringing = .names } : nil) { organizing = $0 }
+            LibraryRows(sections: sections, columns: columns, onNameAFew: { bringing = .names }) { organizing = $0 }
         }
     }
 
@@ -333,7 +333,7 @@ struct LibraryView: View {
     }
 }
 
-/// The two pages about saves from Instagram's file.
+/// Bringing in Instagram's file, and naming what has no name.
 private enum BringPage: String, Identifiable {
     case saves, names
     var id: String { rawValue }
