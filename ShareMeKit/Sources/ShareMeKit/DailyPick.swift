@@ -55,8 +55,10 @@ public enum DailyPick {
     ///   - offered: earlier offers, as `kept` returns them.
     ///   - hasWeekly: Thursdays belong to the weekly reminder while that's on.
     ///   - weeklyCameToday: it did, even if it has been turned off since.
+    ///   - reminders: when collections have theirs. Those were asked for, so that day has no pick.
     public static func plan(from candidates: [Rediscovery.Candidate], leavingOut: Set<UUID> = [], at minutes: Int, offered: [Offer] = [],
-                            hasWeekly: Bool = false, weeklyCameToday: Bool = false, now: Date = Date(), calendar: Calendar = .current) -> [Choice] {
+                            hasWeekly: Bool = false, weeklyCameToday: Bool = false, reminders: [Date] = [], now: Date = Date(),
+                            calendar: Calendar = .current) -> [Choice] {
         var choices: [Choice] = []
         var skipped = leavingOut.union(offered.map(\.id))
         let today = calendar.startOfDay(for: now)
@@ -65,6 +67,7 @@ public enum DailyPick {
                   let date = calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day), date > now else { continue }
             if weeklyCameToday, offset == 0 { continue }
             if hasWeekly, calendar.component(.weekday, from: day) == weeklyWeekday { continue }
+            if reminders.contains(where: { calendar.isDate($0, inSameDayAs: day) }) { continue }
             if offered.contains(where: { $0.isOn(day, calendar) }) { continue }
             guard let choice = choose(from: candidates, leavingOut: skipped, turn: 0, now: date, calendar: calendar) else { continue }
             choices.append(choice)

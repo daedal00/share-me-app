@@ -269,19 +269,29 @@ struct EmptyLibraryView: View {
     let topInset: CGFloat
     @Binding var heroIsPast: Bool
     let onAdd: () -> Void
+    /// Nil hides it.
+    var onStartCollection: (() -> Void)?
     let onSample: () -> Void
     let onConnectInstagram: () -> Void
 
     /// How far the picture of the share sheet reaches into the hero.
     private static let overlap: CGFloat = 76
+    private static let sealWidth: CGFloat = 124
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 hero
-                ShareRowPicture().padding(.top, -Self.overlap)
+                ShareRowPicture()
+                    .background(alignment: .topTrailing) {
+                        // Comes up from behind the share sheet.
+                        OlmiSeal(pose: .peeking, width: Self.sealWidth, popsUp: true)
+                            .alignmentGuide(.top) { $0[.bottom] - 1 }
+                            .padding(.trailing, 36)
+                    }
+                    .padding(.top, -Self.overlap)
                 VStack(alignment: .leading, spacing: 20) {
-                    Text("Don’t see it? Swipe to the end of the row and tap More.\n\nOften only the link comes across. Add the text with a screenshot or a paste to get the ingredients and steps.")
+                    Text("Don’t see it? Swipe to the end of the row and tap More.\n\nOften only the link comes across. Add the text with a screenshot or a paste, and you can search for what it says.")
                         .font(.subheadline)
                         .foregroundStyle(Color.inkSecondary)
                     buttons
@@ -300,8 +310,8 @@ struct EmptyLibraryView: View {
         let barBottom = topInset
         return VStack(alignment: .leading, spacing: 16) {
             Text(AppInfo.name).font(.name(29)).frame(height: 44)
-            NameText(text: "Your next dinner starts with Share", size: 64, line: 58, tracking: -1.5, ink: .white)
-            Text("On a reel, a video or a web page, tap Share, then \(AppInfo.name).").fontWeight(.medium)
+            NameText(text: "Share it here. Find it later.", size: 64, line: 58, tracking: -1.5, ink: .white)
+            Text("On a post, a picture or a web page, tap Share, then \(AppInfo.name).").fontWeight(.medium)
         }
         .foregroundStyle(.white)
         .frame(maxWidth: Metrics.textWidth, alignment: .leading)
@@ -309,7 +319,8 @@ struct EmptyLibraryView: View {
         .padding(.horizontal, Metrics.margin)
         // In line with the button in the bar.
         .padding(.top, max(topInset - 44, 0))
-        .padding(.bottom, Self.overlap + 56)
+        // Room for the seal, which is wider than it's high.
+        .padding(.bottom, Self.overlap + Self.sealWidth * 0.8)
         .background {
             // Tall enough to stay behind the clock when pulled down.
             Color.brand.padding(.top, -600)
@@ -323,9 +334,14 @@ struct EmptyLibraryView: View {
                 .buttonStyle(.main)
                 .accessibilityIdentifier("emptyAddButton")
                 .padding(.bottom, 8)
-            Button(action: onSample) { OptionLabel(text: "Try a Sample Recipe", symbol: "fork.knife", leadsOn: false) }
+            if let onStartCollection {
+                Button(action: onStartCollection) { OptionLabel(text: "Start a Collection", symbol: "square.grid.2x2") }
+                    .buttonStyle(.option)
+                    .accessibilityIdentifier("startCollection")
+            }
+            Button(action: onSample) { OptionLabel(text: "Try a Sample", symbol: PracticeSave.category(for: AppConfig.interests).symbolName, leadsOn: false) }
                 .buttonStyle(.option)
-                .accessibilityIdentifier("sampleRecipeButton")
+                .accessibilityIdentifier("sampleButton")
             if instagram.isAvailable, !instagram.isConnected {
                 Button(action: onConnectInstagram) { OptionLabel(text: "Save by Sending on Instagram", symbol: "paperplane") }
                     .buttonStyle(.option)
@@ -341,7 +357,7 @@ private struct ShareRowPicture: View {
         HStack(alignment: .top, spacing: 12) {
             app("Messages") { Self.tile }
             app("Mail") { Self.tile }
-            app(AppInfo.name, isOurs: true) { Color(hex: 0xF6CF45).overlay { AppMark().fill(Color(hex: 0xC5321A)) } }
+            app(AppInfo.name, isOurs: true) { OlmiIcon() }
             app("Notes") { Self.tile }
             app("More") { Self.tile.overlay { Image(systemName: "ellipsis").foregroundStyle(Color.ink) } }
         }
@@ -369,14 +385,14 @@ private struct ShareRowPicture: View {
     }
 }
 
-/// "Deleted" with a way back, in place of a confirmation for something that's easy to undo.
+/// What was done, with a way back, in place of a confirmation for something that's easy to undo.
 struct UndoBanner: View {
-    let title: String
+    let text: String
     let undo: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            Text("Deleted “\(title)”").font(.subheadline).lineLimit(1)
+            Text(text).font(.subheadline).lineLimit(2)
             Spacer(minLength: 0)
             Button("Undo", action: undo)
                 .font(.subheadline.weight(.semibold))

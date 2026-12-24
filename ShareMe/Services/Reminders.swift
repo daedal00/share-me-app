@@ -4,7 +4,7 @@ import UserNotifications
 import ShareMeKit
 
 /// Local notifications that bring saves back: one for each planned item, and at most one a week for the rest.
-/// The Daily Pick is in `DailyAlerts`.
+/// The Daily Pick is in `DailyAlerts`, and what's for a collection's date in `CollectionAlerts`.
 @MainActor
 enum Reminders {
     static let itemKey = "item"
@@ -21,7 +21,7 @@ enum Reminders {
         guard !AppConfig.isUITesting else { return }
         let saved = UNNotificationCategory(identifier: category, actions: [], intentIdentifiers: [],
                                            hiddenPreviewsBodyPlaceholder: "Something you saved is waiting", options: [])
-        center.setNotificationCategories(Set([saved] + DailyAlerts.categories))
+        center.setNotificationCategories(Set([saved, CollectionAlerts.category] + DailyAlerts.categories))
     }
 
     /// iOS asked its question since the app was opened, so ours can wait for another day.
@@ -93,6 +93,7 @@ enum Reminders {
             date = next
             // Turned on after today's Daily Pick came: one of them is enough.
             if Calendar.current.isDateInToday(next), DailyPick.cameToday(AppConfig.dailyOffers) { continue }
+            if AppConfig.remindersDue.contains(where: { Calendar.current.isDate($0, inSameDayAs: next) }) { continue }
             let ids = Rediscovery.reminderPicks(from: candidates, now: next).map(\.id)
             let picks = ids.compactMap { titles[$0] }
             guard let first = picks.first else { continue }
@@ -121,6 +122,8 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     }
 
     var itemToOpen: Destination?
+    /// The one a reminder was about.
+    var collectionToOpen: UUID?
     /// What the weekly notification named.
     var catchUpOn: [UUID]?
     /// For what's done without opening the app, when there's no view to ask.
@@ -130,6 +133,7 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
                                             withCompletionHandler done: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
         let item = (info[Reminders.itemKey] as? String).flatMap(UUID.init(uuidString:))
+        let collection = (info[CollectionAlerts.collectionKey] as? String).flatMap(UUID.init(uuidString:))
         let catchUp = (info[Reminders.catchUpKey] as? [String])?.compactMap(UUID.init(uuidString:))
         let action = response.actionIdentifier
         guard action != DailyAlerts.somethingElse else {
@@ -142,6 +146,7 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
         }
         Task { @MainActor in
             if let item { itemToOpen = Destination(item: item, action: DailyPick.Action(rawValue: action)) }
+            if let collection { collectionToOpen = collection }
             if let catchUp { catchUpOn = catchUp }
         }
         done() // the system expects this on the thread it called on

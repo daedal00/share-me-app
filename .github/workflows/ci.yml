@@ -54,12 +54,19 @@ jobs:
           docker logs shareme-ci; exit 1
 
   ios:
-    name: iOS build, UI tests & screenshots
+    name: iOS build, UI tests & screenshots (${{ matrix.part }})
     # Mac minutes cost ten times as much. A pull request already runs this on the merged result.
     if: github.event_name != 'push'
     runs-on: macos-15
     needs: kit
-    timeout-minutes: 75
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Together they run every test: the pictures are the UI tests called testDesign, the rest is everything else.
+          - { part: pictures, choose: -only-testing }
+          - { part: everything else, choose: -skip-testing }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Select newest Xcode
@@ -83,6 +90,8 @@ jobs:
                       if best is None or v>best[0]: best=(v,x["udid"],x["name"])
           print(best[1]); print(best[2]+" iOS "+".".join(map(str,best[0])),file=sys.stderr)')
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          # It starts while the app builds. A first launch on a phone still starting up can time out.
+          xcrun simctl boot "$UDID"
       - name: Build
         run: |
           set -o pipefail
@@ -95,7 +104,11 @@ jobs:
           TEST_RUNNER_SCREENSHOT_DIR: ${{ github.workspace }}/screenshots
         run: |
           set -o pipefail
-          xcodebuild test-without-building -project ShareMe.xcodeproj -scheme ShareMe \
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+          xcrun simctl launch "${{ steps.sim.outputs.udid }}" com.apple.Preferences
+          PARTS=$(sed -nE 's#^ *func (testDesign[A-Za-z]*)\(.*#${{ matrix.choose }}:ShareMeUITests/ShareMeUITests/\1#p' ShareMeUITests/ShareMeUITests.swift)
+          [ -n "$PARTS" ]
+          xcodebuild test-without-building $PARTS -project ShareMe.xcodeproj -scheme ShareMe \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log | grep -E "error|Test Case|passed|failed|\*\*" || true
           grep -q "TEST EXECUTE SUCCEEDED" test.log
@@ -123,12 +136,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: screenshots
+          name: screenshots (${{ matrix.part }})
           path: screenshots
           if-no-files-found: ignore
       - name: Upload logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: logs
+          name: logs (${{ matrix.part }})
           path: "*.log"

@@ -19,14 +19,31 @@ final class SalesMomentTests: XCTestCase {
         XCTAssertFalse(isDue(hasPrices: false))
     }
 
-    func testPracticeRecipeIsRecognizedHoweverItArrives() {
-        let input = ShareInput(text: PracticeRecipe.text).normalized()
-        XCTAssertTrue(PracticeRecipe.matches(input.text ?? ""))
-        XCTAssertTrue(PracticeRecipe.matches(PracticeRecipe.text.replacingOccurrences(of: "\n", with: "\r\n") + "\n"))
-        XCTAssertFalse(PracticeRecipe.matches("One-pan lemon orzo, my way\n1 cup orzo"))
-        let recipe = ExtractionPipeline.parse(input: input, metadata: nil).details.recipe
-        XCTAssertEqual(recipe?.ingredients.count, 5)
-        XCTAssertEqual(recipe?.steps.count, 3)
+    func testPracticeSaveIsRecognizedHoweverItArrives() {
+        for category in ItemCategory.allCases {
+            let text = PracticeSave.text(for: category), input = ShareInput(text: text).normalized()
+            XCTAssertTrue(PracticeSave.matches(input.text ?? ""), "\(category)")
+            XCTAssertTrue(PracticeSave.matches(text.replacingOccurrences(of: "\n", with: "\r\n") + "\n"), "\(category)")
+        }
+        XCTAssertFalse(PracticeSave.matches("One-pan lemon orzo, my way\n1 cup orzo"))
+        XCTAssertFalse(PracticeSave.matches(""))
+    }
+
+    func testEachPracticeSaveShowsWhatItsKindIsFor() {
+        func read(_ category: ItemCategory) -> ParsedItem {
+            let item = ExtractionPipeline.parse(input: ShareInput(text: PracticeSave.text(for: category)).normalized(), metadata: nil)
+            XCTAssertEqual(item.category, category, item.title)
+            return item
+        }
+        XCTAssertEqual(read(.recipe).details.recipe?.ingredients.count, 5)
+        XCTAssertEqual(read(.recipe).details.recipe?.steps.count, 3)
+        XCTAssertEqual(read(.place).details.place?.name, "Dolores Park")
+        XCTAssertEqual(read(.place).details.place?.symbolName, "tree.fill")
+        XCTAssertEqual(read(.product).details.product?.price, "$64")
+        XCTAssertEqual(read(.trip).details.trip?.stops.count, 5)
+        XCTAssertEqual(read(.idea).title, "Chrome French tips on short almond nails")
+        XCTAssertEqual(PracticeSave.category(for: [.idea, .recipe]), .idea)
+        XCTAssertEqual(PracticeSave.category(for: []), .trip)
     }
 
     func testExampleCovers() {

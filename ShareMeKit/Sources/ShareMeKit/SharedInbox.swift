@@ -11,6 +11,8 @@ public struct InboxEntry: Codable, Hashable, Identifiable, Sendable {
     public var platform: SourcePlatform?
     /// Instagram's number for the reel. It isn't part of the reel's address, so it can't be made into a link.
     public var reelID: String?
+    /// The collection it was added to inside the app.
+    public var collectionID: UUID?
     /// A picture was shared, not a link to one. It waits in a file beside this one.
     public var hasPicture: Bool
     /// Filled in when the extension had time to parse before closing.
@@ -18,7 +20,7 @@ public struct InboxEntry: Codable, Hashable, Identifiable, Sendable {
 
     public init(id: UUID = UUID(), createdAt: Date = Date(), input: ShareInput, note: String? = nil,
                 categoryOverride: ItemCategory? = nil, platform: SourcePlatform? = nil, reelID: String? = nil,
-                hasPicture: Bool = false, parsed: ParsedItem? = nil) {
+                collectionID: UUID? = nil, hasPicture: Bool = false, parsed: ParsedItem? = nil) {
         self.id = id
         self.createdAt = createdAt
         self.input = input
@@ -26,6 +28,7 @@ public struct InboxEntry: Codable, Hashable, Identifiable, Sendable {
         self.categoryOverride = categoryOverride
         self.platform = platform
         self.reelID = reelID
+        self.collectionID = collectionID
         self.hasPicture = hasPicture
         self.parsed = parsed
     }
@@ -44,7 +47,7 @@ extension InboxEntry {
         self.init(id: try container.decode(UUID.self, forKey: .id), createdAt: value(.createdAt) ?? Date(),
                   input: try container.decode(ShareInput.self, forKey: .input), note: value(.note),
                   categoryOverride: value(.categoryOverride), platform: value(.platform), reelID: value(.reelID),
-                  hasPicture: value(.hasPicture) ?? false,
+                  collectionID: value(.collectionID), hasPicture: value(.hasPicture) ?? false,
                   parsed: value(.parsed))
     }
 }
@@ -98,6 +101,9 @@ public struct SharedInbox: Sendable {
     }
 
     public func pictureURL(for id: UUID) -> URL { directory.appendingPathComponent("\(id.uuidString).jpg") }
+
+    /// For an entry that has been saved again without it.
+    public func removePicture(of id: UUID) { try? FileManager.default.removeItem(at: pictureURL(for: id)) }
 
     /// Nil if there's none. Throws if there is one that can't be read right now, so it isn't taken for gone.
     public func picture(for entry: InboxEntry) throws -> Data? {

@@ -13,6 +13,17 @@ final class Picture: Sendable {
     }
 }
 
+/// Whether pictures can be read and written. A phone without a passcode never counts as locked.
+struct PhoneLock {
+    var isLocked: @MainActor () -> Bool = { !UIApplication.shared.isProtectedDataAvailable }
+
+    /// Returns at once if it's unlocked. The app may be put to sleep in here, and goes on when it's opened.
+    @MainActor
+    func open() async {
+        while isLocked(), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(500)) }
+    }
+}
+
 /// A map as it looks at one size, in light or dark.
 struct MapRequest: Hashable, Sendable {
     let latitude: Double
@@ -27,16 +38,24 @@ struct MapRequest: Hashable, Sendable {
 
 /// Keeps a small copy of each item's picture on this phone. Social apps' image addresses stop working
 /// after a few days, so without a copy an old save turns into a gray square, just when it needs to be recognized.
-/// The picture's color and the maps of places are kept the same way, as files that start with the item's id.
+/// The picture's color, what search found in it and the maps of places are kept the same way, as files that start with the item's id.
 actor ImageStore {
     static let shared = ImageStore()
 
     private let folder: URL
     private var loading: [UUID: Task<Picture?, Never>] = [:]
     private var drawing: [String: Task<UIImage?, Never>] = [:]
+    /// How often an item's picture was replaced, so words read from the old one aren't kept for the new one.
+    private var changes: [UUID: Int] = [:]
+    /// Not to be tried again until the app is next opened.
+    private var unreadable = Set<UUID>()
+    private var lastReading: Task<PictureWords?, Never>?
     private var mapsRunning = 0
     private var mapsWaiting: [CheckedContinuation<Void, Never>] = []
     private static let maximumPixels = 1000
+    /// Encrypted whenever the phone is locked, so then nothing here can be read or written. Alerts don't show pictures,
+    /// adding several waits (`PhoneLock`), and reading them for search stops and goes on the next time.
+    private static let writing: Data.WritingOptions = [.atomic, .completeFileProtection]
 
     /// NSCache may be used from any thread. Outside the actor, so a card that was on screen before shows its picture at once.
     nonisolated(unsafe) private static let pictures: NSCache<NSUUID, Picture> = {
@@ -62,9 +81,14 @@ actor ImageStore {
     /// The stored picture, or the one at `url`, which is then stored.
     func picture(for id: UUID, from url: URL?) async -> Picture? {
         if let picture = Self.cached(id) { return picture }
-        if let image = UIImage(contentsOfFile: file(id, "jpg").path) {
-            let ready = await image.byPreparingForDisplay() ?? image
-            return remember(ready, for: id)
+        let stored = file(id, "jpg")
+        if FileManager.default.fileExists(atPath: stored.path) {
+            // The phone was just locked. It's still there, so it isn't downloaded again.
+            guard let data = try? Data(contentsOf: stored) else { return nil }
+            if let image = UIImage(data: data) {
+                let ready = await image.byPreparingForDisplay() ?? image
+                return remember(ready, for: id)
+            }
         }
         return await fetch(id, from: url)
     }
@@ -85,6 +109,7 @@ actor ImageStore {
     }
 
     func remove(_ id: UUID) {
+        changes[id, default: 0] += 1
         Self.pictures.removeObject(forKey: id as NSUUID)
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for file in files where file.lastPathComponent.hasPrefix(id.uuidString) { try? FileManager.default.removeItem(at: file) }
@@ -94,7 +119,16 @@ actor ImageStore {
     /// didn't work. Not on the actor: it must be done before the item is saved.
     nonisolated func keep(_ picture: Data, for id: UUID) throws {
         makeFolder()
-        try picture.write(to: file(id, "jpg"), options: .atomic)
+        try picture.write(to: file(id, "jpg"), options: Self.writing)
+    }
+
+    /// Whether one of these is the same picture. Small copies of the same photo come out the same, byte for byte.
+    nonisolated func isKept(_ picture: Data, among ids: [UUID]) -> Bool {
+        ids.contains { id in
+            let stored = file(id, "jpg")
+            guard (try? stored.resourceValues(forKeys: [.fileSizeKey]))?.fileSize == picture.count else { return false }
+            return (try? Data(contentsOf: stored)) == picture
+        }
     }
 
     nonisolated private func file(_ id: UUID, _ ending: String) -> URL { folder.appendingPathComponent("\(id.uuidString).\(ending)") }
@@ -103,9 +137,12 @@ actor ImageStore {
         guard let small = await PictureLoader.load(url, maximumPixels: Self.maximumPixels) else { return nil }
         let image = UIImage(cgImage: small)
         makeFolder()
-        try? image.jpegData(compressionQuality: 0.8)?.write(to: file(id, "jpg"), options: .atomic)
+        try? image.jpegData(compressionQuality: 0.8)?.write(to: file(id, "jpg"), options: Self.writing)
         // What was there may have been another picture.
         try? FileManager.default.removeItem(at: file(id, "tint"))
+        try? FileManager.default.removeItem(at: file(id, "words"))
+        changes[id, default: 0] += 1
+        unreadable.remove(id)
         return remember(image, for: id)
     }
 
@@ -115,7 +152,7 @@ actor ImageStore {
         let deep = saved ?? image.cgImage.map(DeepColor.of) ?? .graphite
         if saved == nil {
             makeFolder()
-            try? deep.rawValue.write(to: file(id, "tint"), atomically: true, encoding: .utf8)
+            try? Data(deep.rawValue.utf8).write(to: file(id, "tint"), options: Self.writing)
         }
         let picture = Picture(image: image, deep: deep)
         let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 1
@@ -123,7 +160,25 @@ actor ImageStore {
         return picture
     }
 
-    nonisolated private func makeFolder() { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    nonisolated private func makeFolder() {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        protectOlder()
+    }
+
+    /// Gives files from earlier versions the protection new ones get. There's only something to do the first time.
+    nonisolated func protectOlder() {
+        #if !targetEnvironment(simulator)
+        let files = FileManager.default
+        // The folder goes last: once it's done, so are they all.
+        let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
+        guard (try? files.attributesOfItem(atPath: folder.path))?[.protectionKey] as? FileProtectionType != .complete,
+              let old = try? files.contentsOfDirectory(atPath: folder.path) else { return }
+        do {
+            for name in old { try files.setAttributes(protection, ofItemAtPath: folder.appendingPathComponent(name).path) }
+            try files.setAttributes(protection, ofItemAtPath: folder.path)
+        } catch {}
+        #endif
+    }
 
     #if DEBUG
     /// "sample:orzo" is a drawing in the debug build, for screenshots. UI tests have no network to rely on.
@@ -133,6 +188,58 @@ actor ImageStore {
         return remember(image, for: id)
     }
     #endif
+
+    // MARK: Words for search
+
+    /// Items with a picture here that hasn't been read yet.
+    nonisolated func unread() -> [UUID] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let read = Set(names.filter { $0.hasSuffix(".words") }.map { $0.dropLast(6) })
+        return names.filter { $0.hasSuffix(".jpg") }.map { $0.dropLast(4) }.filter { !read.contains($0) }.compactMap { UUID(uuidString: String($0)) }
+    }
+
+    /// What has already been read from these items' pictures. Not on the actor: with a big library it would hold up covers.
+    nonisolated func words(for ids: [UUID]) -> [UUID: PictureWords] {
+        var words: [UUID: PictureWords] = [:]
+        for id in ids {
+            guard let data = try? Data(contentsOf: file(id, "words")) else { continue }
+            words[id] = try? JSONDecoder().decode(PictureWords.self, from: data)
+        }
+        return words
+    }
+
+    /// Reads a stored picture once, one picture at a time, and keeps the answer beside it. Nil if there's nothing new to read.
+    @discardableResult
+    func readWords(of id: UUID) async -> PictureWords? {
+        let earlier = lastReading
+        let task = Task { () -> PictureWords? in
+            _ = await earlier?.value
+            return await readNow(id)
+        }
+        lastReading = task
+        return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+    }
+
+    private func readNow(_ id: UUID) async -> PictureWords? {
+        // All of it at once: the phone may be locked while it's being looked at. If it's locked already there's nothing to
+        // read, and as nothing is written either, it's still to be done the next time.
+        guard !Task.isCancelled, !unreadable.contains(id), !FileManager.default.fileExists(atPath: file(id, "words").path),
+              let data = try? Data(contentsOf: file(id, "jpg")),
+              let picture = PictureLoader.thumbnail(of: data, maximumPixels: PictureLoader.ownPixels) else { return nil }
+        let change = changes[id]
+        let (words, isComplete) = await PictureReader.read(picture)
+        // Deleted or replaced in the meantime.
+        guard changes[id] == change else { return nil }
+        guard isComplete, let data = try? JSONEncoder().encode(words) else {
+            // Stopped because the app was left, which says nothing about the picture.
+            if Task.isCancelled { return nil }
+            unreadable.insert(id)
+            return words
+        }
+        // The file is what says it's done, so it isn't if this fails.
+        guard (try? data.write(to: file(id, "words"), options: Self.writing)) != nil else { return nil }
+        return words
+    }
 
     // MARK: Maps
 
@@ -160,7 +267,7 @@ actor ImageStore {
         defer { endTurn() }
         guard let image = await Self.snapshot(request) else { return nil }
         makeFolder()
-        try? image.pngData()?.write(to: file, options: .atomic)
+        try? image.pngData()?.write(to: file, options: Self.writing)
         Self.maps.setObject(image, forKey: request.name as NSString)
         return image
     }

@@ -70,31 +70,67 @@ final class ShareModel {
     private var isFinished = false
     private let inbox: SharedInbox
     private let pipeline: ExtractionPipeline
+    private let readText: @MainActor (Data) async -> String?
 
     /// Extensions have limited time, so the page gets a short budget.
     init(inbox: SharedInbox = .forAppGroup(Bundle.main.object(forInfoDictionaryKey: "AppGroupIdentifier") as? String),
-         pipeline: ExtractionPipeline = ExtractionPipeline(fetcher: MetadataFetcher(timeout: 6))) {
+         pipeline: ExtractionPipeline = ExtractionPipeline(fetcher: MetadataFetcher(timeout: 6)),
+         readText: @escaping @MainActor (Data) async -> String? = { await ScreenshotReader.text(in: $0) }) {
         self.inbox = inbox
         self.pipeline = pipeline
+        self.readText = readText
     }
 
     func start(with items: [NSExtensionItem]) async {
         let shared = await Self.readInput(from: items)
-        await save(shared.input, picture: shared.picture)
+        // When there's a link, the picture is just its preview.
+        guard shared.input.url == nil else { return await save(shared.input) }
+        // On their own: keep the first, and read the text in them.
+        let isAlone = (shared.input.text ?? "").isEmpty
+        var texts: [String] = []
+        for provider in shared.pictures.prefix(isAlone ? 4 : 1) {
+            guard let data = await Self.imageData(from: provider) else { continue }
+            if entry == nil, let picture = await Task.detached(priority: .userInitiated, operation: { PictureLoader.ownCopy(of: data) }).value {
+                guard !isFinished else { return }
+                // Reading takes a while and a lot of memory. Whatever happens then, the picture is safe.
+                guard store(shared.input, picture: picture) else {
+                    phase = .failed
+                    return
+                }
+            }
+            if isAlone, let found = await readText(data), !texts.contains(found) { texts.append(found) }
+            guard !isFinished else { return }
+        }
+        // The text in a screenshot can have a link too.
+        await save(texts.isEmpty ? shared.input : ShareInput(text: texts.joined(separator: "\n")).normalized())
+    }
+
+    /// Puts what's shared in the inbox, or changes what's there already. False if it isn't there.
+    private func store(_ input: ShareInput, picture: Data?) -> Bool {
+        let isThere = entry != nil
+        var entry = entry ?? InboxEntry(input: input, hasPicture: picture != nil)
+        entry.input = input
+        // A link brings its own.
+        let losesPicture = isThere && entry.hasPicture && input.url != nil
+        if losesPicture { entry.hasPicture = false }
+        do {
+            try inbox.save(entry, picture: picture)
+            if losesPicture { inbox.removePicture(of: entry.id) }
+        } catch {
+            guard isThere else { return false }
+        }
+        self.entry = entry // stored again with Done, if it couldn't be now
+        return true
     }
 
     /// `picture` is a small copy of one that was shared by itself.
     func save(_ input: ShareInput, picture: Data? = nil) async {
         guard !isFinished else { return }
-        guard input.url != nil || !(input.text ?? "").isEmpty || picture != nil else {
+        // 1. Save the raw share immediately: nothing is lost even if parsing is slow or fails.
+        guard input.url != nil || !(input.text ?? "").isEmpty || picture != nil || entry != nil, store(input, picture: picture) else {
             phase = .failed
             return
         }
-
-        // 1. Save the raw share immediately: nothing is lost even if parsing is slow or fails.
-        let entry = InboxEntry(input: input, hasPicture: picture != nil)
-        do { try inbox.save(entry, picture: picture) } catch { phase = .failed; return }
-        self.entry = entry
 
         // Instant guess from the shared text alone, so the sheet never looks empty.
         sort()
@@ -150,8 +186,8 @@ final class ShareModel {
         onCancel()
     }
 
-    /// Reads URLs, text and pictures from whatever the host app shared.
-    static func readInput(from items: [NSExtensionItem]) async -> (input: ShareInput, picture: Data?) {
+    /// Finds URLs, text and pictures in whatever the host app shared.
+    static func readInput(from items: [NSExtensionItem]) async -> (input: ShareInput, pictures: [NSItemProvider]) {
         var url: URL?
         var texts: [String] = []
         var images: [NSItemProvider] = []
@@ -171,22 +207,10 @@ final class ShareModel {
                 }
             }
         }
-        // On their own: read the text in them, and keep the first. When there's a link, the picture is just its preview.
-        var picture: Data?
-        let isAlone = texts.isEmpty
-        if url == nil, ShareInput(text: texts.joined(separator: "\n")).normalized().url == nil {
-            for provider in images.prefix(isAlone ? 4 : 1) {
-                guard let data = await imageData(from: provider) else { continue }
-                if picture == nil { picture = await Task.detached(priority: .userInitiated) { PictureLoader.ownCopy(of: data) }.value }
-                if isAlone, let found = await ScreenshotReader.text(in: data) { texts.append(found) }
-            }
-        }
         var unique: [String] = []
         for text in texts where !unique.contains(text) { unique.append(text) }
         let text = unique.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        let input = ShareInput(url: url, text: text.isEmpty ? nil : text).normalized()
-        // The text in a screenshot can have a link too.
-        return (input, input.url == nil ? picture : nil)
+        return (ShareInput(url: url, text: text.isEmpty ? nil : text).normalized(), images)
     }
 
     /// Mapped, not loaded: a photo can be larger than the memory a share sheet gets. The system deletes the file

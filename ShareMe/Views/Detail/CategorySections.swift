@@ -236,7 +236,7 @@ struct PlaceSection: View {
 
     private func map(_ coordinate: CLLocationCoordinate2D) -> some View {
         Map(initialPosition: .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 800, longitudinalMeters: 800)), interactionModes: []) {
-            Annotation(place.name ?? item.title, coordinate: coordinate) { MapPin(category: .place) }.annotationTitles(.hidden)
+            Annotation(place.name ?? item.title, coordinate: coordinate) { MapPin(symbol: place.symbolName) }.annotationTitles(.hidden)
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
         .frame(height: 196)

@@ -41,7 +41,7 @@ final class InstagramInbox {
         isBusy = true
         defer { isBusy = false }
         if isSample {
-            chat = Chat(username: "shareme", url: URL(string: "https://ig.me/m/shareme?ref=connect")!)
+            chat = Chat(username: "olmisaves", url: URL(string: "https://ig.me/m/olmisaves?ref=connect")!)
             return
         }
         do {
@@ -87,7 +87,7 @@ final class InstagramInbox {
         if isSample {
             guard sampleIsWaiting else { return false }
             sampleIsWaiting = false
-            let post = ShareInput(url: nil, text: "Crispy chili eggs\n\nIngredients\n2 eggs\n1 tbsp chili crisp\n1 slice sourdough\n\nMethod\n1. Fry the eggs in the chili crisp.\n2. Serve on toast.")
+            let post = ShareInput(url: nil, text: "Cherry nails on a milky pink base\n\nShort almond shape, two tiny cherries on each nail, and a glossy top coat. #nails")
             var entry = InboxEntry(input: post)
             entry.parsed = ExtractionPipeline.parse(input: post, metadata: nil)
             entry.parsed?.platform = .instagram

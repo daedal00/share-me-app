@@ -58,6 +58,14 @@ A name or recipe someone typed is theirs: Read Again, Move To and Deep Read leav
 
 **Nothing is sent to Deep Read without permission.** Before the first read, automatic or not, the app says what is sent (the link, the category and the text), to whom (the server, then Claude, made by Anthropic) and why, with Allow and Not Now. The answer is stored on the phone, applies only to the server it was given for, and can be changed in Settings › Reading & Privacy. `DeepReader.read` is the only way out and refuses without it.
 
+## Search
+
+Search looks at everything known about a save: title, caption, note, who posted it, place, store, collections, when it was saved ("last month", "hace dos semanas", "지난주") and what the phone saw in its picture. It forgives typos, joins word forms, and knows a few hundred everyday words in English, Spanish and Korean (`SearchConcepts`). `SearchIndex` does the ranking and has no iOS code, so its tests run on Linux.
+
+A save that has every word typed is always shown, however well others fit, and one in a collection is only compared with the rest of it when searching from there. A month is looked for both in when something was saved and in what it says. Pictures saved before search could look into them are read one at a time while the app is open, not in Low Power Mode, on a hot phone or below 30% battery.
+
+The tests have made-up saves and searches. Three sets of 40 were each run once before anything was changed for them, and had the right save in the first three for 31, 32 and 36. The 32 is from a separate review, whose author hadn't seen the words search knows; the others are by whoever wrote search. Matching the typed text letter for letter found 1 in each of those two. Nobody has checked the Spanish and Korean, and what the pictures show is a guess at what Vision would say. Expect less from real libraries.
+
 ## What is read from a link, and how
 
 | What | How |
@@ -67,6 +75,7 @@ A name or recipe someone typed is theirs: Read Again, Move To and Deep Read leav
 | Short links (`vm.tiktok.com`, `tiktok.com/t/…`, `instagram.com/share/…`) | Followed to the post they lead to, which is what gets saved, without the part that says who shared it |
 | Text that came with the share, a pasted caption, a screenshot | On the phone |
 | A picture shared by itself, or chosen in the app | A small copy (1600 pixels at most) stays on the phone until its save is deleted, without where or when it was taken. The app sends it nowhere |
+| Any saved picture, for search | Things, colors and text in it, found once on the phone with Vision and kept in a file beside the picture. The app sends them nowhere, and they never sort or name a save |
 | Instagram messages | The link, title and reel number Meta sends to the server. Sometimes it sends the address of the video file in place of the link: that isn't kept or opened, the number can't be turned into a link, and the app says there isn't one |
 
 Every page request, from the app and the server, is made as `Olmi/1.0`. The server never requests Instagram pages: it reads only the text the phone sends with those posts. There are no logins, saved cookies, unofficial endpoints or proxies, and a refusal isn't retried under another name.
@@ -79,7 +88,7 @@ When a site says nothing, the save still happens at once, called something like 
 
 People message a reel or post to Olmi's Instagram account. The account hearts it, and it's in their library the next time they open the app. They never leave Instagram, and it's free for everyone.
 
-1. **Connect Instagram** in the app opens the chat. Sending "connect" there gets a one-time code, and entering it in the app ties that Instagram account to that person's app. There is still no ShareMe account.
+1. **Connect Instagram** in the app opens the chat. Sending "connect" there gets a one-time code, and entering it in the app ties that Instagram account to that person's app. There is still no Olmi account.
 2. Meta delivers each message to `POST /v1/instagram/webhook`, signed. The server checks the signature and queues the post under the sender.
 3. The app collects its queue from `GET /v1/inbox`, stores it on the phone, then tells the server to delete it. Uncollected posts expire after 30 days. A post unsent on Instagram before then is deleted, and a connection ends when someone sends "disconnect" or their app hasn't asked for posts in a year.
 
@@ -87,7 +96,7 @@ The code goes from the chat to the app, never the other way. A link or code made
 
 To set it up you need the server running at a public HTTPS address, and:
 
-1. A professional (business or creator) Instagram account, such as @shareme.
+1. A professional (business or creator) Instagram account for the app.
 2. A Meta app with *Instagram API with Instagram Login*, and a long-lived access token for that account with `instagram_business_basic` and `instagram_business_manage_messages`.
 3. The four `INSTAGRAM_*` variables below, set on the server.
 4. In the Meta app, the webhook URL `https://your-server/v1/instagram/webhook` with your verify token, subscribed to `messages`, `messaging_postbacks` and `messaging_referral`.
@@ -107,7 +116,7 @@ The names are `picks`, `planning`, `catchUp`, `weeklyReminder`, `dailyPick`, `pl
 |---|---|---|
 | `instagram`, `pro` | Off until our server turns them on | On |
 | `welcomeOffer`, `suggestions`, `sharedCollections` | Off until our server turns them on | Off |
-| `interests` | Off, not finished | Off |
+| `interests` | Off, not finished | On |
 | Everything else | On | On |
 
 So a release build sells nothing until you set `SHAREME_API_URL` in the app and `SHAREME_FEATURES="pro=on"` on that server.

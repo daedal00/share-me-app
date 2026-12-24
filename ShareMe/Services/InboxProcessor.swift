@@ -73,6 +73,15 @@ final class InboxProcessor {
             if let item = byID[entry.id] {
                 // The app got here before the share sheet was done.
                 Self.addNote(entry.note, to: item)
+                // The words in a picture are read after it's saved, and may have a link among them. The picture stays.
+                let link = item.sourceURL == nil ? entry.input.url : nil
+                if let link { item.sourceURLString = link.absoluteString }
+                if item.hasOwnPicture, item.rawText.isEmpty, let text = entry.input.text {
+                    addCaption(text, to: item, in: context)
+                } else if link != nil {
+                    item.readAt = nil
+                    reparse(item, in: context)
+                }
                 if let category = entry.categoryOverride, !item.categoryIsChosen { move(item, to: category, in: context) }
             } else if let item = post.flatMap({ byPost[$0] }) ?? entry.reelID.flatMap({ byReel[$0] }) {
                 item.reelID = item.reelID ?? entry.reelID
@@ -87,6 +96,7 @@ final class InboxProcessor {
                 let made = Self.item(from: entry)
                 if hasPicture { made.item.imageURLString = Item.ownPicture }
                 context.insert(made.item)
+                if let id = entry.collectionID, let collection = Self.collection(id, in: context) { made.item.file(in: collection) }
                 Self.count(made.item)
                 new.append(made)
                 byID[entry.id] = made.item
@@ -112,6 +122,10 @@ final class InboxProcessor {
         }
     }
 
+    private static func collection(_ id: UUID, in context: ModelContext) -> ItemCollection? {
+        (try? context.fetch(FetchDescriptor<ItemCollection>()))?.first { $0.id == id }
+    }
+
     private func copyPicture(of entry: InboxEntry) throws -> Bool {
         guard let picture = try inbox.picture(for: entry) else { return false }
         try pictures.keep(picture, for: entry.id)
@@ -119,7 +133,7 @@ final class InboxProcessor {
     }
 
     private static func count(_ item: Item) {
-        if !PracticeRecipe.matches(item.rawText) { AppConfig.savesMade += 1 }
+        if !PracticeSave.matches(item.rawText) { AppConfig.savesMade += 1 }
     }
 
     private static func title(for entry: InboxEntry, link: URL?) -> String {
@@ -189,29 +203,55 @@ final class InboxProcessor {
     /// Adds something pasted or typed inside the app, or a picture chosen there. False if the picture couldn't be
     /// stored: then nothing was added.
     @discardableResult
-    func add(_ input: ShareInput, picture: Data? = nil, into context: ModelContext) -> Bool {
+    func add(_ input: ShareInput, picture: Data? = nil, to collection: ItemCollection? = nil, into context: ModelContext) -> Bool {
         let normalized = input.normalized()
         if let existing = Self.existing(normalized.url, in: context) {
+            if let collection { existing.file(in: collection) }
             saveAgain(existing, input: normalized, note: nil, category: nil, at: .now, in: context)
             saver.save(context)
             return true
         }
         // With a link, the picture is only a preview of the post.
-        let picture = normalized.url == nil ? picture : nil
-        let entry = InboxEntry(input: normalized, hasPicture: picture != nil)
+        return add(InboxEntry(input: normalized, collectionID: collection?.id, hasPicture: picture != nil && normalized.url == nil),
+                   picture: picture, to: collection, into: context) != nil
+    }
+
+    /// Adds one of several pictures, as a save of its own. Nil if it couldn't be stored: then it isn't here at all.
+    func add(_ picture: Data, to collection: ItemCollection?, into context: ModelContext) -> Item? {
+        add(InboxEntry(input: ShareInput(), collectionID: collection?.id, hasPicture: true), picture: picture, to: collection, into: context)
+    }
+
+    /// Whether this picture was added to the collection before. One that's being deleted may be wanted again.
+    func isKept(_ picture: Data, in collection: ItemCollection) async -> Bool {
+        let ids = (collection.items ?? []).filter { $0.hasOwnPicture && $0.id != UndoableDelete.pendingID }.map(\.id)
+        let pictures = pictures
+        return await Task.detached { pictures.isKept(picture, among: ids) }.value
+    }
+
+    private func add(_ entry: InboxEntry, picture: Data?, to collection: ItemCollection?, into context: ModelContext) -> Item? {
+        let picture = entry.hasPicture ? picture : nil
         if let picture {
-            do { try pictures.keep(picture, for: entry.id) } catch { return false }
+            do { try pictures.keep(picture, for: entry.id) } catch { return nil }
         }
         let item = Self.item(from: entry).item
         if picture != nil { item.imageURLString = Item.ownPicture }
         context.insert(item)
-        Self.count(item)
-        if !saver.save(context), (try? inbox.save(entry, picture: picture)) != nil {
-            // Survives the app being closed. The next drain sees it's already here.
-            unsaved[entry.id] = entry
+        if let collection { item.file(in: collection) }
+        if !saver.save(context) {
+            if (try? inbox.save(entry, picture: picture)) != nil {
+                // Survives the app being closed. The next drain sees it's already here.
+                unsaved[entry.id] = entry
+            } else if picture != nil {
+                // It would be gone the next time. The person still has the picture, so it's better to say so now.
+                if let collection { item.takeOut(of: collection) }
+                context.delete(item)
+                Task { [pictures] in await pictures.remove(entry.id) }
+                return nil
+            }
         }
+        Self.count(item)
         process(item, in: context)
-        return true
+        return item
     }
 
     /// Reads the post again because the person asked to.
@@ -269,11 +309,11 @@ final class InboxProcessor {
     }
 
     /// The item already here for the post a short link turned out to lead to. Nil if the new one has been
-    /// opened or changed in the meantime: then it stays, rather than vanish from under someone. Also nil if
-    /// either is being deleted, since nobody asked for that one back.
+    /// opened or changed in the meantime: then it stays, rather than vanish from under someone. So does one with a
+    /// picture of its own, which would be lost. Also nil if either is being deleted, since nobody asked for that one back.
     private static func earlier(than item: Item, at url: URL?, in context: ModelContext) -> Item? {
         guard !PostIdentity.namesPost(item.sourceURL), PostIdentity.namesPost(url),
-              item.lastOpenedAt == nil, item.plannedFor == nil, !item.isFavorite, !item.isDone,
+              !item.hasOwnPicture, item.lastOpenedAt == nil, item.plannedFor == nil, !item.isFavorite, !item.isDone,
               !item.titleIsEdited, !item.recipeIsEdited,
               item.collections?.isEmpty != false, UndoableDelete.pendingID != item.id else { return nil }
         let id = item.id
@@ -378,7 +418,10 @@ final class InboxProcessor {
             }
             // Now, while the address still works.
             let picture = item.imageURL
-            Task { await ImageStore.shared.fetch(id, from: picture) }
+            Task {
+                await ImageStore.shared.fetch(id, from: picture)
+                await ImageStore.shared.readWords(of: id)
+            }
             if item.category == .place { await Self.resolveCoordinates(for: item) }
             saver.save(context)
         }
@@ -394,21 +437,28 @@ final class InboxProcessor {
 
     /// Finds a map pin for places that only came with a name ("Joe's Pizza, Brooklyn").
     static func resolveCoordinates(for item: Item) async {
-        guard let place = item.details.place, place.latitude == nil, let query = place.searchQuery else { return }
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = query
-        request.resultTypes = [.pointOfInterest, .address]
-        guard let mapItem = try? await MKLocalSearch(request: request).start().mapItems.first else { return }
+        guard let place = item.details.place, place.latitude == nil, let found = await located(place) else { return }
         // Read again: the details may have been edited or replaced during the search.
         guard !item.isDeleted, item.modelContext != nil else { return }
         var details = item.details
-        guard var place = details.place, place.searchQuery == query else { return }
+        guard details.place?.searchQuery == place.searchQuery else { return }
+        details.place = found
+        item.details = details
+    }
+
+    /// The place with its pin. Nil if there's no such place, or no connection.
+    static func located(_ place: PlaceDetails) async -> PlaceDetails? {
+        guard let query = place.searchQuery else { return nil }
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = query
+        request.resultTypes = [.pointOfInterest, .address]
+        guard let mapItem = try? await MKLocalSearch(request: request).start().mapItems.first else { return nil }
+        var place = place
         let coordinate = mapItem.placemark.coordinate
         place.latitude = coordinate.latitude
         place.longitude = coordinate.longitude
         if place.address == nil { place.address = mapItem.placemark.title }
         if place.city == nil { place.city = mapItem.placemark.locality }
-        details.place = place
-        item.details = details
+        return place
     }
 }

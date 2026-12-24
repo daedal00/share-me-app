@@ -2,6 +2,19 @@ import XCTest
 @testable import ShareMeKit
 
 final class CoverWordsTests: XCTestCase {
+    func testPinSuitsTheKindOfPlace() {
+        func pin(_ kind: String?) -> String { PlaceDetails(kind: kind).symbolName }
+        for (kind, symbol) in [("Café", "cup.and.saucer.fill"), ("Restaurant", "fork.knife"), ("Tacos", "fork.knife"), ("Wine Bar", "wineglass.fill"),
+                               ("Nail Salon", "scissors"), ("Hotel", "bed.double.fill"), ("Hotel bar", "wineglass.fill"), ("Bookshop", "book.fill"),
+                               ("Museum", "building.columns.fill"), ("Beach", "beach.umbrella.fill"), ("Apartment", "house.fill"), ("Barbershop", "scissors"),
+                               ("Rooftop", "mappin"), ("", "mappin")] {
+            XCTAssertEqual(pin(kind), symbol, kind)
+        }
+        XCTAssertEqual(pin(nil), "mappin")
+        // Every kind a caption can give has one, except a rooftop, which could be anything.
+        for (_, kind) in PlaceParser.kindKeywords where kind != "Rooftop" { XCTAssertNotEqual(pin(kind), "mappin", kind) }
+    }
+
     func testPlainNames() {
         let expected = [
             "1 cup orzo": "orzo", "2 cups chicken broth": "chicken broth", "1 lemon, zested and juiced": "lemon",

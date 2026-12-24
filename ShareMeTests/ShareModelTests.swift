@@ -1,4 +1,5 @@
 import ImageIO
+import UIKit
 import XCTest
 import ShareMeKit
 @testable import ShareMe
@@ -103,22 +104,66 @@ final class ShareModelTests: XCTestCase {
         return provider
     }
 
-    /// Much the way Photos hands one over.
-    func testPictureFromAnotherAppIsRead() async throws {
+    private func item(_ providers: NSItemProvider...) -> NSExtensionItem {
         let item = NSExtensionItem()
-        item.attachments = [photoProvider()]
-        let shared = await ShareModel.readInput(from: [item])
-        XCTAssertNil(shared.input.url)
-        XCTAssertNil(shared.input.text)
-        XCTAssertNil(Sample.properties(try XCTUnwrap(shared.picture))[kCGImagePropertyGPSDictionary])
+        item.attachments = providers
+        return item
     }
 
-    func testPictureNextToALinkIsOnlyAPreview() async {
-        let item = NSExtensionItem()
-        item.attachments = [photoProvider(), NSItemProvider(item: "Lemon bars https://example.com/lemon-bars" as NSString, typeIdentifier: "public.plain-text")]
-        let shared = await ShareModel.readInput(from: [item])
-        XCTAssertEqual(shared.input.url, Sample.link)
-        XCTAssertNil(shared.picture)
+    /// Much the way Photos hands one over.
+    func testPictureFromAnotherAppIsRead() async throws {
+        let model = model
+        await model.start(with: [item(photoProvider())])
+        XCTAssertEqual(model.phase, .saved)
+        let entry = try XCTUnwrap(inbox.entries().first)
+        XCTAssertNil(entry.input.url)
+        XCTAssertNil(entry.input.text)
+        XCTAssertNil(Sample.properties(try XCTUnwrap(inbox.picture(for: entry)))[kCGImagePropertyGPSDictionary])
+    }
+
+    func testPictureNextToALinkIsOnlyAPreview() async throws {
+        let link = NSItemProvider(item: "Lemon bars https://example.com/lemon-bars" as NSString, typeIdentifier: "public.plain-text")
+        await model.start(with: [item(photoProvider(), link)])
+        let entry = try XCTUnwrap(inbox.entries().first)
+        XCTAssertEqual(entry.input.url, Sample.link)
+        XCTAssertFalse(entry.hasPicture)
+    }
+
+    func testPictureIsSafeBeforeItsTextIsRead() async throws {
+        let inbox = inbox
+        var waiting: [InboxEntry] = []
+        let model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web)) { _ in
+            waiting += inbox.entries()
+            return "Almond, milky pink"
+        }
+        await model.start(with: [item(photoProvider(), photoProvider())])
+        let first = try XCTUnwrap(waiting.first)
+        XCTAssertTrue(first.isOnlyPicture)
+        let entry = try XCTUnwrap(inbox.entries().first)
+        XCTAssertEqual(inbox.entries().count, 1)
+        XCTAssertEqual(entry.id, first.id)
+        XCTAssertEqual(entry.input.text, "Almond, milky pink")
+        XCTAssertNotNil(try inbox.picture(for: entry))
+    }
+
+    func testLinkInAPictureTakesItsPlace() async throws {
+        let model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web)) { _ in "Lemon bars https://example.com/lemon-bars" }
+        await model.start(with: [item(photoProvider())])
+        let entry = try XCTUnwrap(inbox.entries().first)
+        XCTAssertEqual(entry.input.url, Sample.link)
+        XCTAssertFalse(entry.hasPicture)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: inbox.pictureURL(for: entry.id).path))
+    }
+
+    func testCancelledWhileItsTextIsRead() async {
+        var cancel: () -> Void = {}
+        let model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web)) { _ in
+            cancel()
+            return "Almond, milky pink"
+        }
+        cancel = { model.cancel() }
+        await model.start(with: [item(photoProvider())])
+        XCTAssertTrue(inbox.isEmpty)
     }
 }
 
@@ -138,5 +183,38 @@ final class OwnCopyTests: XCTestCase {
         XCTAssertNil(PictureLoader.ownCopy(of: Data("not a picture".utf8)))
         XCTAssertNil(PictureLoader.ownCopy(of: Data()))
         XCTAssertNil(PictureLoader.ownCopy(of: Data(count: 60_000_001)))
+    }
+
+    func testALargePhotoIsReadScaledDown() throws {
+        let copy = try XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo(width: 8064, height: 6048), in: .shareSheet))
+        XCTAssertEqual(Sample.properties(copy)[kCGImagePropertyPixelHeight] as? Int, 1600)
+    }
+
+    func testAProgressivePhotoNeedsRoomWhateverItsBlocksSay() throws {
+        let image = try XCTUnwrap(UIImage(data: Sample.photo(width: 5000, height: 4000))?.cgImage)
+        let result = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(result as CFMutableData, "public.jpeg" as CFString, 1, nil))
+        let progressive = [kCGImagePropertyJFIFDictionary: [kCGImagePropertyJFIFIsProgressive: true]] as CFDictionary
+        CGImageDestinationAddImage(destination, image, progressive)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        var photo = result as Data
+        try XCTSkipIf(photo.range(of: Data([0xFF, 0xC2])) == nil, "this system doesn't write them")
+        // Without its JFIF block, which is optional.
+        if photo[2] == 0xFF, photo[3] == 0xE0 { photo.removeSubrange(2..<(4 + Int(photo[4]) << 8 + Int(photo[5]))) }
+        XCTAssertNil(PictureLoader.ownCopy(of: photo, in: .shareSheet))
+        XCTAssertNotNil(PictureLoader.ownCopy(of: photo, in: .app))
+    }
+
+    func testWhatHasToBeOpenedWholeNeedsRoom() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let large = UIGraphicsImageRenderer(size: CGSize(width: 5000, height: 4000), format: format).pngData { _ in }
+        XCTAssertNil(PictureLoader.ownCopy(of: large, in: .shareSheet))
+        XCTAssertNotNil(PictureLoader.ownCopy(of: large, in: .app))
+    }
+
+    func testReadingTextHasTheSameLimits() async {
+        let text = await ScreenshotReader.text(in: Data(count: 60_000_001))
+        XCTAssertNil(text)
     }
 }

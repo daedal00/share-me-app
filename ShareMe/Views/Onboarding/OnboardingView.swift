@@ -7,6 +7,7 @@ struct OnboardingView: View {
     var onFinish: () -> Void
     @Environment(InstagramInbox.self) private var instagram
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var connecting = false
 
     enum Step: Int, CaseIterable {
@@ -24,7 +25,7 @@ struct OnboardingView: View {
         /// The tip that fits how they already work.
         var tip: (title: String, detail: String) {
             switch self {
-            case .saved: return ("Search looks inside", "By name, ingredient, city, store or anything in the text you saved.")
+            case .saved: return ("Search looks inside", "By name, city, store, your own note or any word in the text you saved.")
             case .screenshots: return ("Screenshots work too", "Share one from Photos, or add it with the + button, and \(AppInfo.name) reads the text.")
             case .messages: return ("Add a note as you save", "The share sheet has a line for why you saved it.")
             case .forget: return ("The newest is always on top", "Your library is grouped by when you saved things.")
@@ -128,12 +129,21 @@ struct OnboardingView: View {
         }
     }
 
+    /// The names alone are too plain for people to find their nails or their next home in.
+    private static let choices: [(category: ItemCategory, examples: String)] = [
+        (.idea, "Nails, hair, outfits, homes, workouts"),
+        (.place, "Restaurants, cafés, shops, salons"),
+        (.product, "Clothes, beauty, furniture"),
+        (.recipe, "Dinners, baking, drinks"),
+        (.trip, "Road trips, weekends away"),
+    ]
+
     private var interestsStep: some View {
         VStack(alignment: .leading, spacing: 20) {
             PageTitle("What do you save most?", "Pick any. These come first in your library.")
             VStack(spacing: 0) {
-                ForEach(ItemCategory.allCases) { category in
-                    ChoiceRow(title: category == .product ? "Things to buy" : category.pluralName, isSelected: interests.contains(category)) {
+                ForEach(Self.choices, id: \.category) { category, examples in
+                    ChoiceRow(title: category == .product ? "Things to buy" : category.pluralName, detail: examples, isSelected: interests.contains(category)) {
                         if let index = interests.firstIndex(of: category) { interests.remove(at: index) } else { interests.append(category) }
                     }
                 }
@@ -154,14 +164,14 @@ struct OnboardingView: View {
 
     private var howStep: some View {
         VStack(alignment: .leading, spacing: 20) {
-            PageTitle("Put \(AppInfo.name) in reach", "One-time setup, about ten seconds. Try it with this recipe.")
+            PageTitle("Put \(AppInfo.name) in reach", "One-time setup, about ten seconds. Try it with our example.")
             VStack(spacing: 0) {
                 TipRow(number: 1, title: "Tap Share", detail: "The button is in Instagram, TikTok, YouTube and Safari. Some apps put it behind More or Share to.")
                 TipRow(number: 2, title: "Swipe the app row and tap More", detail: "Then Edit, and add \(AppInfo.name) to your favorites.")
                 TipRow(number: 3, title: "Choose \(AppInfo.name)", detail: "The post is saved.")
-                TipRow(number: 4, title: "Add its text", detail: "Often only the link comes across. Add a screenshot of the caption, or paste it, to get the ingredients and steps.")
+                TipRow(number: 4, title: "Add its text", detail: "Often only the link comes across. Add a screenshot of the caption, or paste it, and you can search for what it says.")
             }
-            ShareLink(item: PracticeRecipe.text) { ActionLabel("Try It Now", symbol: "square.and.arrow.up") }
+            ShareLink(item: PracticeSave.text(for: PracticeSave.category(for: interests))) { ActionLabel("Try It Now", symbol: "square.and.arrow.up") }
             .buttonStyle(.quiet)
             .accessibilityLabel("Try It Now")
             if instagram.isAvailable {
@@ -182,13 +192,17 @@ struct OnboardingView: View {
                 TipRow(title: "Reading happens on your iPhone", detail: "No account needed.")
                 TipRow(title: "Saving is free and unlimited", detail: "Save as much as you like.")
             }
+            // Large text needs the room.
+            if !typeSize.isAccessibilitySize {
+                OlmiSeal(pose: .holding, width: 190, popsUp: true).frame(maxWidth: .infinity).padding(.top, 28)
+            }
         }
     }
 }
 
 // MARK: - The first screen
 
-/// What saves turn into, and one line about how.
+/// What saves look like here, and one line about why.
 private struct WelcomeStep: View {
     let onStart: () -> Void
     let onSkip: () -> Void
@@ -216,8 +230,8 @@ private struct WelcomeStep: View {
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 10) {
-            NameText(text: "You saved it.\nNow make it.", size: 56, line: 52, tracking: -1.2, spoken: "You saved it. Now make it.")
-            Text("Save a post and add its text with a screenshot or a paste. Get ingredients, steps and tonight’s dinner.")
+            NameText(text: "Find anything\nyou save.", size: 56, line: 52, tracking: -1.2, spoken: "Find anything you save.")
+            Text("Nails, homes, cafés, clothes, recipes. Share it to \(AppInfo.name), and it’s sorted and easy to search.")
                 .foregroundStyle(Color.inkSecondary)
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -256,11 +270,11 @@ private struct ExampleCovers: View {
         }
     }
 
-    private static let orzo = Example(.recipe, "Lemon orzo", ItemDetails(recipe: RecipeDetails(ingredients: ["1 cup orzo", "1 lemon", "2 tbsp butter", "1/2 cup parmesan", "basil"])))
-    private static let mug = Example(.product, "Stoneware mug", ItemDetails(product: ProductDetails(price: "$28", store: "Etsy")))
-    private static let cafe = Example(.place, "Café", ItemDetails(place: PlaceDetails(city: "Brooklyn", latitude: 40.7160, longitude: -73.9647)))
-    private static let coast = Example(.trip, "Pacific coast", ItemDetails(trip: TripDetails(stops: ["San Francisco", "Big Sur", "Los Angeles"])))
-    private static let burrata = Example(.recipe, "Tomatoes and burrata", ItemDetails(recipe: RecipeDetails(ingredients: ["4 tomatoes", "1 burrata", "basil"])))
+    private static let nails = Example(.idea, "Chrome French tips", ItemDetails())
+    private static let jacket = Example(.product, "Linen jacket", ItemDetails(product: ProductDetails(price: "$64", store: "Linen jacket")))
+    private static let cafe = Example(.place, "Café", ItemDetails(place: PlaceDetails(city: "Brooklyn", kind: "Café", latitude: 40.7160, longitude: -73.9647)))
+    private static let home = Example(.place, "Sunny one-bedroom", ItemDetails())
+    private static let recipe = Example(.recipe, "Tomatoes and burrata", ItemDetails(recipe: RecipeDetails(ingredients: ["4 tomatoes", "1 burrata", "basil"])))
     private static let mapID = UUID(uuidString: "5A3E1B52-6C0F-4B7E-9D51-2F1C7A0E8D11")!
 
     var body: some View {
@@ -269,13 +283,13 @@ private struct ExampleCovers: View {
             let scale = (proxy.size.height - 24) / 432
             HStack(alignment: .top, spacing: 12) {
                 VStack(spacing: 12) {
-                    cover(Self.orzo, 0, height: 222 * scale, textScale: scale)
-                    cover(Self.mug, 2, height: 222 * scale, textScale: scale)
+                    cover(Self.nails, 0, height: 222 * scale, textScale: scale)
+                    cover(Self.jacket, 2, height: 222 * scale, textScale: scale)
                 }
                 VStack(spacing: 12) {
                     cover(Self.cafe, 1, height: 170 * scale, textScale: scale)
-                    cover(Self.coast, 3, height: 130 * scale, textScale: scale * 0.85)
-                    cover(Self.burrata, 4, height: 132 * scale, textScale: scale * 0.95)
+                    cover(Self.home, 3, height: 130 * scale, textScale: scale * 0.85)
+                    cover(Self.recipe, 4, height: 132 * scale, textScale: scale * 0.95)
                 }
             }
         }

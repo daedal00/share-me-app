@@ -6,7 +6,7 @@ extension Item {
     @MainActor
     var candidate: Rediscovery.Candidate {
         Rediscovery.Candidate(id: id, category: category, savedAt: createdAt, openedAt: lastOpenedAt, openedBefore: openedBefore,
-                              plannedFor: plannedFor, restingUntil: restingUntil, isDone: isDone, isFavorite: isFavorite,
+                              plannedFor: plannedFor, restingUntil: restingUntil, isDone: isDoneAnywhere, isFavorite: isFavorite,
                               hasPicture: imageURLString != nil, dinnerFit: digest.dinnerFit)
     }
 
@@ -61,6 +61,12 @@ struct Today {
             let ids = Rediscovery.forgotten(in: candidates, now: now)
             if ids.count >= 3 { forgotten = ids.compactMap { byID[$0] } }
         }
+    }
+
+    /// Something else leads Home, so what would have joins the row below.
+    mutating func makeRoom() {
+        others = hero + others
+        hero = []
     }
 
     var othersTitle: String {

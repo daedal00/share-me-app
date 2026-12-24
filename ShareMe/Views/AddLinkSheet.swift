@@ -7,6 +7,8 @@ struct AddLinkSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Environment(InboxProcessor.self) private var processor
+    /// Where it goes, besides the library.
+    var collection: ItemCollection?
     @State private var text = ""
     @State private var screenshot: PhotosPickerItem?
     @State private var readingScreenshot = false
@@ -55,7 +57,7 @@ struct AddLinkSheet: View {
                         .focused($focused)
                         .accessibilityIdentifier("addLinkField")
                         .fieldStyle(isFocused: focused)
-                    Text("A link saves the post. For the ingredients and steps, add its text too, pasted or from a screenshot.")
+                    Text("A link saves the post. Add its text too, pasted or from a screenshot, and you can search for what it says.")
                         .font(.footnote)
                         .foregroundStyle(Color.inkSecondary)
                     PasteButton(payloadType: String.self) { strings in
@@ -89,7 +91,7 @@ struct AddLinkSheet: View {
             }
             .background(Color.page)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Add to \(AppInfo.name)")
+            .navigationTitle("Add to \(collection?.name ?? AppInfo.name)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -97,7 +99,7 @@ struct AddLinkSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
-                        if processor.add(ShareInput(text: text), picture: picture?.data, into: context) { dismiss() } else { problem = .unsaved }
+                        if processor.add(ShareInput(text: text), picture: picture?.data, to: collection, into: context) { dismiss() } else { problem = .unsaved }
                     }
                     .fontWeight(.semibold)
                     .disabled(!canSave)
@@ -122,15 +124,15 @@ struct AddLinkSheet: View {
         }
     }
 
-    /// Reads the text in the picture and keeps a small copy of it.
+    /// Keeps a small copy of the picture, then reads the text in it.
     private func use(_ picked: PhotosPickerItem) async {
         guard let data = try? await picked.loadTransferable(type: Data.self) else {
             problem = .unopened
             return
         }
         let small = await Task.detached(priority: .userInitiated) { PictureLoader.ownCopy(of: data) }.value
-        let found = await ScreenshotReader.text(in: data)
         if let small, let image = UIImage(data: small) { withAnimation(.snappy) { picture = ChosenPicture(data: small, image: image) } }
+        let found = await ScreenshotReader.text(in: data)
         if let found { add(found) } else if small == nil { problem = .unopened } else if hasLink { problem = .noText }
     }
 }
