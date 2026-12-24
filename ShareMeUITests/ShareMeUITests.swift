@@ -1644,6 +1644,7 @@ final class ShareMeUITests: XCTestCase {
         let name = app.buttons["nameAFew"]
         XCTAssertTrue(name.waitForExistence(timeout: 20))
         XCTAssertTrue(text(containing: "1 was here already").exists)
+        XCTAssertTrue(text(containing: "3 have no name yet. They wait at the end").exists)
         name.tap()
         let field = app.textFields["nameField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -1682,6 +1683,8 @@ final class ShareMeUITests: XCTestCase {
         app.buttons["bringSaves"].tap()
         XCTAssertTrue(app.buttons["undoImport"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["nameAFew"].exists)
+        XCTAssertFalse(text(containing: "no name").exists)
+        XCTAssertFalse(text(containing: "without a name").exists)
     }
 
     func testBringingSavesCanBeHidden() {

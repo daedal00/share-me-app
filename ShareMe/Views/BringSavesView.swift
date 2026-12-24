@@ -13,7 +13,7 @@ struct BringSavesView: View {
     @State private var isChoosing = false
     @State private var isNaming = false
     @State private var confirmingUndo = false
-    /// What "Name a Few" can go through, less those that turn out to have a name.
+    /// Imported and not named by hand. Some of them have a name all the same.
     @Query(filter: #Predicate<Item> { $0.importID != nil && !$0.titleIsEdited }) private var imported: [Item]
 
     var body: some View {
@@ -130,9 +130,10 @@ struct BringSavesView: View {
 
     @ViewBuilder
     private func finished(_ job: SavesImport.Job) -> some View {
-        PageTitle(job.added == 1 ? "1 save is here" : "\(job.added) saves are here", Self.summary(job))
+        let nameless = imported.filter { $0.importID == job.id && $0.needsName }.count
+        PageTitle(job.added == 1 ? "1 save is here" : "\(job.added) saves are here", Self.summary(job, nameless: nameless))
         VStack(spacing: 0) {
-            if imported.contains(where: \.needsName) {
+            if nameless > 0 {
                 Button { isNaming = true } label: { ActionLabel("Name a Few", symbol: "pencil") }
                     .buttonStyle(.main)
                     .accessibilityIdentifier("nameAFew")
@@ -156,9 +157,11 @@ struct BringSavesView: View {
         NotInTheFile()
     }
 
-    private static func summary(_ job: SavesImport.Job) -> String {
+    private static func summary(_ job: SavesImport.Job, nameless: Int) -> String {
         let known = job.here == 0 ? "" : job.here == 1 ? " 1 was here already." : " \(job.here) were here already."
-        return "They’re in your library by the date you saved them, and in their collections.\(known) Any without a name wait at the end, under From Instagram, out of picks and reminders."
+        let waiting = nameless == 0 ? "" : nameless == 1 ? " 1 has no name yet. It waits at the end, under From Instagram, out of picks and reminders."
+            : " \(nameless) have no name yet. They wait at the end, under From Instagram, out of picks and reminders."
+        return "They’re in your library by the date you saved them, and in their collections.\(known)\(waiting)"
     }
 }
 
