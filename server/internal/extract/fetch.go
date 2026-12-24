@@ -55,7 +55,7 @@ func DetectPlatform(raw string) string {
 const (
 	// Who is asking, on every request. The app uses the same name. A site that turns it away has made
 	// its choice, so there's no second attempt under another one.
-	userAgent = "ShareMe/1.0"
+	userAgent = "Olmi/1.0"
 	maxBody   = 2 << 20
 	maxText   = 12000
 )

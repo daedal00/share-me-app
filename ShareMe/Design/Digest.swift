@@ -52,4 +52,7 @@ extension Item {
         return ReadRetry.hasGivenUp(failures: readFailures) ? "Couldn’t read this post. To try once more, choose Read Again."
             : "Couldn’t reach this post. \(AppInfo.name) will try again."
     }
+
+    /// Instagram gives us a post's words without its link at times. The person can still get back to it there.
+    var lacksLink: Bool { platform == .instagram && sourceURL == nil && status != .pending }
 }

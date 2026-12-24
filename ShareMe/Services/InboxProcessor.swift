@@ -62,6 +62,7 @@ final class InboxProcessor {
         var byID = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let posts: [(String, Item)] = library.compactMap { item in PostIdentity.key(for: item.sourceURL).map { ($0, item) } }
         var byPost = Dictionary(posts, uniquingKeysWith: { first, _ in first })
+        var byReel = Dictionary(library.compactMap { item in item.reelID.map { ($0, item) } }, uniquingKeysWith: { first, _ in first })
         var new: [(item: Item, isRead: Bool)] = []
         /// Shares whose picture couldn't be copied. They wait in the inbox, whole, for the next time.
         var held = Set<UUID>()
@@ -73,7 +74,8 @@ final class InboxProcessor {
                 // The app got here before the share sheet was done.
                 Self.addNote(entry.note, to: item)
                 if let category = entry.categoryOverride, !item.categoryIsChosen { move(item, to: category, in: context) }
-            } else if let item = post.flatMap({ byPost[$0] }) {
+            } else if let item = post.flatMap({ byPost[$0] }) ?? entry.reelID.flatMap({ byReel[$0] }) {
+                item.reelID = item.reelID ?? entry.reelID
                 saveAgain(item, input: entry.input, note: entry.note, category: entry.categoryOverride, at: entry.createdAt, in: context)
             } else {
                 let hasPicture: Bool
@@ -89,6 +91,7 @@ final class InboxProcessor {
                 new.append(made)
                 byID[entry.id] = made.item
                 if let post { byPost[post] = made.item }
+                if let reel = entry.reelID { byReel[reel] = made.item }
             }
             unsaved[entry.id] = entry
         }
@@ -119,11 +122,18 @@ final class InboxProcessor {
         if !PracticeRecipe.matches(item.rawText) { AppConfig.savesMade += 1 }
     }
 
+    private static func title(for entry: InboxEntry, link: URL?) -> String {
+        if entry.isOnlyPicture { return InboxEntry.pictureTitle }
+        if entry.reelID != nil, link == nil, entry.input.text == nil { return "Reel from Instagram" }
+        return placeholderTitle(for: entry.input)
+    }
+
     private static func item(from entry: InboxEntry) -> (item: Item, isRead: Bool) {
         let link = entry.parsed?.sourceURL ?? entry.input.url
         let item = Item(id: entry.id, createdAt: entry.createdAt, category: entry.categoryOverride ?? .idea,
                         platform: entry.platform ?? SourcePlatform.detect(from: link),
-                        title: entry.isOnlyPicture ? InboxEntry.pictureTitle : placeholderTitle(for: entry.input), sourceURL: link, note: entry.note)
+                        title: title(for: entry, link: link), sourceURL: link, note: entry.note)
+        item.reelID = entry.reelID
         item.categoryIsChosen = entry.categoryOverride != nil
         guard let parsed = entry.parsed else {
             item.rawText = entry.input.text ?? ""
@@ -277,6 +287,11 @@ final class InboxProcessor {
         item.restingUntil = nil
         Self.addNote(note, to: item)
         var needsReading = item.status == .failed
+        // Sent from Instagram without its link the first time.
+        if item.sourceURL == nil, let url = input.url {
+            item.sourceURLString = url.absoluteString
+            needsReading = true
+        }
         if let text = input.text, !TextTools.contains(item.rawText, text) {
             if ReadQuality.needsCaption(item.parsed) {
                 addCaption(text, to: item, in: context)
@@ -333,8 +348,8 @@ final class InboxProcessor {
             // now, that reading is the one to finish.
             defer { if !inFlight.contains(id) { attempts.ended(id) } }
             guard !item.isDeleted, item.modelContext != nil else { return }
-            // Moved, or saved again with more text, while it was being read: what came back is out of date.
-            let isOutdated = item.category != category || item.rawText != text || (item.categoryIsChosen && override == nil)
+            // Moved, or saved again with more text or its link, while it was being read: what came back is out of date.
+            let isOutdated = item.category != category || item.rawText != text || item.sourceURL != input.url || (item.categoryIsChosen && override == nil)
             guard !isOutdated else {
                 attempts.ended(id)
                 process(item, in: context)

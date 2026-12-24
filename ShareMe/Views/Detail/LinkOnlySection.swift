@@ -16,7 +16,7 @@ struct LinkOnlySection: View {
             if item.note?.nonEmpty != nil { SectionTitle(item.missingPart) }
             Text(explanation)
             VStack(alignment: .leading, spacing: 0) {
-                step(1, isPage ? "Open the page" : "Open the post in \(item.platform.displayName)")
+                step(1, item.lacksLink ? "Open your chat with \(AppInfo.name) on Instagram" : isPage ? "Open the page" : "Open the post in \(item.platform.displayName)")
                 step(2, isPage ? "Copy the text, or take a screenshot" : "Copy the caption, or take a screenshot")
                 step(3, "Come back here")
             }
@@ -50,6 +50,7 @@ struct LinkOnlySection: View {
         if let problem = item.readProblem {
             return "\(problem) You can also bring \(isPage ? "its text" : "the caption") over and we’ll pull out \(what)."
         }
+        if item.lacksLink { return "Instagram didn’t give us a link to this reel, or its caption. It’s still in your chat there. Bring the caption over and we’ll pull out \(what)." }
         return isPage ? "This page only gave us its link. Bring its text over and we’ll pull out \(what)."
             : "\(item.platform.displayName) only sent the link. Bring the caption over and we’ll pull out \(what)."
     }
