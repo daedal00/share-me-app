@@ -72,6 +72,8 @@ final class InboxProcessor {
             if let item = byID[entry.id] {
                 // The app got here before the share sheet was done.
                 Self.addNote(entry.note, to: item)
+                // The words in a picture are read after it's saved.
+                if item.hasOwnPicture, item.rawText.isEmpty, let text = entry.input.text { addCaption(text, to: item, in: context) }
                 if let category = entry.categoryOverride, !item.categoryIsChosen { move(item, to: category, in: context) }
             } else if let item = post.flatMap({ byPost[$0] }) {
                 saveAgain(item, input: entry.input, note: entry.note, category: entry.categoryOverride, at: entry.createdAt, in: context)

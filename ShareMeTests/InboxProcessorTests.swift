@@ -389,6 +389,23 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(try library.items().count, 1, "nothing half saved")
     }
 
+    func testWordsReadAfterThePictureWasImportedAreAdded() async throws {
+        let library = try TestLibrary()
+        var entry = InboxEntry(input: ShareInput(), hasPicture: true)
+        try library.inbox.save(entry, picture: XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo())))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        entry.input = ShareInput(text: "Almond, milky pink")
+        try library.inbox.save(entry)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.rawText, "Almond, milky pink")
+        XCTAssertTrue(item.hasOwnPicture)
+        XCTAssertTrue(library.inbox.isEmpty)
+        await ImageStore.shared.remove(entry.id)
+    }
+
     func testPictureThatIsGoneStillSavesTheNote() async throws {
         let library = try TestLibrary()
         try library.inbox.save(InboxEntry(input: ShareInput(), note: "for Ana", hasPicture: true))

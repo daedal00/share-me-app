@@ -11,6 +11,25 @@ public enum PictureLoader {
     /// A small file can claim to be enormous. This is more than a phone's ordinary photo.
     static let maximumArea = 50_000_000.0
 
+    /// How much memory there is for a picture that can only be opened whole.
+    public enum Room: Sendable {
+        case app
+        /// The system closes a share sheet at around 120 MB, and the sheet and the smaller copy need some of that.
+        case shareSheet
+
+        public static let current: Room = Bundle.main.bundlePath.hasSuffix(".appex") ? .shareSheet : .app
+
+        var bytes: Double { self == .app ? 200_000_000 : 64_000_000 }
+    }
+
+    /// - Parameter opensSmaller: the format can be read at a reduced size, so the whole picture is never in memory.
+    ///   Phones take their photos in one that can: 48 megapixels are fine, though they'd be 190 MB if opened whole.
+    static func fits(width: Double, height: Double, bytesPerPixel: Double, opensSmaller: Bool, in room: Room) -> Bool {
+        let area = width * height
+        guard width > 0, height > 0, area <= maximumArea else { return false }
+        return opensSmaller || area * bytesPerPixel <= room.bytes
+    }
+
     /// Nil when there's more than `limit`, or the connection drops.
     static func received<Bytes: AsyncSequence>(_ bytes: Bytes, atMost limit: Int) async -> Data? where Bytes.Element == UInt8 {
         var data = Data()
@@ -32,8 +51,8 @@ extension PictureLoader {
 
     /// A new, smaller picture with nothing from the original but what it shows: where and when it was taken, and with
     /// what, are left behind. Nil if it isn't a picture, or too large to open with the little memory a share sheet has.
-    public static func ownCopy(of data: Data) -> Data? {
-        guard data.count <= maximumOwnBytes, let small = thumbnail(of: data, maximumPixels: ownPixels) else { return nil }
+    public static func ownCopy(of data: Data, in room: Room = .current) -> Data? {
+        guard let small = thumbnail(of: data, maximumPixels: ownPixels, in: room) else { return nil }
         let bounds = CGRect(x: 0, y: 0, width: small.width, height: small.height)
         // Drawn on white, since a JPEG has no see-through parts.
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -62,16 +81,28 @@ extension PictureLoader {
         return thumbnail(of: data, maximumPixels: maximumPixels)
     }
 
-    static func thumbnail(of data: Data, maximumPixels: Int) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+    /// The only way a picture from outside is opened: at a reduced size, and not at all if it's too large. Nil then too.
+    public static func thumbnail(of data: Data, maximumPixels: Int, in room: Room = .current) -> CGImage? {
+        guard data.count <= maximumOwnBytes,
+              let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let details = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = details[kCGImagePropertyPixelWidth] as? Double, let height = details[kCGImagePropertyPixelHeight] as? Double,
-              width * height <= maximumArea else { return nil }
+              fits(width: width, height: height, bytesPerPixel: 4 * max((details[kCGImagePropertyDepth] as? Double ?? 8) / 8, 1),
+                   opensSmaller: opensSmaller(source, details), in: room) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: maximumPixels,
         ] as CFDictionary)
+    }
+
+    private static func opensSmaller(_ source: CGImageSource, _ details: [CFString: Any]) -> Bool {
+        switch CGImageSourceGetType(source) as String? {
+        case "public.heic", "public.heif": return true
+        // A progressive one is all in memory before any of it can be shown.
+        case "public.jpeg": return (details[kCGImagePropertyJFIFDictionary] as? [CFString: Any])?[kCGImagePropertyJFIFIsProgressive] as? Bool != true
+        default: return false
+        }
     }
 }
 #endif

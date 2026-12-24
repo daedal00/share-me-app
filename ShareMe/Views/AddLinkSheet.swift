@@ -122,15 +122,15 @@ struct AddLinkSheet: View {
         }
     }
 
-    /// Reads the text in the picture and keeps a small copy of it.
+    /// Keeps a small copy of the picture, then reads the text in it.
     private func use(_ picked: PhotosPickerItem) async {
         guard let data = try? await picked.loadTransferable(type: Data.self) else {
             problem = .unopened
             return
         }
         let small = await Task.detached(priority: .userInitiated) { PictureLoader.ownCopy(of: data) }.value
-        let found = await ScreenshotReader.text(in: data)
         if let small, let image = UIImage(data: small) { withAnimation(.snappy) { picture = ChosenPicture(data: small, image: image) } }
+        let found = await ScreenshotReader.text(in: data)
         if let found { add(found) } else if small == nil { problem = .unopened } else if hasLink { problem = .noText }
     }
 }

@@ -94,6 +94,9 @@ public struct SharedInbox: Sendable {
 
     public func pictureURL(for id: UUID) -> URL { directory.appendingPathComponent("\(id.uuidString).jpg") }
 
+    /// For an entry that has been saved again without it.
+    public func removePicture(of id: UUID) { try? FileManager.default.removeItem(at: pictureURL(for: id)) }
+
     /// Nil if there's none. Throws if there is one that can't be read right now, so it isn't taken for gone.
     public func picture(for entry: InboxEntry) throws -> Data? {
         let file = pictureURL(for: entry.id)
