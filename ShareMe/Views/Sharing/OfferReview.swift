@@ -93,7 +93,11 @@ private struct OfferedSave: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if part.hasMore { choice(part) }
                     if part.hasDoubtfulLink { LinkCheck().padding(.top, part.hasMore ? 16 : 0) }
-                    if part.content.imageURL != nil || save.hasOwnPicture { OfferedPicture(part: part, isOwn: save.hasOwnPicture).padding(.top, 16) }
+                    if part.content.imageURL != nil || save.hasOwnPicture {
+                        OfferedPicture(part: part, isOwn: save.hasOwnPicture).padding(.top, 16)
+                        // Above "everything below", it would look as if it goes too.
+                        if save.hasOwnPicture { Text("The picture stays with you.").font(.footnote).foregroundStyle(Color.inkSecondary).padding(.top, 6) }
+                    }
                     ForEach(Array(part.content.shown.enumerated()), id: \.offset) { _, shown in
                         PageSection(shown.title) {
                             VStack(alignment: .leading, spacing: 8) { ForEach(Array(shown.lines.enumerated()), id: \.offset) { Text($0.element) } }

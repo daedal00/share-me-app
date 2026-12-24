@@ -738,6 +738,7 @@ final class ShareMeUITests: XCTestCase {
         let details = app.switches["shareDetails"].firstMatch
         XCTAssertTrue(details.waitForExistence(timeout: 5))
         XCTAssertEqual(details.value as? String, "0")
+        XCTAssertTrue(app.staticTexts["The picture stays with you."].exists)
         let words = app.staticTexts["Daisies on a sheer base. Ask for Mia, Friday at 3."]
         XCTAssertFalse(words.exists)
         details.switches.firstMatch.tap()
@@ -1636,7 +1637,15 @@ final class ShareMeUITests: XCTestCase {
         openInvite()
         XCTAssertTrue(app.staticTexts["inviteLasts"].waitForExistence(timeout: 5))
         shoot("74-invite")
+        app.buttons["copyInvite"].tap()
+        XCTAssertTrue(app.buttons["anotherInvite"].waitForExistence(timeout: 5))
+        shoot("111-invite-copied")
         app.buttons["inviteDone"].tap()
+        app.buttons["Collection Options"].tap()
+        app.buttons["Report…"].tap()
+        XCTAssertTrue(app.buttons["writeReport"].waitForExistence(timeout: 5))
+        shoot("112-report-collection")
+        app.buttons["Cancel"].tap()
         app.buttons["addToShared"].tap()
         XCTAssertTrue(app.buttons["addChosenSaves"].waitForExistence(timeout: 5))
         shoot("75-add-saves")
