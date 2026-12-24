@@ -31,6 +31,7 @@ final class NameAFewTests: XCTestCase {
         XCTAssertEqual(NameAFewView.waiting(in: library.context).map(\.id), [shared.id, imported.id])
         XCTAssertEqual(NameAFewView.waiting(in: library.context, without: shared.id).map(\.id), [imported.id], "just deleted")
         XCTAssertEqual(NameAFewView.waiting(in: library.context, only: [imported.id]).map(\.id), [imported.id])
+        XCTAssertEqual(NameAFewView.waiting(in: library.context, onlyImported: true).map(\.id), [imported.id], "from Instagram's file")
     }
 
     private func tab() throws -> HomeContents.Tab? {

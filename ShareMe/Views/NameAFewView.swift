@@ -12,6 +12,8 @@ struct NameAFewView: View {
     @Environment(UndoableDelete.self) private var undoableDelete
     /// Just these, when they were picked before this was opened.
     var only: Set<UUID>?
+    /// Where it's about Instagram's file, only what came from there.
+    var onlyImported = false
     /// Everything still without a name, when this was opened.
     @State private var waiting: [Item]?
     @State private var collection: UUID?
@@ -157,14 +159,14 @@ struct NameAFewView: View {
 
     private func load() {
         guard waiting == nil else { return }
-        waiting = Self.waiting(in: context, without: undoableDelete.pending?.id, only: only)
+        waiting = Self.waiting(in: context, without: undoableDelete.pending?.id, only: only, onlyImported: onlyImported)
         begin()
     }
 
     /// Newest first. Without one that was just deleted and can still be brought back.
-    static func waiting(in context: ModelContext, without deleted: UUID? = nil, only: Set<UUID>? = nil) -> [Item] {
+    static func waiting(in context: ModelContext, without deleted: UUID? = nil, only: Set<UUID>? = nil, onlyImported: Bool = false) -> [Item] {
         let all = try? context.saves(FetchDescriptor(predicate: #Predicate<Item> { !$0.titleIsEdited }, sortBy: [SortDescriptor(\Item.createdAt, order: .reverse)]))
-        return (all ?? []).filter { $0.needsName && $0.id != deleted && only?.contains($0.id) != false }
+        return (all ?? []).filter { $0.needsName && $0.id != deleted && only?.contains($0.id) != false && (!onlyImported || $0.importID != nil) }
     }
 
     private func begin() {

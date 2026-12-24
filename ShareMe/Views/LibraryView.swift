@@ -257,7 +257,7 @@ struct LibraryView: View {
                                    description: openCollection == nil ? nil : Text("Touch and hold anything in your library, then choose Collections."))
                 .padding(.top, 40)
         } else {
-            LibraryRows(sections: sections, columns: columns, onNameAFew: { bringing = .names }) { organizing = $0 }
+            LibraryRows(sections: sections, columns: columns, onNameAFew: { bringing = .importedNames }) { organizing = $0 }
         }
     }
 
@@ -345,7 +345,7 @@ struct LibraryView: View {
 
 /// Bringing in Instagram's file, and naming what has no name.
 private enum BringPage: String, Identifiable {
-    case saves, names
+    case saves, names, importedNames
     var id: String { rawValue }
 }
 
@@ -372,7 +372,7 @@ private struct LibrarySheets: ViewModifier {
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .sheet(isPresented: $showingInstagram) { ConnectInstagramView() }
             .sheet(item: $bringing) { page in
-                if page == .saves { BringSavesView() } else { NameAFewView() }
+                if page == .saves { BringSavesView() } else { NameAFewView(onlyImported: page == .importedNames) }
             }
             .sheet(isPresented: $showingAIQuestion) {
                 if let reader = deepReader.reader { AIQuestionView(reader: reader) { processor.readWaiting(in: context) } }

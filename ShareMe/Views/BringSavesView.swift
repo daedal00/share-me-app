@@ -22,7 +22,7 @@ struct BringSavesView: View {
                         Button("Done") { dismiss() }.fontWeight(.semibold)
                     }
                 }
-                .sheet(isPresented: $isNaming) { NameAFewView() }
+                .sheet(isPresented: $isNaming) { NameAFewView(onlyImported: true) }
         }
         .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.zip, .json, .html], allowsMultipleSelection: true) { result in
             guard let files = try? result.get() else { return }
