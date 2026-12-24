@@ -31,6 +31,23 @@ jobs:
         env:
           SHAREME_TEST_SERVER: /tmp/shareme-server
 
+  # Apple's Foundation reads text differently from Linux's in places, so the package is tested on both.
+  kit-macos:
+    name: ShareMeKit tests (macOS)
+    # Mac minutes cost ten times as much. A pull request already runs this on the merged result.
+    if: github.event_name != 'push'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select newest Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+      - run: swift test --package-path ShareMeKit
+
   server:
     name: Server tests (Go)
     runs-on: ubuntu-latest
