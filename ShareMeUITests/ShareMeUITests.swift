@@ -299,6 +299,35 @@ final class ShareMeUITests: XCTestCase {
         snapshot("122-search-finds-it")
     }
 
+    /// The keyboard leaves the field and "Save Name" in view, at every text size.
+    func testTheKeyboardNeverCoversNaming() {
+        for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryXXXL", "UICTContentSizeCategoryAccessibilityXXXL"] {
+            // A picture above the field is what pushes it down furthest.
+            app.launchArguments = ["-uiTesting", "-sampleLinks", "-features", "instagramImport=off", "-UIPreferredContentSizeCategoryName", size]
+            app.launch()
+            let tab = button(beginning: "No name yet")
+            reveal(tab)
+            tab.tap()
+            let few = app.buttons["nameAFewUnnamed"]
+            reveal(few)
+            few.tap()
+            let field = app.textFields["nameField"], save = app.buttons["nextToName"], keyboard = app.keyboards.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            revealInItem(field)
+            field.tap()
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+            field.typeText("Zebra nails")
+            sleep(1)
+            snapshot("126-naming-keyboard-\(size)")
+            XCTAssertEqual(save.label, "Save Name")
+            for element in [field, save] {
+                XCTAssertTrue(element.isHittable, "\(size) \(element.frame)")
+                XCTAssertLessThanOrEqual(element.frame.maxY, keyboard.frame.minY, "\(size) under the keyboard: \(element.frame)")
+            }
+            XCTAssertLessThanOrEqual(field.frame.maxY, save.frame.minY, "\(size) one over the other")
+        }
+    }
+
     /// In a long library the new save is out of sight, so a line says it's there, and opens it.
     func testAddingSaysItWorked() {
         launch("-seedSampleData")
