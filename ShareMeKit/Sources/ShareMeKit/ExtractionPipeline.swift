@@ -100,7 +100,8 @@ public struct ExtractionPipeline: Sendable {
             captionParts.append(candidate)
         }
         let caption = TextTools.calmed(captionParts.joined(separator: "\n\n"))
-        let author = described?.author ?? titled?.author ?? metadata?.author
+        let author = (described?.author ?? titled?.author ?? metadata?.author)
+            .map { $0.hasPrefix("@") || platform == .web || $0.contains(" ") ? $0 : "@\($0)" }
 
         let classificationText = [caption, metadata?.siteName ?? ""].joined(separator: "\n")
         let category = categoryOverride
@@ -138,7 +139,7 @@ public struct ExtractionPipeline: Sendable {
         }
 
         let title = makeTitle(category: category, caption: caption, metadata: metadata, details: details,
-                              url: platform == .web ? url : link ?? url, platform: platform)
+                              url: platform == .web ? url : link ?? url, platform: platform, author: author)
         let summary = makeSummary(caption: caption, title: title, category: category, recipe: details.recipe)
 
         return ParsedItem(
@@ -146,7 +147,7 @@ public struct ExtractionPipeline: Sendable {
             title: title,
             summary: summary,
             imageURL: metadata?.imageURL,
-            author: author.map { $0.hasPrefix("@") || platform == .web || $0.contains(" ") ? $0 : "@\($0)" },
+            author: author,
             platform: platform,
             sourceURL: link ?? url,
             rawText: caption,
@@ -155,7 +156,7 @@ public struct ExtractionPipeline: Sendable {
     }
 
     static func makeTitle(category: ItemCategory, caption: String, metadata: LinkMetadata?, details: ItemDetails,
-                          url: URL?, platform: SourcePlatform) -> String {
+                          url: URL?, platform: SourcePlatform, author: String? = nil) -> String {
         if category == .recipe, let name = metadata?.structured?.recipeName { return name }
         if category == .product, let name = metadata?.structured?.productName { return TextTools.truncated(name, limit: 70) }
         if category == .place, let name = details.place?.name, !name.isEmpty { return name }
@@ -197,12 +198,16 @@ public struct ExtractionPipeline: Sendable {
         }
         if let host = url?.host {
             if platform == .web || platform == .text { return host.replacingOccurrences(of: "www.", with: "") }
+            // Whose it is says more than where it was.
+            if let author = author.map(TextTools.trimmed).flatMap({ $0.isEmpty ? nil : $0 }) ?? SaveName.author(in: url, on: platform) {
+                return TextTools.truncated("\(category == .recipe ? "Recipe" : kind(of: url, on: platform)) by \(author)", limit: 70)
+            }
             return "\(category == .idea ? kind(of: url, on: platform) : category.displayName) from \(platform.displayName)"
         }
-        return "Untitled \(category.displayName.lowercased())"
+        return SaveName.untitled(category)
     }
 
-    /// What to call a save before anything is known about it: "Reel from Instagram".
+    /// What to call a save before anything is known about it: "Reel from Instagram", or "Video by @mina" if the link says so.
     public static func placeholderTitle(for url: URL) -> String {
         makeTitle(category: .idea, caption: "", metadata: nil, details: ItemDetails(), url: url, platform: SourcePlatform.detect(from: url))
     }

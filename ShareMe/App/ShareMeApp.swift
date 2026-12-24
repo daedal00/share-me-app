@@ -106,7 +106,10 @@ struct RootView: View {
         .onAppear {
             router.context = context
             processor.drain(into: context)
-            sharePreview?.onFinish = { sharePreview = nil }
+            sharePreview?.onFinish = {
+                sharePreview = nil
+                processor.drain(into: context)
+            }
             sharePreview?.onCancel = { sharePreview = nil }
         }
         .task {
@@ -170,6 +173,12 @@ enum SharePreview {
     @MainActor
     static func fromLaunchArguments() -> ShareModel? {
         guard AppConfig.hasArgument("-previewShareSheet") else { return nil }
+        // Nothing can be read, so all there is to go by is the link. Done puts it in the library.
+        if AppConfig.hasArgument("-onlyALink") {
+            let model = ShareModel(inbox: AppConfig.inbox, pipeline: ExtractionPipeline(fetcher: nil))
+            Task { await model.save(ShareInput(url: URL(string: "https://www.instagram.com/reel/C5three/"))) }
+            return model
+        }
         let model = ShareModel()
         model.preview = SampleData.items.first { $0.category == .idea }
         if AppConfig.hasArgument("-showcase") { model.preview?.imageURL = URL(string: "sample:nails") }

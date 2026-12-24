@@ -117,7 +117,7 @@ struct ItemDetailView: View {
                     if !item.isLinkOnly, let problem = item.readProblem {
                         Text(problem).foregroundStyle(Color.inkSecondary).padding(.top, 20)
                     }
-                    if item.isLinkOnly { LinkOnlySection(item: item) { recipeStart = $0 } } else { categorySection }
+                    if item.isLinkOnly { LinkOnlySection(item: item, onEdit: { recipeStart = $0 }, onName: rename) } else { categorySection }
                     // A place has it under its address. A link has nothing to be done with yet, so it's in the menu.
                     if item.category != .place, !item.isLinkOnly {
                         // Everything else ends in a line: facts, ingredients and steps.
@@ -216,6 +216,11 @@ struct ItemDetailView: View {
         return item.platform.openLabel
     }
 
+    private func rename() {
+        draftTitle = item.needsName ? "" : item.title
+        editingTitle = true
+    }
+
     private func toggleDone() {
         withAnimation(reduceMotion ? Feel.calm : .snappy) { item.markDone(!item.isDone) }
         if item.isDone {
@@ -292,7 +297,7 @@ struct ItemDetailView: View {
                 Button(action: toggleDone) { Label(item.category.doneLabel, systemImage: item.isDone ? "checkmark.circle.fill" : "circle") }
             }
             Divider()
-            Button { draftTitle = item.title; editingTitle = true } label: {
+            Button(action: rename) {
                 Label("Rename", systemImage: "pencil")
             }
             if item.category == .recipe, Features.isOn(.editDetails) {

@@ -6,6 +6,8 @@ public struct InboxEntry: Codable, Hashable, Identifiable, Sendable {
     public var createdAt: Date
     public var input: ShareInput
     public var note: String?
+    /// What the person called it, when nothing else said what it is.
+    public var name: String?
     public var categoryOverride: ItemCategory?
     /// Where it came from, when there's no link to tell.
     public var platform: SourcePlatform?
@@ -18,13 +20,14 @@ public struct InboxEntry: Codable, Hashable, Identifiable, Sendable {
     /// Filled in when the extension had time to parse before closing.
     public var parsed: ParsedItem?
 
-    public init(id: UUID = UUID(), createdAt: Date = Date(), input: ShareInput, note: String? = nil,
+    public init(id: UUID = UUID(), createdAt: Date = Date(), input: ShareInput, note: String? = nil, name: String? = nil,
                 categoryOverride: ItemCategory? = nil, platform: SourcePlatform? = nil, reelID: String? = nil,
                 collectionID: UUID? = nil, hasPicture: Bool = false, parsed: ParsedItem? = nil) {
         self.id = id
         self.createdAt = createdAt
         self.input = input
         self.note = note
+        self.name = name
         self.categoryOverride = categoryOverride
         self.platform = platform
         self.reelID = reelID
@@ -45,7 +48,7 @@ extension InboxEntry {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         func value<T: Decodable>(_ key: CodingKeys) -> T? { try? container.decode(T.self, forKey: key) }
         self.init(id: try container.decode(UUID.self, forKey: .id), createdAt: value(.createdAt) ?? Date(),
-                  input: try container.decode(ShareInput.self, forKey: .input), note: value(.note),
+                  input: try container.decode(ShareInput.self, forKey: .input), note: value(.note), name: value(.name),
                   categoryOverride: value(.categoryOverride), platform: value(.platform), reelID: value(.reelID),
                   collectionID: value(.collectionID), hasPicture: value(.hasPicture) ?? false,
                   parsed: value(.parsed))

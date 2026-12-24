@@ -114,6 +114,45 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(item.category, .idea)
     }
 
+    func testNameGivenInTheShareSheetIsTheTitle() async throws {
+        let library = try TestLibrary()
+        let reel = ShareInput(url: URL(string: "https://www.instagram.com/reel/C5one/"))
+        try library.inbox.save(InboxEntry(input: reel, name: "Red nails"))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.title, "Red nails")
+        XCTAssertFalse(item.needsName)
+        XCTAssertFalse(item.isLinkOnly)
+
+        // Reading it later finds the page's own title, which isn't what they called it.
+        item.apply(ExtractionPipeline.parse(input: reel, metadata: LinkMetadata(title: "Cherry nails for spring")))
+        XCTAssertEqual(item.title, "Red nails")
+
+        // Shared again under another name: neither is lost.
+        try library.inbox.save(InboxEntry(input: reel, name: "For the wedding"))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(try library.onlyItem().title, "Red nails")
+        XCTAssertEqual(try library.onlyItem().note, "For the wedding")
+    }
+
+    func testNameThatComesAfterTheImportStillCounts() async throws {
+        let library = try TestLibrary()
+        var entry = InboxEntry(input: ShareInput(url: URL(string: "https://www.instagram.com/reel/C5one/")))
+        try library.inbox.save(entry)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertTrue(item.needsName)
+        entry.name = "Red nails"
+        try library.inbox.save(entry)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(try library.onlyItem().title, "Red nails")
+        XCTAssertFalse(item.needsName)
+    }
+
     func testAddingWhatWasJustDeletedBringsItBack() async throws {
         let library = try TestLibrary()
         library.web.page = Sample.recipePage

@@ -14,14 +14,19 @@ struct ItemCard: View {
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(Color.ink)
                 .lineLimit(2)
-            facts
-                .font(.subheadline)
-                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+            if !asksName {
+                facts
+                    .font(.subheadline)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+            }
         }
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(.rect)
     }
+
+    /// "Name it" goes where the facts would.
+    private var asksName: Bool { item.needsName && !item.isDone && !item.isFavorite }
 
     @ViewBuilder
     private var facts: some View {
@@ -58,13 +63,35 @@ private struct TightLabelStyle: LabelStyle {
     }
 }
 
-/// A card that opens its item.
+/// A card that opens its item. One without a name can be given one right here.
 struct SavedLink: View {
     let item: Item
     var height: CGFloat = 214
     var label: String?
+    @State private var naming: Item?
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            card
+            if item.needsName { nameButton }
+        }
+        .naming($naming)
+    }
+
+    private var nameButton: some View {
+        Button { naming = item } label: {
+            Text("Name it")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.accentText)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
+                .contentShape(.rect)
+        }
+        .buttonStyle(FadeStyle())
+        .accessibilityLabel("Name it: \(item.digest.glance.name)")
+        .accessibilityIdentifier("nameIt")
+    }
+
+    private var card: some View {
         NavigationLink(value: Route.item(item)) { ItemCard(item: item, height: height) }
             .buttonStyle(PressScaleStyle())
             .accessibilityElement(children: .ignore)

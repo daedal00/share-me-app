@@ -73,6 +73,7 @@ final class InboxProcessor {
             if let item = byID[entry.id] {
                 // The app got here before the share sheet was done.
                 Self.addNote(entry.note, to: item)
+                if let name = entry.name, !item.titleIsEdited { item.rename(to: name) }
                 // The words in a picture are read after it's saved, and may have a link among them. The picture stays.
                 let link = item.sourceURL == nil ? entry.input.url : nil
                 if let link { item.sourceURLString = link.absoluteString }
@@ -85,7 +86,7 @@ final class InboxProcessor {
                 if let category = entry.categoryOverride, !item.categoryIsChosen { move(item, to: category, in: context) }
             } else if let item = post.flatMap({ byPost[$0] }) ?? entry.reelID.flatMap({ byReel[$0] }) {
                 item.reelID = item.reelID ?? entry.reelID
-                saveAgain(item, input: entry.input, note: entry.note, category: entry.categoryOverride, at: entry.createdAt, in: context)
+                saveAgain(item, input: entry.input, note: entry.note, name: entry.name, category: entry.categoryOverride, at: entry.createdAt, in: context)
             } else {
                 let hasPicture: Bool
                 do { hasPicture = try copyPicture(of: entry) } catch {
@@ -143,6 +144,8 @@ final class InboxProcessor {
                         platform: entry.platform ?? SourcePlatform.detect(from: link),
                         title: title(for: entry, link: link), sourceURL: link, note: entry.note)
         item.reelID = entry.reelID
+        // Reading it later doesn't replace what they called it.
+        if let name = entry.name { item.rename(to: name) }
         item.categoryIsChosen = entry.categoryOverride != nil
         guard let parsed = entry.parsed else {
             item.rawText = entry.input.text ?? ""
@@ -314,12 +317,16 @@ final class InboxProcessor {
         return existing(url, in: context) { $0.id != id && $0.id != UndoableDelete.pendingID }
     }
 
-    private func saveAgain(_ item: Item, input: ShareInput, note: String?, category: ItemCategory?, at date: Date, in context: ModelContext) {
+    private func saveAgain(_ item: Item, input: ShareInput, note: String?, name: String? = nil, category: ItemCategory?, at date: Date, in context: ModelContext) {
         // Just deleted, and wanted after all.
         if undoableDelete?.pending?.id == item.id { undoableDelete?.undo() }
         item.createdAt = max(item.createdAt, date)
         item.restingUntil = nil
         Self.addNote(note, to: item)
+        if let name, name != item.title {
+            // Two names of their own: neither is lost.
+            if item.titleIsEdited { Self.addNote(name, to: item) } else { item.rename(to: name) }
+        }
         var needsReading = item.status == .failed
         // Sent from Instagram without its link the first time.
         if item.sourceURL == nil, let url = input.url {

@@ -179,6 +179,10 @@ final class Item {
     /// A picture that came without words, and hasn't been given a name.
     var isUnnamed: Bool { imageURLString != nil && !titleIsEdited && title == InboxEntry.pictureTitle }
 
+    /// Nothing says what it is, and nobody has said so yet.
+    @MainActor
+    var needsName: Bool { status != .pending && !titleIsEdited && digest.glance.isUnnamed }
+
     func file(in collection: ItemCollection) {
         guard collections?.contains(where: { $0.id == collection.id }) != true else { return }
         collections = (collections ?? []) + [collection]
