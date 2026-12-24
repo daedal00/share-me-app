@@ -91,12 +91,14 @@ extension SharedClient {
             return false
         }
         // Someone may have come and gone unseen. Only the server knows that, so it's believed a few times a day.
+        guard entry.askedToChange != entry.pass.access.keyNumber else { return true }
         let time = now(), lately = (entry.pass.askedKeyChanges ?? []).filter { abs(time.timeIntervalSince($0)) < Self.day }
         guard lately.count < Self.askedKeyChangesPerDay else {
             entries[id]?.timesPutOff += 1
             return false
         }
         try changePass(id) { $0.askedKeyChanges = lately + [time] }
+        entries[id]?.askedToChange = entry.pass.access.keyNumber
         return true
     }
 

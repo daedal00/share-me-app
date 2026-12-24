@@ -51,6 +51,8 @@ public actor SharedClient {
         var needsNewCollection = false
         /// How many syncs in a row couldn't change the keys.
         var timesPutOff = 0
+        /// The key that was to be changed when the server last asked. Trying that one again isn't another change.
+        var askedToChange: Int?
     }
 
     /// Whose turn it is to wait. Looking, joining and starting have limits of their own.

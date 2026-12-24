@@ -419,17 +419,35 @@ final class SharedClientTests: XCTestCase {
         XCTAssertEqual(members, [me, cara])
     }
 
-    func testTooManyKeyChanges() async throws {
-        let (ana, id, others) = try await shared("Ben")
-        let ben = try await person(others[0].phone, others[0].id), collection = try await collection(ana, id)
-        try await ana.add("Lemon orzo", to: id)
-        try await ana.client.sync(id)
-        // As if every key had been used. The server hands them out, so that both sides agree.
+    /// As if every key had been used. The server hands them out, so that both sides agree.
+    private func useEveryKey(_ ana: ClientPhone, _ id: UUID, with ben: SharedID) async throws {
+        let collection = try await collection(ana, id)
         let access = try await ana.entry(id).access
         let keys = try (access.keyNumber..<SharedLimit.keys).reduce(access.change!.keys) { keys, _ in try keys.changed() }
         let full = try SharedKeyChange(keys: keys, members: [access.me.id, ben], attempt: 500)
         let message = try full.sealed(for: access.me.id, publicKey: access.me.publicKey, in: collection, by: access.me)
         await routes.with(collection) { $0.state.keyNumber = SharedLimit.keys; $0.state.keys[access.me.id] = message }
+    }
+
+    func testNoKeysLeftWhileEveryoneStays() async throws {
+        let (ana, id, others) = try await shared("Ben"), collection = try await collection(ana, id)
+        try await useEveryKey(ana, id, with: try await person(others[0].phone, others[0].id))
+        for _ in 0..<5 {
+            ana.reopen()
+            await routes.with(collection) { $0.state.needsKeys = true }
+            try await ana.syncLater(id, 60)
+            let entry = try await ana.entry(id)
+            XCTAssertEqual(entry.problem, .needsNewCollection)
+        }
+    }
+
+    func testTooManyKeyChanges() async throws {
+        let (ana, id, others) = try await shared("Ben")
+        let ben = try await person(others[0].phone, others[0].id), collection = try await collection(ana, id)
+        try await ana.add("Lemon orzo", to: id)
+        try await ana.client.sync(id)
+        let access = try await ana.entry(id).access
+        try await useEveryKey(ana, id, with: ben)
 
         let plan = try await ana.client.planRemoval(of: [ben], from: id)
         XCTAssertEqual(plan, SharedRemovalPlan(people: [ben], stays: [access.me.id], leaves: [ben], strangers: [], needsNewCollection: true))
@@ -442,6 +460,7 @@ final class SharedClientTests: XCTestCase {
         await assertFails(.needsNewCollection) { try await ana.client.invite(to: id) }
         for _ in 0..<5 {
             ana.reopen()
+            await routes.with(collection) { $0.state.needsKeys = true }
             try await ana.syncLater(id, 60)
             let shown = SharedDisplay(try await ana.entry(id))
             XCTAssertEqual(shown.notice(isOnline: true)?.title, "Time for a new one")
@@ -618,6 +637,23 @@ final class SharedClientTests: XCTestCase {
         entry = try await ana.entry(id)
         XCTAssertEqual(entry.access.keyNumber, 3)
         XCTAssertNil(entry.problem)
+
+        // It counts from the start the next time, and trying again doesn't use up what's allowed in a day.
+        await routes.with(try await collection(ana, id)) { $0.state.needsKeys = true }
+        await routes.answer("/keys", changed, changed, changed, changed)
+        await assertFails(.changed) { try await ana.syncLater(id) }
+        entry = try await ana.entry(id)
+        XCTAssertNil(entry.problem)
+        XCTAssertEqual(entry.access.keyNumber, 3)
+        try await ana.syncLater(id)
+        for number in 4...6 {
+            entry = try await ana.entry(id)
+            XCTAssertEqual(entry.access.keyNumber, number)
+            await routes.with(try await collection(ana, id)) { $0.state.needsKeys = true }
+            try await ana.syncLater(id, 60)
+        }
+        entry = try await ana.entry(id)
+        XCTAssertEqual(entry.access.keyNumber, 6, "three, and then it waits")
     }
 
     /// Nearly everyone who hasn't said who they are has only just joined.

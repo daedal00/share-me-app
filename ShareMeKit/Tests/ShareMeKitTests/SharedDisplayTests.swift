@@ -133,6 +133,8 @@ final class SharedDisplayTests: XCTestCase {
         XCTAssertEqual(shown.notice(isOnline: true)?.title, "Ana stopped sharing")
         let hers = try await display(ana, id)
         XCTAssertEqual(hers.notice(isOnline: true)?.title, "You stopped sharing")
+        XCTAssertTrue(hers.isMine)
+        XCTAssertFalse(hers.canInvite)
     }
 
     func testWithoutKeys() async throws {
@@ -205,6 +207,11 @@ final class SharedDisplayTests: XCTestCase {
         let shown = try await display(ana, id)
         XCTAssertEqual(shown.posts.count, 150)
         let files = ana.files.count
+        let tooMany = SharedOffer((0...SharedLimit.saves).map { SharedOffer.Save(id: UUID(), item: ParsedItem(category: .idea, title: "\($0)", platform: .web), hasName: true, isDone: false) }, room: .max)
+        do { _ = try await ana.client.share(tooMany, withDone: false, name: "Many", style: style, myName: "Ana", on: site, startedFrom: nil); XCTFail("it worked") } catch { XCTAssertEqual(error as? SharedError, .full) }
+        let all = try await ana.client.all()
+        XCTAssertEqual(all.map(\.id), [id], "no half of one stays behind")
+        XCTAssertEqual(ana.files.count, files)
         ana.secrets.isLocked = true
         do { _ = try await ana.client.share(many, withDone: false, name: "Many", style: style, myName: "Ana", on: site, startedFrom: nil); XCTFail("it worked") } catch {}
         XCTAssertEqual(ana.files.count, files)
