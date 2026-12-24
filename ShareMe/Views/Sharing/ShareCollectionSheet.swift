@@ -65,6 +65,7 @@ struct ShareCollectionSheet: View {
 
     @ViewBuilder
     private func seen(_ offer: SharedOffer) -> some View {
+        Text("Only the people you invite can read it. We can’t.").padding(.bottom, 14)
         if offer.parts.isEmpty {
             Text("Nothing here can be shared yet. Photos stay with you, so give them a name first.").foregroundStyle(Color.inkSecondary)
         } else {
