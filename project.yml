@@ -42,11 +42,13 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1"
-        # Whether other apps offer to open Instagram's file here. Change Release to Alternate along with the instagramImport feature.
-        EXPORT_FILE_RANK: Alternate
+        # Whether other apps offer to open Instagram's file here. Give Release the same definition along with the instagramImport feature.
+        INFOPLIST_PREPROCESS: YES
+        INFOPLIST_OTHER_PREPROCESSOR_FLAGS: -traditional
       configs:
+        Debug:
+          INFOPLIST_PREPROCESSOR_DEFINITIONS: IMPORT_FILES
         Release:
-          EXPORT_FILE_RANK: None
           # Drawings for screenshots of the debug build.
           EXCLUDED_SOURCE_FILE_NAMES: "Sample-*.jpg"
   ShareExtension:

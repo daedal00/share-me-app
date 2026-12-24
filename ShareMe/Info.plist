@@ -4,6 +4,7 @@
 <dict>
 	<key>AppGroupIdentifier</key>
 	<string>$(APP_GROUP_ID)</string>
+#ifdef IMPORT_FILES
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -12,7 +13,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
-			<string>$(EXPORT_FILE_RANK)</string>
+			<string>Alternate</string>
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>public.json</string>
@@ -20,6 +21,7 @@
 			</array>
 		</dict>
 	</array>
+#endif
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
 	<key>ITSAppUsesNonExemptEncryption</key>
