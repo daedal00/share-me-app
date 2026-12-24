@@ -316,6 +316,17 @@ final class InstagramExportTests: XCTestCase {
         XCTAssertEqual(try InstagramExport.read([("a.html", Data("<html>".utf8)), ("saved_posts.json", Data(posts(post("C1a")).utf8))]).saves.count, 1)
     }
 
+    /// Half of a character, as a damaged caption may have it, spoils only that character.
+    func testABrokenCharacterCodeDoesNotSpoilTheFile() throws {
+        for (written, shown) in [(#"a\ud800b"#, "a\u{FFFD}b"), (#"a\udc00"#, "a\u{FFFD}"), (#"\ud800\ud800\udc00"#, "\u{FFFD}\u{10000}"),
+                                 (#"\ud83d\udc85"#, "💅"), (#"\\ud800"#, #"\ud800"#)] {
+            let file = try savedPosts(record("C1a", caption: "HERE"), record("C2b")).replacingOccurrences(of: "HERE", with: written)
+            let export = try? read(file)
+            XCTAssertEqual(export?.saves.count, 2, written)
+            XCTAssertEqual(export?.saves.first?.caption, shown, written)
+        }
+    }
+
     // MARK: Limits
 
     func testACollectionWithThousandsInItIsReadQuickly() throws {

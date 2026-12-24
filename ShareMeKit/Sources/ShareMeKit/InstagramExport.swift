@@ -182,7 +182,8 @@ public struct InstagramExport: Equatable, Sendable {
                     continue
                 }
                 // Refuses anything nested hundreds deep, so going through it can't go too far down.
-                guard let json = try? JSONSerialization.jsonObject(with: file.data) else {
+                guard let json = (try? JSONSerialization.jsonObject(with: file.data))
+                    ?? (try? JSONSerialization.jsonObject(with: withoutBrokenCodes(file.data))) else {
                     problem = problem ?? .damaged
                     continue
                 }
@@ -192,6 +193,35 @@ public struct InstagramExport: Equatable, Sendable {
         }
         guard !reader.export.saves.isEmpty else { throw problem ?? .noSaves }
         return reader.export
+    }
+
+    /// "\\ud800" alone is half a character, and the system refuses the whole file for it. Each such half becomes "\\ufffd".
+    private static func withoutBrokenCodes(_ data: Data) -> Data {
+        var bytes = [UInt8](data)
+        /// The code written at `place`, if that is where one starts.
+        func code(at place: Int) -> Int? {
+            guard place + 6 <= bytes.count, bytes[place] == UInt8(ascii: "\\"), bytes[place + 1] == UInt8(ascii: "u") else { return nil }
+            return Int(String(decoding: bytes[place + 2..<place + 6], as: UTF8.self), radix: 16)
+        }
+        var place = 0
+        while place < bytes.count {
+            guard bytes[place] == UInt8(ascii: "\\") else {
+                place += 1
+                continue
+            }
+            guard let first = code(at: place) else {
+                // Another escape, whose second character starts nothing.
+                place += 2
+                continue
+            }
+            if 0xD800..<0xDC00 ~= first, let second = code(at: place + 6), 0xDC00..<0xE000 ~= second {
+                place += 12
+                continue
+            }
+            if 0xD800..<0xE000 ~= first { bytes.replaceSubrange(place + 2..<place + 6, with: Array("fffd".utf8)) }
+            place += 6
+        }
+        return Data(bytes)
     }
 
     // MARK: Choosing
