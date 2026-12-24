@@ -114,22 +114,23 @@ public enum SharedWords {
     /// What goes, in short. The person can open each save to see all of it.
     public static func sent(_ offer: SharedOffer) -> [String] {
         func saves(_ count: Int) -> String { count == 1 ? "1 save" : "\(count) saves" }
-        let names = offer.onlyNames, agreed = offer.parts.filter { $0.hasMore && $0.isWhole }.count, posts = offer.parts.count - names - agreed
+        let names = offer.onlyNames, links = offer.onlyLinks, agreed = offer.parts.filter { $0.hasMore && $0.isWhole }.count, posts = offer.parts.count - names - links - agreed
         var lines: [String] = []
         if posts > 0 { lines.append("The name, link, picture and details of \(saves(posts)), with a short text from the caption.") }
+        if links > 0 { lines.append("Only the name, link and picture of \(saves(links)), because the text may be your own.") }
         if names > 0 { lines.append("Only the name of \(saves(names)) from your own pictures or texts.") }
-        if agreed > 0 { lines.append("The name and details of \(saves(agreed)) from your own pictures or texts.") }
+        if agreed > 0 { lines.append("Everything on \(saves(agreed)) with your own words, as you chose.") }
         if !lines.isEmpty { lines.append("And that you added \(offer.parts.count == 1 ? "it" : "them").") }
         return lines
     }
 
-    /// What doesn't go, and why.
     /// Nil when no link needs a second look.
     public static func doubtfulLinks(_ offer: SharedOffer) -> String? {
         let count = offer.parts.filter(\.hasDoubtfulLink).count
         return count == 0 ? nil : count == 1 ? "One link may be meant only for you. Check it first." : "\(count) links may be meant only for you. Check them first."
     }
 
+    /// What doesn't go, and why.
     public static func notSent(_ offer: SharedOffer) -> [String] {
         var lines: [String] = []
         if offer.onlyPhotos > 0 { lines.append(offer.onlyPhotos == 1 ? "1 photo without a name stays with you." : "\(offer.onlyPhotos) photos without names stay with you.") }

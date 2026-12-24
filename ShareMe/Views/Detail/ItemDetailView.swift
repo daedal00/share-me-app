@@ -89,7 +89,7 @@ struct ItemDetailView: View {
         .sheet(isPresented: $pickingTime) { PlanSheet(item: item, onChoose: plan) }
         .sheet(item: $recipeStart) { RecipeEditor(item: item, start: $0) }
         .alert("Rename", isPresented: $editingTitle) {
-            TextField("Title", text: $draftTitle)
+            TextField("Title", text: $draftTitle, prompt: Text(item.title))
             Button("Cancel", role: .cancel) {}
             Button("Save") {
                 let trimmed = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -292,7 +292,7 @@ struct ItemDetailView: View {
                 Button(action: toggleDone) { Label(item.category.doneLabel, systemImage: item.isDone ? "checkmark.circle.fill" : "circle") }
             }
             Divider()
-            Button { draftTitle = item.title; editingTitle = true } label: {
+            Button { draftTitle = item.nameToEdit; editingTitle = true } label: {
                 Label("Rename", systemImage: "pencil")
             }
             if item.category == .recipe, Features.isOn(.editDetails) {

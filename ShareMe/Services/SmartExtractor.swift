@@ -43,7 +43,7 @@ struct SmartExtractor {
     }
 
     static func input(for item: ParsedItem) -> ShareInput {
-        ShareInput(url: item.sourceURL, text: item.rawText.isEmpty ? nil : item.rawText)
+        ShareInput(url: item.sourceURL, text: item.rawText.isEmpty ? nil : item.rawText, origin: item.origin)
     }
 
     /// The server's reading, keeping anything the phone already had that it lacks.
@@ -53,6 +53,8 @@ struct SmartExtractor {
         result.author = better.author ?? item.author
         result.platform = item.platform
         result.sourceURL = item.sourceURL ?? better.sourceURL
+        // The server read the same words, and doesn’t know whose they are.
+        (result.origin, result.pageTitle) = (item.origin, item.pageTitle)
         if item.rawText.count > better.rawText.count { result.rawText = item.rawText }
         return result
     }

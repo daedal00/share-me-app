@@ -293,6 +293,7 @@ struct PlacePrompt: View {
             var details = item.details
             details.place = found
             item.details = details
+            item.mix(in: nil)
             // A picture is filed as nothing in particular until someone says where it is.
             if item.category == .idea {
                 item.category = .place

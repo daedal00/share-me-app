@@ -158,11 +158,13 @@ final class InboxProcessor {
         item.categoryIsChosen = entry.categoryOverride != nil
         guard let parsed = entry.parsed else {
             item.rawText = entry.input.text ?? ""
+            item.origin = entry.input.origin
             return (item, false)
         }
         // Read as something else: its details are the wrong kind, so it has to be read again.
         guard entry.categoryOverride == nil || entry.categoryOverride == parsed.category else {
             item.rawText = parsed.rawText
+            (item.origin, item.pageTitle) = (parsed.origin, parsed.pageTitle)
             return (item, false)
         }
         item.apply(parsed)
@@ -289,10 +291,12 @@ final class InboxProcessor {
     }
 
     /// Adds words the site didn't pass on, then reads the item again.
-    func addCaption(_ text: String, to item: Item, in context: ModelContext) {
+    /// - Parameter origin: where they come from, if not from the person.
+    func addCaption(_ text: String, from origin: WordsOrigin? = nil, to item: Item, in context: ModelContext) {
         let caption = SharedInvite.withoutSecrets(text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !caption.isEmpty else { return }
         item.rawText = item.rawText.isEmpty ? caption : "\(caption)\n\n\(item.rawText)"
+        item.mix(in: origin)
         // Whatever the page gave was too little to protect from the caption.
         item.readAt = nil
         saver.save(context)
@@ -341,8 +345,9 @@ final class InboxProcessor {
         }
         if let text = input.text, !TextTools.contains(item.rawText, text) {
             if ReadQuality.needsCaption(item.parsed) {
-                addCaption(text, to: item, in: context)
+                addCaption(text, from: input.origin, to: item, in: context)
             } else {
+                item.mix(in: input.origin)
                 item.rawText = [item.rawText, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
                 needsReading = needsReading || ReadQuality.assess(item.parsed) != .complete
             }
@@ -372,7 +377,7 @@ final class InboxProcessor {
         inFlight.insert(item.id)
         isProcessing = true
         let id = item.id, category = item.category, text = item.rawText
-        let input = ShareInput(url: item.sourceURL, text: text.isEmpty ? nil : text)
+        let input = ShareInput(url: item.sourceURL, text: text.isEmpty ? nil : text, origin: item.origin)
         let snapshot = alreadyRead ? item.parsed : nil
         // Without `readAt`, it's a guess from the shared text alone.
         let isSettled = item.categoryIsChosen || (item.readAt != nil && !isGuess && category != .idea)
@@ -408,8 +413,8 @@ final class InboxProcessor {
             if input.url == nil, text.isEmpty { reading.item.title = item.title }
             if let earlier = Self.earlier(than: item, at: reading.item.sourceURL, in: context) {
                 // The page's own words are only news to an item that never got them.
-                let words = ReadQuality.needsCaption(earlier.parsed) ? reading.item.rawText : text
-                saveAgain(earlier, input: ShareInput(text: words.isEmpty ? nil : words), note: item.note,
+                let (words, origin) = ReadQuality.needsCaption(earlier.parsed) ? (reading.item.rawText, reading.item.origin) : (text, input.origin)
+                saveAgain(earlier, input: ShareInput(text: words.isEmpty ? nil : words, origin: origin), note: item.note,
                           category: item.categoryIsChosen ? item.category : nil, at: item.createdAt, in: context)
                 // The short link may have waited offline while the post was saved another way.
                 earlier.firstSavedAt = [earlier.firstSavedAt, item.firstSavedAt].compactMap { $0 }.min()

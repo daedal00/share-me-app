@@ -108,6 +108,7 @@ final class SharedCopiesTests: XCTestCase {
         item.markDone(true)
         let photo = Item(title: InboxEntry.pictureTitle, status: .parsed)
         photo.imageURLString = Item.ownPicture
+        item.origin = .page
         let offer = SharedOffer(SharedCopies.saves([item, photo]))
         XCTAssertEqual(offer.parts.map(\.content.title), ["Red"])
         XCTAssertEqual(offer.onlyPhotos, 1)
@@ -125,6 +126,60 @@ final class SharedCopiesTests: XCTestCase {
         XCTAssertTrue(offer.parts.allSatisfy(\.hasMore))
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(offer.parts.map(\.content)), as: UTF8.self).contains("SECRET"))
         XCTAssertEqual(SharedOffer(saves, whole: [text.id]).parts.map(\.content.title), ["A picture", "SECRET", "Yarn"])
+    }
+
+    /// Whose words they are is known from when they're saved, whatever happens to them later.
+    func testWordsOfOnesOwnStayPrivateBesideALink() async throws {
+        let library = try TestLibrary(), link = try XCTUnwrap(URL(string: "https://example.com/soup"))
+        library.web.page = LinkMetadata(title: "Tomato soup", description: "A soup for cold days")
+        func sent(_ item: Item) throws -> String { String(decoding: try JSONEncoder().encode(SharedOffer(SharedCopies.saves([item])).parts.map(\.content)), as: UTF8.self) }
+        try library.inbox.save(InboxEntry(input: ShareInput(url: link)))
+        try library.inbox.save(InboxEntry(input: ShareInput(url: URL(string: "https://example.com/bread"), text: "SECRET for Tom")))
+        try library.inbox.save(InboxEntry(input: ShareInput(url: URL(string: "https://example.com/booking"), text: "SECRET code", origin: .picture)))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let items = try library.items()
+        let page = try XCTUnwrap(items.first { $0.sourceURL == link }), own = try XCTUnwrap(items.first { $0.sourceURLString?.hasSuffix("bread") == true })
+        let read = try XCTUnwrap(items.first { $0.origin == .picture })
+        XCTAssertEqual(page.origin, .page)
+        XCTAssertTrue(try sent(page).contains("A soup for cold days"))
+        XCTAssertNil(own.origin)
+        for item in [own, read] { XCTAssertFalse(try sent(item).contains("SECRET")) }
+        XCTAssertTrue(try sent(own).contains("Tomato soup"))
+        XCTAssertFalse(try sent(read).contains("example.com"), "the link was in the picture too")
+        // Read again, the words are the same ones.
+        library.processor.reparse(own, in: library.context)
+        await library.settle()
+        XCTAssertNil(own.origin)
+        XCTAssertFalse(try sent(own).contains("SECRET"))
+        // Words of their own, added later.
+        library.processor.addCaption("SECRET gate code", to: page, in: library.context)
+        await library.settle()
+        XCTAssertNil(page.origin)
+        XCTAssertFalse(try sent(page).contains("SECRET"))
+    }
+
+    func testDetailsOneTypedMakeItOnesOwn() {
+        let item = Item(title: "Soup", sourceURL: URL(string: "https://example.com/soup"), status: .parsed)
+        let page = ParsedItem(category: .recipe, title: "Soup", platform: .web, sourceURL: item.sourceURL, rawText: "Soup", origin: .page)
+        item.apply(page)
+        XCTAssertEqual(item.origin, .page)
+        item.saveRecipe(RecipeDetails(ingredients: ["SECRET spice"]))
+        XCTAssertNil(item.origin)
+        item.apply(page)
+        XCTAssertNil(item.origin)
+        item.saveRecipe(RecipeDetails())
+        XCTAssertNil(item.origin)
+    }
+
+    /// The words in a picture are only a hint when it's given a name.
+    func testRenamingStartsEmptyForWordsFromAPicture() {
+        let picture = Item(title: "The door code is 4471"), post = Item(title: "Soup"), link = Item(title: "Booking")
+        picture.imageURLString = Item.ownPicture
+        link.origin = .picture
+        XCTAssertEqual([picture, post, link].map(\.nameToEdit), ["", "Soup", ""])
+        picture.rename(to: "Door")
+        XCTAssertEqual(picture.nameToEdit, "Door")
     }
 
     /// Someone shares the invite they got with this app. It's a key, so it isn't kept.

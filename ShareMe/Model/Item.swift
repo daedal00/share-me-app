@@ -58,6 +58,10 @@ final class Item {
     /// The person typed this name or recipe, so reading the post again must not replace it.
     var titleIsEdited: Bool = false
     var recipeIsEdited: Bool = false
+    /// Where its words come from. Nil means they may be the person's own, and then others only get them if the person says so.
+    var originRaw: String?
+    /// What the page alone would call it.
+    var pageTitle: String?
 
     init(id: UUID = UUID(), createdAt: Date = .now, category: ItemCategory = .idea, platform: SourcePlatform = .web,
          title: String, sourceURL: URL? = nil, status: ItemStatus = .pending, note: String? = nil) {
@@ -85,6 +89,16 @@ final class Item {
     var status: ItemStatus {
         get { ItemStatus(rawValue: statusRaw) ?? .parsed }
         set { statusRaw = newValue.rawValue }
+    }
+
+    var origin: WordsOrigin? {
+        get { originRaw.flatMap(WordsOrigin.init(rawValue:)) }
+        set { originRaw = newValue?.rawValue }
+    }
+
+    /// Says that words from there are part of it now, or details the person gave. Once there are some of their own, that stays so.
+    func mix(in new: WordsOrigin?) {
+        if origin == .page { origin = new == .page ? .page : nil }
     }
 
     var details: ItemDetails {
@@ -117,6 +131,8 @@ final class Item {
         sourceURLString = parsed.sourceURL?.absoluteString ?? sourceURLString
         author = parsed.author ?? author
         rawText = parsed.rawText
+        (origin, pageTitle) = (parsed.origin, parsed.pageTitle)
+        if recipeIsEdited { mix(in: nil) }
         var new = parsed.details
         let old = details.recipe
         // Kept even while it's filed under something else, for when it's moved back.
@@ -176,6 +192,9 @@ final class Item {
         titleIsEdited = true
     }
 
+    /// What to begin with when renaming it. The words of a picture may be private, so nobody makes them its name by accident.
+    var nameToEdit: String { !titleIsEdited && (hasOwnPicture || origin == .picture) ? "" : title }
+
     /// A picture that came without words, and hasn't been given a name.
     var isUnnamed: Bool { imageURLString != nil && !titleIsEdited && title == InboxEntry.pictureTitle }
 
@@ -194,6 +213,7 @@ final class Item {
         // Check marks are stored by position.
         if recipe.ingredients != details.recipe?.ingredients { checkedIngredients = [] }
         details.recipe = recipe
+        mix(in: nil)
         recipeIsEdited = recipe != RecipeDetails()
         // It may have been re-sorted while they were typing.
         category = .recipe
@@ -202,7 +222,8 @@ final class Item {
 
     var parsed: ParsedItem {
         ParsedItem(category: category, title: title, summary: summary, imageURL: imageURL, author: author,
-                   platform: platform, sourceURL: sourceURL, rawText: rawText, details: details)
+                   platform: platform, sourceURL: sourceURL, rawText: rawText, details: details,
+                   origin: origin, pageTitle: pageTitle)
     }
 
     /// The one-line description under a card's title, e.g. "8 ingredients · 30 min".

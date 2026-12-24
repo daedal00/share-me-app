@@ -102,7 +102,7 @@ final class ShareModel {
             guard !isFinished else { return }
         }
         // The text in a screenshot can have a link too.
-        await save(texts.isEmpty ? shared.input : ShareInput(text: texts.joined(separator: "\n")).normalized())
+        await save(texts.isEmpty ? shared.input : ShareInput(text: texts.joined(separator: "\n"), origin: .picture).normalized())
     }
 
     /// Puts what's shared in the inbox, or changes what's there already. False if it isn't there.

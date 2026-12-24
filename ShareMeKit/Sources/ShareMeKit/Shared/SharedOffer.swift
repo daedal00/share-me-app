@@ -10,22 +10,26 @@ public struct SharedOffer: Equatable, Sendable {
 
         /// - Parameters:
         ///   - hasOwnName: the person named it. Any other name may have been read from their picture or their text.
-        ///   - hasOwnPicture: it's a picture of theirs, not one from a post.
+        ///   - hasOwnPicture: it's a picture of theirs, not one from a post. Known already for a save whose words were read in one.
         public init(id: UUID, item: ParsedItem, hasOwnName: Bool, hasOwnPicture: Bool, isDone: Bool) {
-            (self.id, self.item, self.hasOwnName, self.hasOwnPicture, self.isDone) = (id, item, hasOwnName, hasOwnPicture, isDone)
+            (self.id, self.item, self.hasOwnName, self.hasOwnPicture, self.isDone) = (id, item, hasOwnName, hasOwnPicture || item.origin == .picture, isDone)
         }
 
-        /// Made from a picture or a text of theirs, and not from a post that others can open too.
-        var isPrivate: Bool { hasOwnPicture || !ShareInput.isWebLink(item.sourceURL) }
+        /// Some of it comes from a picture or a text of theirs, and not from a post that others can open too.
+        var isPrivate: Bool { hasOwnPicture || item.origin != .page || !ShareInput.isWebLink(item.sourceURL) }
 
         /// There's no name and nothing was read from it, so without the photo there's nothing to send.
         var isOnlyPhoto: Bool {
             hasOwnPicture && !hasOwnName && !ShareInput.isWebLink(item.sourceURL) && item.details == .empty && TextTools.trimmed(item.rawText).isEmpty
         }
 
-        /// The name they gave it, or one that says nothing.
-        var onlyName: SharedContent {
-            SharedContent(ParsedItem(category: .idea, title: hasOwnName ? item.title : hasOwnPicture ? "A picture" : "A note", platform: .text))
+        /// The name they gave it, or one that says nothing. A link they saved goes too, with the page's own title and picture.
+        var withoutOwnWords: SharedContent {
+            if !hasOwnPicture, let link = item.sourceURL, ShareInput.isWebLink(link) {
+                let title = hasOwnName ? item.title : item.pageTitle ?? ExtractionPipeline.placeholderTitle(for: link)
+                return SharedContent(ParsedItem(category: .idea, title: title, imageURL: item.imageURL, platform: item.platform, sourceURL: link))
+            }
+            return SharedContent(ParsedItem(category: .idea, title: hasOwnName ? item.title : hasOwnPicture ? "A picture" : "A note", platform: .text))
         }
     }
 
@@ -34,9 +38,9 @@ public struct SharedOffer: Equatable, Sendable {
         public let id: UUID
         public let content: SharedContent
         public let isDone: Bool
-        /// It comes from a picture or a text of theirs, and more was read from that than its name. The person decides whether that goes too.
+        /// More was read in it than what goes, from a picture or a text of theirs. The person decides whether that goes too.
         public let hasMore: Bool
-        /// They said yes to that.
+        /// They said yes to that, or nothing in it is their own.
         public let isWhole: Bool
         public var hasLink: Bool { content.url != nil }
         /// The link may open something that's only for this person, so they should look at it first.
@@ -50,15 +54,15 @@ public struct SharedOffer: Equatable, Sendable {
     public let leftOut: Int
 
     /// - Parameters:
-    ///   - whole: the pictures and texts of their own whose details go too. Of the others, only the name does.
+    ///   - whole: the saves whose own words go too. Of the others, only the name does, and the link if they saved one.
     ///   - room: how many more the collection can hold.
     public init(_ saves: [Save], whole: Set<UUID> = [], room: Int = SharedOffer.most) {
         let named = saves.filter { !$0.isOnlyPhoto }
         let fitting = named.compactMap { save -> Part? in
             let all = try? SharedContent(save.item).fitted().content
             guard save.isPrivate else { return all.map { Part(id: save.id, content: $0, isDone: save.isDone, hasMore: false, isWhole: true) } }
-            let isWhole = all != nil && whole.contains(save.id), name = save.onlyName
-            return Part(id: save.id, content: isWhole ? all ?? name : name, isDone: save.isDone, hasMore: all != nil && all != name, isWhole: isWhole)
+            let some = save.withoutOwnWords, isWhole = all != nil && whole.contains(save.id)
+            return Part(id: save.id, content: isWhole ? all ?? some : some, isDone: save.isDone, hasMore: all != nil && all != some, isWhole: isWhole || (some.url != nil && all == some))
         }
         parts = Array(fitting.prefix(max(room, 0)))
         onlyPhotos = saves.count - named.count
@@ -75,8 +79,9 @@ public struct SharedOffer: Equatable, Sendable {
 
     public var done: Int { parts.filter(\.isDone).count }
 
-    /// Those that only send their name, so the person can look at them first.
-    public var onlyNames: Int { parts.filter { !$0.isWhole }.count }
+    /// Those that only send their name, and those that send their link without the person's own words.
+    public var onlyNames: Int { parts.filter { !$0.isWhole && !$0.hasLink }.count }
+    public var onlyLinks: Int { parts.filter { !$0.isWhole && $0.hasLink }.count }
 }
 
 extension SharedContent {

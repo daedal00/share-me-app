@@ -14,6 +14,8 @@ struct AddLinkSheet: View {
     @State private var screenshot: PhotosPickerItem?
     @State private var readingScreenshot = false
     @State private var picture: ChosenPicture?
+    /// The link was among the words in a picture, which makes it as private as those.
+    @State private var linkIsFromPicture = false
     @State private var problem: Problem?
     @FocusState private var focused: Bool
 
@@ -101,7 +103,7 @@ struct AddLinkSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
                         // An invite is a key. Saved as a link, it would stay readable here.
-                        if sharing.open(text) || processor.add(ShareInput(text: text), picture: picture?.data, to: collection, into: context) { dismiss() } else { problem = .unsaved }
+                        if sharing.open(text) || processor.add(ShareInput(text: text, origin: linkIsFromPicture ? .picture : nil), picture: picture?.data, to: collection, into: context) { dismiss() } else { problem = .unsaved }
                     }
                     .fontWeight(.semibold)
                     .disabled(!canSave)
@@ -135,6 +137,10 @@ struct AddLinkSheet: View {
         let small = await Task.detached(priority: .userInitiated) { PictureLoader.ownCopy(of: data) }.value
         if let small, let image = UIImage(data: small) { withAnimation(.snappy) { picture = ChosenPicture(data: small, image: image) } }
         let found = await ScreenshotReader.text(in: data)
-        if let found { add(found) } else if small == nil { problem = .unopened } else if hasLink { problem = .noText }
+        if let found {
+            let hadLink = hasLink
+            add(found)
+            if !hadLink, hasLink { linkIsFromPicture = true }
+        } else if small == nil { problem = .unopened } else if hasLink { problem = .noText }
     }
 }

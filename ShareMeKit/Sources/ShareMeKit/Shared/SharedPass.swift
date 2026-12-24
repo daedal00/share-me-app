@@ -171,7 +171,7 @@ extension ShareInput {
     }
 
     public var withoutInviteSecret: ShareInput {
-        ShareInput(url: url?.withoutInviteSecret, text: text.map { SharedInvite.withoutSecrets($0, hasLostLink: leadsToInvite) })
+        ShareInput(url: url?.withoutInviteSecret, text: text.map { SharedInvite.withoutSecrets($0, hasLostLink: leadsToInvite) }, origin: origin)
     }
 
     /// Whether the link is to an invite, with or without its secret.

@@ -4,10 +4,13 @@ import Foundation
 public struct ShareInput: Codable, Hashable, Sendable {
     public var url: URL?
     public var text: String?
+    /// Where the text comes from. Nil is the person.
+    public var origin: WordsOrigin?
 
-    public init(url: URL? = nil, text: String? = nil) {
+    public init(url: URL? = nil, text: String? = nil, origin: WordsOrigin? = nil) {
         self.url = url
         self.text = text
+        self.origin = origin
     }
 
     /// Share payloads are messy: TikTok sends "caption https://…", Safari sends a URL, Notes sends text.
@@ -93,14 +96,11 @@ public struct ExtractionPipeline: Sendable {
         // Assemble the best caption: shared text + page description (deduplicated).
         let described = metadata?.description.map(CaptionCleaner.clean)
         let titled = metadata?.title.map(CaptionCleaner.clean)
-        var captionParts: [String] = []
-        for candidate in [input.text, described?.caption, titled?.caption] {
-            guard let candidate = candidate.map(TextTools.trimmed), !candidate.isEmpty else { continue }
-            if captionParts.contains(where: { TextTools.contains($0, candidate) }) { continue }
-            captionParts.removeAll { TextTools.contains(candidate, $0) }
-            captionParts.append(candidate)
-        }
+        let fromPage = joined([described?.caption, titled?.caption])
+        let captionParts = joined([input.text, described?.caption, titled?.caption])
         let caption = TextTools.calmed(captionParts.joined(separator: "\n\n"))
+        // What the person brought is the page's after all if the page says the same.
+        let isFromPage = input.origin == .page || captionParts.allSatisfy(fromPage.contains)
         let author = described?.author ?? titled?.author ?? metadata?.author
 
         let classificationText = [caption, metadata?.siteName ?? ""].joined(separator: "\n")
@@ -151,8 +151,21 @@ public struct ExtractionPipeline: Sendable {
             platform: platform,
             sourceURL: link ?? url,
             rawText: caption,
-            details: details
+            details: details,
+            origin: input.origin == .picture ? .picture : isFromPage ? .page : nil,
+            pageTitle: metadata.map { isFromPage ? title : makeTitle(category: .idea, caption: fromPage.joined(separator: "\n\n"), metadata: $0, details: .empty, url: platform == .web ? url : link ?? url, platform: platform) }
         )
+    }
+
+    /// Without what's also in another one.
+    private static func joined(_ texts: [String?]) -> [String] {
+        var parts: [String] = []
+        for text in texts.compactMap({ $0.map(TextTools.trimmed) }) where !text.isEmpty {
+            if parts.contains(where: { TextTools.contains($0, text) }) { continue }
+            parts.removeAll { TextTools.contains(text, $0) }
+            parts.append(text)
+        }
+        return parts
     }
 
     static func makeTitle(category: ItemCategory, caption: String, metadata: LinkMetadata?, details: ItemDetails,

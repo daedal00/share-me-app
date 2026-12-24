@@ -292,9 +292,9 @@ final class SharedDisplayTests: XCTestCase {
 
 /// Sharing from the library and back.
 final class SharedOfferTests: XCTestCase {
-    private func save(_ title: String, url: String? = nil, picture: String? = nil, raw: String = "", summary: String? = nil, hasOwnName: Bool = true, isDone: Bool = false, details: ItemDetails = .empty) -> SharedOffer.Save {
+    private func save(_ title: String, url: String? = nil, picture: String? = nil, raw: String = "", summary: String? = nil, hasOwnName: Bool = true, isDone: Bool = false, details: ItemDetails = .empty, origin: WordsOrigin? = .page) -> SharedOffer.Save {
         SharedOffer.Save(id: UUID(), item: ParsedItem(category: .idea, title: title, summary: summary, imageURL: picture.flatMap(URL.init(string:)), platform: .instagram,
-                                                      sourceURL: url.flatMap(URL.init(string:)), rawText: raw, details: details),
+                                                      sourceURL: url.flatMap(URL.init(string:)), rawText: raw, details: details, origin: origin),
                          hasOwnName: hasOwnName, hasOwnPicture: picture == "own:picture", isDone: isDone)
     }
 
@@ -348,8 +348,70 @@ final class SharedOfferTests: XCTestCase {
         XCTAssertEqual(whole.parts[1].content.details.facts, [words])
         XCTAssertEqual(whole.parts.filter { $0.id != saves[1].id }, offer.parts.filter { $0.id != saves[1].id })
         XCTAssertEqual(SharedWords.sent(whole), ["The name, link, picture and details of 1 save, with a short text from the caption.", "Only the name of 3 saves from your own pictures or texts.",
-                                                 "The name and details of 1 save from your own pictures or texts.", "And that you added them."])
+                                                 "Everything on 1 save with your own words, as you chose.", "And that you added them."])
         XCTAssertEqual(SharedWords.sent(SharedOffer([])), [])
+    }
+
+    /// Beside a link too, wherever that came from.
+    func testWordsBesideALinkStayHere() throws {
+        func offer(_ input: ShareInput, page: LinkMetadata? = nil, hasOwnName: Bool = false, whole: Bool = false) throws -> (part: SharedOffer.Part, json: String, item: ParsedItem) {
+            let item = ExtractionPipeline.parse(input: input, metadata: page), id = UUID()
+            let offer = SharedOffer([SharedOffer.Save(id: id, item: item, hasOwnName: hasOwnName, hasOwnPicture: false, isDone: false)], whole: whole ? [id] : [])
+            let part = try XCTUnwrap(offer.parts.first)
+            return (part, String(decoding: try JSONEncoder().encode(part.content), as: UTF8.self), item)
+        }
+        let post = URL(string: "https://www.instagram.com/p/ABC/"), caption = LinkMetadata(title: "Lena on Instagram", description: #"5 likes, 2 comments - lena on May 2, 2024: "Chrome nails on a pink base""#)
+        for text in ["love this for Tom's surprise party, dont tell him! CANARY", "gate code 4471 CANARY", "Soup CANARY\nIngredients:\n- 2 eggs\n- 1 cup flour\nSteps:\n1. Mix\n2. Call Dana CANARY"] {
+            for page in [nil, caption] {
+                let (part, json, item) = try offer(ShareInput(url: post, text: text), page: page)
+                XCTAssertNil(item.origin)
+                XCTAssertFalse(json.contains("CANARY") || json.contains("eggs"), json)
+                XCTAssertTrue(part.hasMore && !part.isWhole)
+                XCTAssertEqual(part.content.url, post)
+                XCTAssertEqual(part.content.title, page == nil ? "Post from Instagram" : "Chrome nails on a pink base")
+                XCTAssertTrue(try offer(ShareInput(url: post, text: text), page: page, whole: true).json.contains("CANARY"), "once they say so")
+                // Read again from what was kept.
+                let again = ShareInput(url: post, text: item.rawText, origin: item.origin)
+                XCTAssertFalse(try offer(again, page: caption).json.contains("CANARY"))
+                XCTAssertNil(item.updated(with: ExtractionPipeline.parse(input: ShareInput(url: post), metadata: caption), reachedLink: true).origin)
+            }
+        }
+        // A link in the words of a picture is as private as the rest.
+        for lines in [["Mum", "The door code is 4471 CANARY, key is under the pot", "Dr Lee said the results are back CANARY2", "https://maps.example.com/CANARY"],
+                      ["Your booking is confirmed", "Confirmation code QX7-CANARY, passport P1234CANARY", "Manage: https://hotel.example/CANARY"]] {
+            let (part, json, item) = try offer(ShareInput(text: ScreenshotText.caption(from: lines), origin: .picture), page: LinkMetadata(title: "CANARY page"))
+            XCTAssertNotNil(item.sourceURL)
+            XCTAssertEqual(item.origin, .picture)
+            XCTAssertFalse(json.contains("CANARY"), json)
+            XCTAssertEqual(part.content.title, "A picture")
+        }
+        // What the page says itself is a caption, also when it was shared along with the link.
+        for text in [nil, "Chrome nails on a pink base"] {
+            let (part, _, item) = try offer(ShareInput(url: post, text: text), page: caption)
+            XCTAssertEqual(item.origin, .page)
+            XCTAssertTrue(part.isWhole && !part.hasMore)
+        }
+        // A shop's page as its owner sees it, and the same page as anyone does.
+        let shop = try offer(ShareInput(url: URL(string: "https://shop.example/a"), text: "Order 1187 for Dana Example CANARY"), page: LinkMetadata(title: "Sign in to the shop"))
+        XCTAssertEqual(shop.part.content.title, "Sign in to the shop")
+        XCTAssertFalse(shop.json.contains("CANARY"))
+        XCTAssertEqual(try offer(ShareInput(url: post, text: "CANARY"), hasOwnName: true).part.content.title, "CANARY", "the name they typed")
+        // Saved before anyone kept track.
+        let old = SharedOffer([save("CANARY", url: "https://example.com/a", raw: "CANARY", summary: "CANARY", hasOwnName: false, origin: nil)])
+        XCTAssertEqual(old.parts.map(\.content.title), ["example.com"])
+        XCTAssertNil(old.parts[0].content.summary)
+        XCTAssertEqual(SharedWords.sent(old), ["Only the name, link and picture of 1 save, because the text may be your own.", "And that you added it."])
+    }
+
+    /// The inbox keeps where words come from, and older files don't say.
+    func testTheInboxKeepsWhereWordsComeFrom() throws {
+        let entry = InboxEntry(input: ShareInput(text: "Words https://example.com/a", origin: .picture).normalized().withoutInviteSecret,
+                               parsed: ParsedItem(category: .idea, title: "A", platform: .web, origin: .page, pageTitle: "B"))
+        let read = try JSONDecoder().decode(InboxEntry.self, from: JSONEncoder().encode(entry))
+        XCTAssertEqual([read.input.origin, read.parsed?.origin], [.picture, .page])
+        XCTAssertEqual(read.parsed?.pageTitle, "B")
+        let old = try JSONDecoder().decode(ParsedItem.self, from: Data(#"{"category":"idea","title":"A","platform":"web","rawText":"","details":{}}"#.utf8))
+        XCTAssertNil(old.origin)
     }
 
     /// What lets someone in never goes, and what a page needs stays.
