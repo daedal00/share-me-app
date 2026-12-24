@@ -16,6 +16,9 @@ public struct SharedStore: Sendable {
         self.directory = directory
     }
 
+    /// Whether anything was ever stored here.
+    var exists: Bool { FileManager.default.fileExists(atPath: directory.path) }
+
     public struct Contents {
         public var collections: [SharedCollection] = []
         /// Damaged. Fetch these collections again, into new files, for whatever `SharedAccess` has no collection here.

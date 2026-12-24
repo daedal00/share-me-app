@@ -106,9 +106,14 @@ public actor SharedClient {
 
     // MARK: What's here
 
-    /// Reads everything once. Throws while the phone is locked, and then nothing has been decided about what's there.
     func ready() async throws {
         guard await isOn() else { throw SharedFailure.off }
+        try load()
+    }
+
+    /// Reads everything once. Throws while the phone is locked, and then nothing has been decided about what's there.
+    /// Without `ready`, only for what stays possible while sharing is switched off: reading, leaving and tidying up.
+    private func load() throws {
         guard !isLoaded else { return }
         let items = try secrets.all().values.compactMap { try? JSONDecoder().decode(SharedKeychainItem.self, from: $0) }
         let contents = try store.load()
@@ -139,9 +144,10 @@ public actor SharedClient {
         isLoaded = true
     }
 
-    /// Those the person sees.
+    /// Those the person sees. Also while sharing is switched off, but then nothing is looked for on a phone that never shared.
     public func all() async throws -> [SharedEntry] {
-        try await ready()
+        if !isLoaded, !store.exists, await !isOn() { return [] }
+        try load()
         return entries.compactMap { id, entry in
             guard let collection = entry.collection else { return nil }
             let access = entry.pass.access
@@ -214,7 +220,7 @@ public actor SharedClient {
 
     /// Takes it off this phone, once it's over. A goodbye goes on being repeated without it.
     public func forget(_ id: UUID) async throws {
-        try await ready()
+        try load()
         guard let entry = entries[id], let collection = entry.collection, collection.status != .active else { throw SharedError.notAllowed }
         try store.remove(collection)
         entries[id]?.collection = nil
@@ -223,7 +229,7 @@ public actor SharedClient {
 
     /// The same for one in `withoutKeys`. Nobody else hears of it.
     public func forget(withoutKeys id: SharedID) async throws {
-        try await ready()
+        try load()
         guard let collection = withoutKeys.first(where: { $0.id == id }) else { throw SharedError.notAllowed }
         try store.remove(collection)
         withoutKeys.removeAll { $0.file == collection.file }
@@ -565,9 +571,9 @@ public actor SharedClient {
     }
 
     /// Leaves, or stops sharing for everyone if it's the person's own. That's so on this phone at once; the server hears of it
-    /// now or as soon as it can.
+    /// now or as soon as it can, which is after sharing is switched on again if it's off.
     public func leave(_ id: UUID) async throws {
-        try await ready()
+        try load()
         try await alone(id) {
             try await self.startGoodbye(id)
             try? await self.pacing(id) { try await self.sayGoodbye(id) }

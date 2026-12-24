@@ -217,6 +217,65 @@ final class SharedDisplayTests: XCTestCase {
         XCTAssertEqual(ana.files.count, files)
     }
 
+    func testPausedCanBeReadAndLeft() async throws {
+        let (ana, id, ben, his) = try await anaAndBen()
+        try await ana.add("Big Sur", to: id)
+        try await ana.client.sync(id)
+        try await ben.client.sync(his)
+        await routes.forgetAsked()
+        ben.feature.isOn = false
+        ben.reopen()
+        var shown = try await display(ben, his)
+        shown.isPaused = true
+        XCTAssertEqual(shown.posts.map(\.content.title), ["Big Sur"])
+        XCTAssertEqual(shown.notice(isOnline: true)?.title, "Sharing is paused")
+        XCTAssertFalse(shown.canChange)
+        XCTAssertFalse(shown.isOver)
+        do { try await ben.client.mark(shown.posts[0], done: true, in: his); XCTFail("it worked") } catch { XCTAssertEqual(error as? SharedFailure, .off) }
+
+        // Leaving can't wait. The server hears of it afterwards.
+        try await ben.client.leave(his)
+        try await ben.client.forget(his)
+        let left = try await ben.client.all()
+        XCTAssertEqual(left.count, 0)
+        var asked = await routes.asked.count
+        XCTAssertEqual(asked, 0)
+        ben.feature.isOn = true
+        ben.reopen()
+        clock.pass(120)
+        await ben.client.syncAll()
+        asked = await routes.asked.count
+        XCTAssertEqual(asked, 1)
+        try await ana.syncLater(id)
+        let hers = try await display(ana, id)
+        XCTAssertEqual(hers.others, [])
+    }
+
+    func testPausedOwner() async throws {
+        let ana = ClientPhone(routes, clock)
+        let id = try await ana.client.start(name: "Nails", myName: "Ana", on: site)
+        try await ana.client.sync(id)
+        var shown = try await display(ana, id)
+        XCTAssertTrue(shown.canInvite)
+        shown.isPaused = true
+        XCTAssertFalse(shown.canInvite)
+        shown.state = .problem(.needsNewCollection)
+        XCTAssertFalse(shown.canStartAgain)
+        XCTAssertEqual(shown.notice(isOnline: false)?.title, "Sharing is paused")
+        shown.state = .ended
+        XCTAssertEqual(shown.notice(isOnline: false)?.title, "You stopped sharing", "it's over either way")
+    }
+
+    /// Nearly everyone, for as long as it's off.
+    func testNothingIsReadOnAPhoneThatNeverShared() async throws {
+        let ana = ClientPhone(routes, clock)
+        ana.feature.isOn = false
+        ana.secrets.isLocked = true
+        let all = try await ana.client.all()
+        XCTAssertEqual(all.count, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ana.directory.path))
+    }
+
     func testSharingWaitsForAConnection() async throws {
         let ana = ClientPhone(routes, clock)
         let id = try await ana.client.start(name: "Nails", myName: "Ana", on: site)
@@ -281,11 +340,52 @@ final class SharedOfferTests: XCTestCase {
 
     func testAnInviteInAWholeMessage() throws {
         let invite = SharedInvite(), link = try XCTUnwrap(invite.link(on: site))
-        XCTAssertEqual(SharedInvite.find(in: SharedWords.message(name: "Nails", link: link), on: site), invite)
-        XCTAssertEqual(SharedInvite.find(in: "here: \(invite.code)\nsee you", on: site), invite)
-        XCTAssertNil(SharedInvite.find(in: "https://example.com/j/abc#def", on: site))
-        XCTAssertNil(SharedInvite.find(in: SharedWords.message(name: "Nails", link: link), on: URL(string: "https://other.example")!))
-        XCTAssertNil(SharedInvite.find(in: String(repeating: "a ", count: 5_000) + invite.code, on: site))
+        XCTAssertEqual(SharedInvite.find(in: SharedWords.message(name: "Nails", link: link), on: [site]), invite)
+        XCTAssertEqual(SharedInvite.find(in: "here: \(invite.code)\nsee you", on: [site]), invite)
+        let links = try XCTUnwrap(SharedInvite.site(domain: "share.example.com")), onDomain = try XCTUnwrap(invite.link(on: links))
+        XCTAssertEqual(onDomain.host, "share.example.com")
+        XCTAssertEqual(SharedInvite.find(in: SharedWords.message(name: "Nails", link: onDomain, opensApp: true), on: [links, site]), invite)
+        XCTAssertEqual(SharedInvite.find(in: link.absoluteString, on: [links, site]), invite, "from before there was a domain")
+        XCTAssertNil(SharedInvite.find(in: onDomain.absoluteString, on: [site]))
+        for wrong in [nil, "", "example", "https://example.com", "example.com/a", "example.com:80", "a@example.com", "example.com#a", " example.com"] {
+            XCTAssertNil(SharedInvite.site(domain: wrong), wrong ?? "nil")
+        }
+        XCTAssertNil(SharedInvite.find(in: "https://example.com/j/abc#def", on: [site]))
+        XCTAssertNil(SharedInvite.find(in: SharedWords.message(name: "Nails", link: link), on: [URL(string: "https://other.example")!]))
+        XCTAssertNil(SharedInvite.find(in: String(repeating: "a ", count: 5_000) + invite.code, on: [site]))
+    }
+}
+
+final class SharedReportTests: XCTestCase {
+    private let me = SharedDisplay.Person(name: "Ana", isMe: true), ben = SharedDisplay.Person(name: "Ben & Co\nCollection: Other", isOwner: true)
+
+    private func shared() -> SharedDisplay {
+        var shared = SharedDisplay(name: "Nails", style: CollectionStyle(.looks, .tried), people: [me, ben], posts: [], isMine: false)
+        shared.reference = "abc"
+        return shared
+    }
+
+    private func post(_ people: [SharedDisplay.Person]) -> SharedDisplay.Post {
+        SharedDisplay.Post(content: SharedContent(ParsedItem(category: .idea, title: "Red?&body=x", platform: .web, sourceURL: URL(string: "https://example.com/a?b=c&d=e"))), addedBy: people)
+    }
+
+    func testAReportSaysWhatItIsAbout() throws {
+        let report = try XCTUnwrap(SharedReport(.post(post([me, ben])), in: shared()))
+        XCTAssertEqual(report.details, ["Save: Red?&body=x", "Link: https://example.com/a?b=c&d=e", "Added by: Ben & Co Collection: Other (\(ben.id.text))", "Collection: Nails (abc)"])
+        let mail = try XCTUnwrap(report.mail(to: "help@example.com"))
+        XCTAssertTrue(mail.absoluteString.hasPrefix("mailto:help@example.com?subject="))
+        let items = try XCTUnwrap(URLComponents(url: mail, resolvingAgainstBaseURL: false)?.queryItems)
+        XCTAssertEqual(items.map(\.name), ["subject", "body"])
+        XCTAssertEqual(items[1].value?.hasSuffix(report.details.joined(separator: "\n")), true)
+        XCTAssertNil(report.mail(to: ""))
+
+        let person = try XCTUnwrap(SharedReport(.person(ben), in: shared()))
+        XCTAssertEqual(person.details, ["Person: Ben & Co Collection: Other (\(ben.id.text))", "Collection: Nails (abc)"])
+    }
+
+    func testNobodyReportsThemselves() {
+        XCTAssertNil(SharedReport(.person(me), in: shared()))
+        XCTAssertNil(SharedReport(.post(post([me])), in: shared()))
     }
 }
 

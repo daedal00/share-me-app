@@ -127,8 +127,15 @@ extension SharedInvite {
     }
 
     /// Finds one anywhere in what someone pasted, because people copy the whole message.
-    public static func find(in text: String, on site: URL) -> SharedInvite? {
+    public static func find(in text: String, on sites: [URL]) -> SharedInvite? {
         guard text.utf8.count <= 5_000 else { return nil }
-        return text.split(whereSeparator: \.isWhitespace).lazy.compactMap { SharedInvite(String($0), on: site) }.first
+        return text.split(whereSeparator: \.isWhitespace).lazy.compactMap { word in sites.lazy.compactMap { SharedInvite(String(word), on: $0) }.first }.first
+    }
+
+    /// Where links that open the app begin, for a domain like `share.example.com`. Nil if it's anything more or less than that.
+    public static func site(domain: String?) -> URL? {
+        guard let domain, domain.contains("."), domain.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-.".contains($0)) }),
+              let site = URL(string: "https://" + domain), site.host?.lowercased() == domain.lowercased() else { return nil }
+        return site
     }
 }

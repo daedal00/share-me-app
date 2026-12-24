@@ -30,6 +30,8 @@ extension SharedDisplay {
             return SharedNotice(title: "This stayed on your old iPhone", text: "Sharing doesn’t move to another iPhone. Ask for a new invite, or save a copy.", way: .saveCopy)
         case .needsUpdate:
             return SharedNotice(title: "Update \(app) to change this", text: "It was made with a newer version. Until you update, you can only read it.")
+        case .starting where isPaused, .working where isPaused, .problem where isPaused:
+            return SharedNotice(title: "Sharing is paused", text: "You can read what’s here, but nobody can change it for now." + (unsent > 0 ? " What you changed before is sent when it’s back." : " Nothing is lost."))
         case .problem(let problem): return notice(problem, owner: owner)
         case .starting:
             return isOnline ? SharedNotice(title: "Setting it up", text: "This takes a moment. Then you can invite people.")
@@ -122,8 +124,10 @@ public enum SharedWords {
     }
 
     /// What's sent to a friend. The link comes last, on a line of its own.
-    public static func message(name: String, link: URL) -> String {
-        "Join “\(name)” in \(AppInfo.name): copy this message, open the app, and choose Join With an Invite.\n\(link.absoluteString)"
+    /// - Parameter opensApp: whether tapping the link is enough.
+    public static func message(name: String, link: URL, opensApp: Bool = false) -> String {
+        let how = opensApp ? "tap the link. Or copy this message, open the app, and choose Join With an Invite." : "copy this message, open the app, and choose Join With an Invite."
+        return "Join “\(name)” in \(AppInfo.name): \(how)\n\(link.absoluteString)"
     }
 
     // MARK: Removing

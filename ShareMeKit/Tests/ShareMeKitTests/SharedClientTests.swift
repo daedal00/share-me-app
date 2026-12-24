@@ -106,7 +106,6 @@ final class SharedClientTests: XCTestCase {
         await assertFails(.off) { try await ana.client.start(name: "A", myName: "B", on: site) }
         await assertFails(.off) { try await ana.client.look(invite, on: site) }
         await assertFails(.off) { try await ana.client.join(invite, myName: "B", on: site) }
-        await assertFails(.off) { try await ana.client.leave(id) }
         await assertFails(.off) { try await ana.client.invite(to: id) }
         await assertFails(.off) { try await ana.client.planRemoval(of: [], from: id) }
         await assertFails(.off) { try await ana.client.startAgain(id) }

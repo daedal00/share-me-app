@@ -69,6 +69,10 @@ public struct SharedDisplay: Identifiable, Equatable, Sendable {
     public var hidesPictures: Bool
     public var startedFrom: UUID?
     public var hasInvites: Bool
+    /// Sharing is switched off for now. What's on this phone can still be read.
+    public var isPaused = false
+    /// What the server calls it. It says nothing about what's inside.
+    public var reference: String?
 
     public init(id: UUID = UUID(), name: String, style: CollectionStyle, state: State = .working, people: [Person], posts: [Post], strangers: Set<SharedID> = [], lateStrangers: Set<SharedID> = [],
                 isMine: Bool = true, refused: Int = 0, unsent: Int = 0, showsPictures: Bool = false, hidesPictures: Bool = false, startedFrom: UUID? = nil, hasInvites: Bool = false) {
@@ -124,6 +128,7 @@ extension SharedDisplay {
                   showsPictures: collection.showsPictures,
                   hidesPictures: !collection.showsPictures && collection.saves(for: access).contains { $0.content.imageURL != nil && $0.addedBy != me },
                   startedFrom: collection.startedFrom, hasInvites: hasInvites)
+        reference = collection.id.text
     }
 
     public var others: [Person] { people.filter { !$0.isMe } }
@@ -132,15 +137,16 @@ extension SharedDisplay {
 
     /// Whether adding, ticking off and removing work. What can't be sent yet waits, so most problems don't stop it.
     public var canChange: Bool {
+        if isPaused { return false }
         if case .problem(let problem) = state { return ![.notFound, .keysRefused].contains(problem) }
         return !isOver && state != .needsUpdate
     }
 
     /// Whether an invite could work now. `SharedClient` has the last word.
-    public var canInvite: Bool { isMine && (state == .working || state == .starting) }
+    public var canInvite: Bool { isMine && !isPaused && (state == .working || state == .starting) }
 
     /// The way out is another collection.
-    public var canStartAgain: Bool { isMine && (state == .problem(.keysRefused) || state == .problem(.needsNewCollection)) }
+    public var canStartAgain: Bool { isMine && !isPaused && (state == .problem(.keysRefused) || state == .problem(.needsNewCollection)) }
 
     public var summary: String { CollectionText.summary(style, count: posts.count, done: posts.filter(\.isDone).count) }
 }
