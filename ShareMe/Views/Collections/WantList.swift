@@ -19,7 +19,7 @@ struct WantList: Transferable, Sendable {
     @MainActor
     init(_ collection: ItemCollection, saves: [Item]) {
         name = collection.name
-        wants = saves.filter { !$0.isDone }.map { Want(id: $0.id, picture: $0.imageURL, name: $0.isUnnamed ? nil : $0.title) }
+        wants = saves.filter { !$0.isDone(in: collection) }.map { Want(id: $0.id, picture: $0.imageURL, name: $0.isUnnamed ? nil : $0.title) }
     }
 
     /// Goes along with the picture where there's room for words.

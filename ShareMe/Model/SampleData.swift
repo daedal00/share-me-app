@@ -90,7 +90,7 @@ enum SampleData {
                 if let place = save.place { item.details = ItemDetails(place: place) }
                 context.insert(item)
                 item.file(in: collection)
-                if save.isDone { item.markDone(true) }
+                if save.isDone { item.markDone(true, in: collection) }
             }
             return collection
         }

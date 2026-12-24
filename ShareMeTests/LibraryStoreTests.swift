@@ -121,6 +121,7 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(item.collections?.map(\.name), ["Picnic"])
         XCTAssertNil(item.firstSavedAt)
         XCTAssertFalse(item.categoryIsChosen)
+        XCTAssertEqual([item.doneIn, item.notDoneIn], [[], []])
         // Collections had only a name then.
         let collection = try XCTUnwrap(item.collections?.first)
         XCTAssertEqual(collection.style, CollectionStyle(.list, .done))
@@ -217,8 +218,8 @@ final class LibraryStoreTests: XCTestCase {
             return (entity.attributes.map(\.name) + entity.relationships.map(\.name)).sorted()
         }
         XCTAssertEqual(fields("Item"), [
-            "author", "categoryIsChosen", "categoryRaw", "checkedIngredients", "collections", "createdAt", "detailsData", "doneAt",
-            "firstSavedAt", "id", "imageURLString", "isDone", "isFavorite", "lastOpenedAt", "note", "openedBefore", "plannedFor",
+            "author", "categoryIsChosen", "categoryRaw", "checkedIngredients", "collections", "createdAt", "detailsData", "doneAt", "doneIn",
+            "firstSavedAt", "id", "imageURLString", "isDone", "isFavorite", "lastOpenedAt", "notDoneIn", "note", "openedBefore", "plannedFor",
             "platformRaw", "rawText", "readAt", "readFailedAt", "readFailures", "recipeIsEdited", "reelID", "restingUntil", "servingsScale",
             "sourceURLString", "statusRaw", "summary", "title", "titleIsEdited",
         ])

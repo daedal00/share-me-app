@@ -70,6 +70,11 @@ final class CollectingTests: XCTestCase {
         XCTAssertEqual(text([String?](repeating: "Yuna", count: 30) + [nil]).components(separatedBy: "\n").last, "• 1 more, not in the picture")
     }
 
+    func testWhatIsTrueEverywhere() {
+        for word in [DoneWord.have, .done] { XCTAssertTrue(word.isPerCollection, word.action) }
+        for word in [DoneWord.tried, .bought, .been, .read, .watched, .played, .made] { XCTAssertFalse(word.isPerCollection, word.action) }
+    }
+
     // MARK: Dates
 
     private var calendar: Calendar {

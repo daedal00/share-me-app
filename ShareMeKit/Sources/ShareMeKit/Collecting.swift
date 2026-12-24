@@ -117,6 +117,10 @@ extension CollectionView: Identifiable {
 }
 
 extension DoneWord {
+    /// Having something, or being done with it, is said of a save within one collection: packed for one trip isn't packed for
+    /// the next. Having been somewhere or read something is true wherever it's kept.
+    public var isPerCollection: Bool { self == .have || self == .done }
+
     /// On the button.
     public var action: String {
         switch self {
