@@ -1,7 +1,7 @@
 import Foundation
 
-/// What someone saved on Instagram, from the file they can ask Instagram for. It has links, dates and account names, and no
-/// captions or pictures.
+/// What someone saved on Instagram, from the file they can ask Instagram for. It has links, dates, account names, captions and
+/// hashtags, and no pictures.
 ///
 /// Instagram doesn't describe the file. Its labels can be in any language, and change. So this goes by what things look like
 /// (a link to a post, a time, a name) and hardly at all by what they're called.
@@ -14,9 +14,13 @@ public struct InstagramExport: Equatable, Sendable {
         public internal(set) var author: String?
         /// The names of the collections it's in.
         public internal(set) var collections: [String]
+        public internal(set) var caption: String?
+        /// Without the #.
+        public internal(set) var hashtags: [String]
 
-        public init(url: URL, savedAt: Date? = nil, author: String? = nil, collections: [String] = []) {
+        public init(url: URL, savedAt: Date? = nil, author: String? = nil, collections: [String] = [], caption: String? = nil, hashtags: [String] = []) {
             (self.url, self.savedAt, self.author, self.collections) = (url, savedAt, author, collections)
+            (self.caption, self.hashtags) = (caption, hashtags)
         }
 
         /// "Reel by @mina".
@@ -64,6 +68,8 @@ public struct InstagramExport: Equatable, Sendable {
     }
 
     public static let mostSaves = 20_000
+    /// As many as Instagram lets a post have.
+    static let mostHashtags = 30
     static let mostCollections = 500
     static let largestFile = 60_000_000
 
@@ -170,6 +176,10 @@ private struct Reader {
         var words: [(text: String, depth: Int, isBesideLink: Bool)] = []
         /// From a link to someone's page.
         var account: String?
+        /// What the file calls the account that posted it.
+        var username: String?
+        var caption: String?
+        var hashtags: [String] = []
         var postDepth = 0
     }
 
@@ -223,8 +233,68 @@ private struct Reader {
                 }
             }
         } else if let list = json as? [Any] {
+            if record(list, into: &entry, depth: depth) { return }
             for part in list { look(at: part, key: key, into: &entry, depth: depth + 1) }
         }
+    }
+
+    /// A post written as a list of labelled things: its link, caption and title, then groups for its hashtags and its owner.
+    /// False if this isn't one.
+    private static func record(_ list: [Any], into entry: inout Entry, depth: Int) -> Bool {
+        let parts = list.compactMap { $0 as? [String: Any] }
+        let fields = parts.filter { $0["label"] is String && $0["dict"] == nil }
+        func isPost(_ text: Any?) -> Bool { (text as? String).flatMap(URL.init(string:)).map { PostIdentity.postURL($0) != nil && SourcePlatform.detect(from: $0) == .instagram } == true }
+        let link = fields.first { isPost($0["href"]) } ?? fields.first { $0["label"] as? String == "URL" && isPost($0["value"]) }
+        // One that's gone still has its words. They're not the name of a collection.
+        guard link != nil || fields.contains(where: { $0["label"] as? String == "URL" || $0["href"] != nil }) else { return false }
+        guard let link, let address = (isPost(link["href"]) ? link["href"] : link["value"]) as? String else { return true }
+        note(address, key: "href", isBesideLink: true, in: &entry, depth: depth + 1)
+
+        // By its label, or else the longest of what's neither a link nor the title.
+        let words: String?
+        if let caption = fields.first(where: { $0["label"] as? String == "Caption" }) {
+            words = caption["value"] as? String
+        } else {
+            words = fields.filter { $0["href"] == nil && !["URL", "Title"].contains($0["label"] as? String) }
+                .compactMap { $0["value"] as? String }
+                .filter { !isLink($0) || $0.contains(where: \.isWhitespace) }
+                .max { $0.utf8.count < $1.utf8.count }
+        }
+        entry.caption = words.flatMap(InstagramExport.words)
+
+        for group in parts {
+            let inside = (group["dict"] as? [Any] ?? []).compactMap { ($0 as? [String: Any])?["dict"] as? [Any] }
+            for inner in inside {
+                let fields = inner.compactMap { $0 as? [String: Any] }
+                let username = fields.first { $0["label"] as? String == "Username" }
+                if username == nil, fields.count == 1 {
+                    if entry.hashtags.count < InstagramExport.mostHashtags, let tag = hashtag(fields[0]["value"]) { entry.hashtags.append(tag) }
+                } else {
+                    owner(fields, username: username, into: &entry)
+                }
+            }
+        }
+        return true
+    }
+
+    /// Its own website is nothing to us: it's neither the post nor, when there's a username, the account.
+    private static func owner(_ fields: [[String: Any]], username: [String: Any]?, into entry: inout Entry) {
+        // The username comes last, whatever it's called.
+        if let name = (username ?? fields.last)?["value"] as? String, handle.matches(name) {
+            entry.username = name
+        } else if username == nil {
+            for text in fields.compactMap({ $0["value"] as? String }) where isLink(text) {
+                guard let url = URL(string: text), SourcePlatform.detect(from: url) == .instagram else { continue }
+                let path = url.path.split(separator: "/")
+                if path.count == 1, handle.matches(String(path[0])) { entry.account = entry.account ?? String(path[0]) }
+            }
+        }
+    }
+
+    private static func hashtag(_ value: Any?) -> String? {
+        guard let text = (value as? String).flatMap(InstagramExport.name) else { return nil }
+        let tag = String(text.drop { $0 == "#" })
+        return tag.isEmpty || tag.contains(" ") ? nil : tag
     }
 
     private static func isLink(_ text: String) -> Bool { text.hasPrefix("https://") || text.hasPrefix("http://") }
@@ -269,9 +339,10 @@ private struct Reader {
         guard let url = entry.posts.first else { return }
         // A post's title is the account that posted it. In a collection that's the words of its link.
         let beside = entry.words.first { $0.isBesideLink && Self.handle.matches($0.text) }?.text
-        let author = (entry.account ?? entry.title.flatMap { collection == nil || Self.handle.matches($0) ? $0 : nil } ?? beside)
+        let author = (entry.username ?? entry.account ?? entry.title.flatMap { collection == nil || Self.handle.matches($0) ? $0 : nil } ?? beside)
             .map { $0.hasPrefix("@") ? String($0.dropFirst()) : $0 }.flatMap { $0.isEmpty ? nil : $0 }
-        let save = InstagramExport.Save(url: url, savedAt: entry.date, author: author, collections: collection.map { [$0] } ?? [])
+        let save = InstagramExport.Save(url: url, savedAt: entry.date, author: author, collections: collection.map { [$0] } ?? [],
+                                        caption: entry.caption, hashtags: entry.hashtags)
         guard let place = places[save.key] else {
             guard export.saves.count < InstagramExport.mostSaves else {
                 export.isCut = true
@@ -285,6 +356,8 @@ private struct Reader {
         // It's in the list of all saves and in its collections. It was saved before it was put in one.
         known.savedAt = [known.savedAt, save.savedAt].compactMap { $0 }.min()
         known.author = known.author ?? save.author
+        known.caption = known.caption ?? save.caption
+        if known.hashtags.isEmpty { known.hashtags = save.hashtags }
         if let collection, !known.collections.contains(collection) { known.collections.append(collection) }
         export.saves[place] = known
     }
@@ -302,10 +375,22 @@ extension InstagramExport {
         return words.isEmpty ? nil : TextTools.truncated(TextTools.tidied(words, maximumBytes: FieldLimit.name), limit: 100)
     }
 
+    /// A caption from the file: its lines as written, without anything invisible that could turn the words around, and no
+    /// longer than what someone could share with us. Nil if there's nothing.
+    static func words(_ text: String) -> String? {
+        let scalars = repaired(text).unicodeScalars.filter { scalar in
+            scalar == "\u{200D}" || scalar.properties.isWhitespace || ![.control, .format, .privateUse, .unassigned].contains(scalar.properties.generalCategory)
+        }
+        let limited = TextTools.tidied(String(String.UnicodeScalarView(scalars)), maximumBytes: FieldLimit.caption)
+        let words = TextTools.trimmed(String(limited.prefix(ShareInput.maximumText)))
+        return words.isEmpty ? nil : words
+    }
+
     /// Instagram writes each byte of "é" as a letter of its own: "Ã©". Text that isn't like that stays as it is.
     static func repaired(_ text: String) -> String {
         let scalars = text.unicodeScalars
         guard scalars.contains(where: { $0.value >= 0x80 }), scalars.allSatisfy({ $0.value <= 0xFF }) else { return text }
-        return String(validatingUTF8: scalars.map { CChar(bitPattern: UInt8($0.value)) } + [0]) ?? text
+        // Not as a C string: that would stop at the first NUL.
+        return String(bytes: scalars.map { UInt8($0.value) }, encoding: .utf8) ?? text
     }
 }

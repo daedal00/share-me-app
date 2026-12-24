@@ -1,7 +1,7 @@
 import XCTest
 @testable import ShareMeKit
 
-/// Everyone and everything in these files is invented. What Instagram really sends still has to be tried.
+/// Everyone and everything in these files is invented.
 final class InstagramExportTests: XCTestCase {
     private var folder: URL!
 
@@ -150,6 +150,121 @@ final class InstagramExportTests: XCTestCase {
         let export = try read(#"{"saved_saved_media":[\#(many)]}"#)
         XCTAssertEqual(export.saves.count, InstagramExport.mostSaves)
         XCTAssertTrue(export.isCut)
+    }
+
+    // MARK: The layout with captions
+
+    /// A post as Instagram writes it now: a list of labelled things.
+    private func record(_ id: String, caption: String = "", tags: [String] = [], user: String = "mina.nails", site: String = "https://www.tiktok.com/@mina",
+                        labels: [String] = ["URL", "Caption", "Title", "Name", "Username", "Hashtags", "Owner"]) -> [[String: Any]] {
+        let link = "https://www.instagram.com/reel/\(id)/"
+        func field(_ label: String, _ value: String) -> [String: Any] { ["label": label, "value": value] }
+        return [["label": labels[0], "value": link, "href": link], field(labels[1], caption), field(labels[2], ""),
+                ["title": labels[5], "dict": tags.map { ["title": "", "dict": [field(labels[3], $0)]] }],
+                ["title": labels[6], "dict": [["title": "", "dict": [field(labels[0], site), field(labels[3], "Mina Example"), field(labels[4], user)]]]],
+                ["title": "More", "dict": [Any]()]]
+    }
+
+    private func savedPosts(_ records: [[String: Any]]...) throws -> String {
+        try text(records.enumerated().map { ["timestamp": 1_700_000_000 + $0.offset, "media": [Any](), "label_values": $0.element] })
+    }
+
+    private func savedCollections(_ named: [(name: String, records: [[[String: Any]]])]) throws -> String {
+        try text(named.map { collection in
+            ["timestamp": 1_600_000_000, "media": [Any](), "label_values": [
+                ["label": "Name", "value": collection.name], ["label": "Type", "value": "Default"], ["label": "Privacy", "value": "Private"],
+                ["label": "Update time", "timestamp_value": 1_700_000_900],
+                ["title": "Media", "dict": collection.records.map { ["title": "", "dict": $0] }],
+            ] as [Any]]
+        })
+    }
+
+    private func text(_ json: Any) throws -> String { String(decoding: try JSONSerialization.data(withJSONObject: json), as: UTF8.self) }
+
+    func testReadsAccountCaptionAndHashtags() throws {
+        let caption = "Chrome tips 💅\n\nAsk for a milky base.\n#nails #chrome"
+        let export = try read(savedPosts(record("C1a", caption: caption, tags: ["nails", "chrome"]), record("C2b")))
+        XCTAssertEqual(export.saves.map(\.author), ["mina.nails", "mina.nails"])
+        XCTAssertEqual(export.saves.map(\.caption), [caption, nil])
+        XCTAssertEqual(export.saves.map(\.hashtags), [["nails", "chrome"], []])
+        XCTAssertEqual(export.saves.map { $0.savedAt?.timeIntervalSince1970 }, [1_700_000_000, 1_700_000_001])
+        XCTAssertEqual(export.collections, [])
+    }
+
+    func testCollectionsWithCaptions() throws {
+        let export = try InstagramExport.read([
+            ("saved_collections.json", Data(try savedCollections([("Nails", [record("C1a", caption: "one"), record("C3c", caption: "only here")]),
+                                                                  ("Lisbon", [record("C2b", caption: "two", user: "jo_travels")])]).utf8)),
+            ("saved_posts.json", Data(try savedPosts(record("C1a", caption: "one"), record("C2b", caption: "two", user: "jo_travels")).utf8)),
+        ])
+        XCTAssertEqual(export.collections, ["Nails", "Lisbon"])
+        XCTAssertEqual(export.saves.map(\.collections), [["Nails"], ["Nails"], ["Lisbon"]])
+        XCTAssertEqual(export.saves.map(\.caption), ["one", "only here", "two"])
+        XCTAssertEqual(export.saves.map(\.author), ["mina.nails", "mina.nails", "jo_travels"])
+        XCTAssertNil(export.saves[1].savedAt, "only the posts file says when")
+    }
+
+    func testCaptionsInAnyLanguage() throws {
+        let labels = ["Enlace", "Texto", "Título", "Nombre", "Usuario", "Etiquetas", "Autor"]
+        let save = try XCTUnwrap(read(savedPosts(record("C1a", caption: "Uñas de cromo", tags: ["uñas"], labels: labels))).saves.first)
+        XCTAssertEqual([save.author, save.caption], ["mina.nails", "Uñas de cromo"])
+        XCTAssertEqual(save.hashtags, ["uñas"])
+    }
+
+    /// Instagram may write each byte as a letter of its own.
+    func testCaptionsWrittenAsBytes() throws {
+        let bytes = String("Café ❤\u{FE0F}\nnext\u{0}line".utf8.map { Character(Unicode.Scalar($0)) })
+        XCTAssertEqual(try read(savedPosts(record("C1a", caption: bytes))).saves.first?.caption, "Café ❤\u{FE0F}\nnextline")
+        XCTAssertEqual(try read(savedPosts(record("C1a", caption: "Café ❤"))).saves.first?.caption, "Café ❤")
+    }
+
+    /// The owner's own website is neither the post nor the account.
+    func testTheOwnersWebsiteIsNothing() throws {
+        for site in ["", "https://linktr.ee/other", "https://www.instagram.com/someone.else/", "https://www.instagram.com/reel/Theirs/"] {
+            let export = try read(savedPosts(record("C1a", site: site)))
+            XCTAssertEqual(export.saves.map(\.url.lastPathComponent), ["C1a"], site)
+            XCTAssertEqual(export.saves.first?.author, "mina.nails", site)
+            XCTAssertEqual(export.collections, [], site)
+            XCTAssertNil(try read(savedPosts(record("C1a", user: "", site: site))).saves.first?.author, site)
+        }
+    }
+
+    func testHostileCaptionsAndNames() throws {
+        for caption in ["https://www.instagram.com/reel/Other/", "see https://www.instagram.com/p/Other/ and https://example.com"] {
+            let export = try read(savedPosts(record("C1a", caption: caption), record("C2b")))
+            XCTAssertEqual(export.saves.map(\.url.lastPathComponent), ["C1a", "C2b"], caption)
+            XCTAssertEqual(export.saves.first?.caption, caption)
+            XCTAssertEqual(export.collections, [])
+        }
+        let huge = try XCTUnwrap(read(savedPosts(record("C1a", caption: String(repeating: "word ", count: 200_000)))).saves.first?.caption)
+        XCTAssertLessThanOrEqual(huge.count, ShareInput.maximumText)
+        XCTAssertLessThanOrEqual(huge.utf8.count, FieldLimit.caption)
+        XCTAssertEqual(try read(savedPosts(record("C1a", caption: "a\u{0}\u{7}\u{202E}b"))).saves.first?.caption, "ab")
+        for user in ["https://www.instagram.com/reel/Evil/", "evil.com/x", "Two Words", String(repeating: "a", count: 10_000)] {
+            let export = try read(savedPosts(record("C1a", user: user)))
+            XCTAssertEqual(export.saves.map(\.url.lastPathComponent), ["C1a"])
+            XCTAssertNil(export.saves.first?.author, user)
+        }
+        let many = try XCTUnwrap(read(savedPosts(record("C1a", tags: (0..<5_000).map { "tag\($0)" }))).saves.first)
+        XCTAssertEqual(many.hashtags.count, 30)
+    }
+
+    /// One that's gone has its words and no link. It's not the start of a collection.
+    func testARecordWithoutItsLink() throws {
+        var gone = record("C9z", caption: "gone now")
+        gone[0] = ["label": "URL", "value": ""]
+        let export = try read(savedPosts(gone, record("C1a")))
+        XCTAssertEqual(export.saves.map(\.url.lastPathComponent), ["C1a"])
+        XCTAssertEqual(export.collections, [])
+    }
+
+    func testTwentyThousandWithCaptions() throws {
+        let many = try savedPosts(record("C0x", caption: "nails"))
+        let one = String(many.dropFirst().dropLast())
+        let all = (0..<InstagramExport.mostSaves).map { one.replacingOccurrences(of: "C0x", with: "C\($0)x") }.joined(separator: ",")
+        let export = try read("[\(all)]")
+        XCTAssertEqual(export.saves.count, InstagramExport.mostSaves)
+        XCTAssertEqual(export.saves.last?.caption, "nails")
     }
 
     // MARK: Files that aren't it
