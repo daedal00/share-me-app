@@ -135,17 +135,21 @@ extension SharedInvite {
     }
 
     private static let edges = CharacterSet(charactersIn: ".,;:!?()[]<>\"'“”‘’«»…*")
-    private static let secretInLink = Pattern(#"(/j/[a-z0-9_-]+/?(?:\?[^\s#]*)?)(?:#|%23)[a-z0-9_.%=~-]*"#)
-    private static let secretInCode = Pattern(#"(?<![a-z0-9_-])([a-z0-9_-]{22})\.[a-z0-9_-]{43}(?![a-z0-9_-])"#)
-
-    /// Whether there's something in it that looks like an invite, to whatever site.
-    public static func isIn(_ text: String) -> Bool { secretInLink.matches(text) || secretInCode.matches(text) }
-
-    /// The text without the secret of any invite in it. Everything that's kept, read or sent to be read goes through this.
-    public static func withoutSecrets(_ text: String) -> String {
-        guard isIn(text) else { return text }
-        return secretInCode.replacing(in: secretInLink.replacing(in: text, with: "$1"), with: "$1")
+    /// The text without the secret of any invite in it, to whatever site, and no longer than what someone may share.
+    /// Everything that's kept, read or sent to be read goes through this.
+    /// - Parameter hasLostLink: whether a link to an invite was taken out of it.
+    public static func withoutSecrets(_ text: String, hasLostLink: Bool = false) -> String {
+        let secrets = InviteSecrets(in: limited(text), hasLostLink: hasLostLink)
+        let rest = secrets.found.isEmpty ? limited(text) : secrets.rest
+        // The cut may have gone through a secret.
+        return isTooLong(text) ? String(rest.unicodeScalars.dropLast(100)) : rest
     }
+
+    /// Whether there's one in it.
+    public static func isIn(_ text: String, hasLostLink: Bool = false) -> Bool { !InviteSecrets(in: limited(text), hasLostLink: hasLostLink).found.isEmpty }
+
+    private static func isTooLong(_ text: String) -> Bool { text.utf8.count > FieldLimit.sharedText }
+    private static func limited(_ text: String) -> String { isTooLong(text) ? TextTools.tidied(text, maximumBytes: FieldLimit.sharedText) : text }
 
     /// Where links that open the app begin, for a domain like `share.example.com`. Nil if it's anything more or less than that.
     public static func site(domain: String?) -> URL? {
@@ -156,12 +160,20 @@ extension SharedInvite {
 
 extension URL {
     public var withoutInviteSecret: URL {
-        let text = absoluteString, safe = SharedInvite.withoutSecrets(text)
-        return safe == text ? self : URL(string: safe) ?? self
+        let secrets = InviteSecrets(in: absoluteString)
+        return secrets.found.isEmpty ? self : URL(string: secrets.rest) ?? self
     }
 }
 
 extension ShareInput {
-    public var holdsInvite: Bool { [url?.absoluteString, text].compactMap { $0 }.contains(where: SharedInvite.isIn) }
-    public var withoutInviteSecret: ShareInput { ShareInput(url: url?.withoutInviteSecret, text: text.map(SharedInvite.withoutSecrets)) }
+    public var holdsInvite: Bool {
+        url.map { !InviteSecrets(in: $0.absoluteString).found.isEmpty } == true || text.map { SharedInvite.isIn($0, hasLostLink: leadsToInvite) } == true
+    }
+
+    public var withoutInviteSecret: ShareInput {
+        ShareInput(url: url?.withoutInviteSecret, text: text.map { SharedInvite.withoutSecrets($0, hasLostLink: leadsToInvite) })
+    }
+
+    /// Whether the link is to an invite, with or without its secret.
+    private var leadsToInvite: Bool { url.map { !InviteSecrets(in: $0.absoluteString.prefix(FieldLimit.address) + "#").found.isEmpty } ?? false }
 }

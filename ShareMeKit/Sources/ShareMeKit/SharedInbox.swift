@@ -41,7 +41,7 @@ extension InboxEntry {
     /// The way it's kept, when it isn't an invite the app can open.
     public var withoutInviteSecret: InboxEntry {
         var entry = self
-        (entry.input, entry.note) = (input.withoutInviteSecret, note.map(SharedInvite.withoutSecrets))
+        (entry.input, entry.note) = (input.withoutInviteSecret, note.map { SharedInvite.withoutSecrets($0) })
         return entry
     }
 

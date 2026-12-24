@@ -433,17 +433,25 @@ final class SharedOfferTests: XCTestCase {
     func testTheSecretOfAnInviteIsLeftOut() async throws {
         let invite = SharedInvite(), link = try XCTUnwrap(invite.link(on: site)), secret = try XCTUnwrap(link.fragment)
         let other = try XCTUnwrap(invite.link(on: URL(string: "https://elsewhere.example")!))
+        func broken(_ part: String, _ change: String) -> String { "Join: " + link.absoluteString.replacingOccurrences(of: part, with: change) + " See you" }
+        func plain(_ text: String) -> String { text.removingPercentEncoding?.removingPercentEncoding ?? text }
+        func inside(_ text: String) -> String { text.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "" }
         for text in [link.absoluteString, "Join (\(link.absoluteString)). See you", invite.code, "code: \(invite.code)!", other.absoluteString,
-                     link.absoluteString.replacingOccurrences(of: "#", with: "%23"), String(repeating: "a ", count: 5_000) + link.absoluteString] {
+                     link.absoluteString.replacingOccurrences(of: "#", with: "%23"), String(repeating: "a ", count: 5_000) + link.absoluteString,
+                     // Broken by a space or a line, or inside another link.
+                     broken("#", " #"), broken("#", "\n#"), broken("#", "# "), broken("#", "#\n"), broken("#", " \u{200B}# "), broken("/j/", "/j/ "),
+                     broken(secret, secret.prefix(20) + "\n" + secret.dropFirst(20)), invite.code.replacingOccurrences(of: ".", with: ". "),
+                     "https://l.example/l.php?u=\(inside(link.absoluteString))&h=1", "https://l.example/l.php?u=\(inside(inside(link.absoluteString)))&h=1",
+                     "https://l.example/?u=\(inside(invite.code))&h=1", inside(link.absoluteString + "?a=b").replacingOccurrences(of: "%2D", with: "-")] {
             XCTAssertTrue(SharedInvite.isIn(text), text)
             let safe = SharedInvite.withoutSecrets(text)
-            XCTAssertFalse(safe.contains(secret), safe)
-            XCTAssertTrue(safe.contains(invite.id.text), "the rest stays")
+            for part in [secret.prefix(20), secret.suffix(20)] { XCTAssertFalse(plain(safe).contains(part), safe) }
+            XCTAssertTrue(plain(safe).contains(invite.id.text), "the rest stays")
             for input in [ShareInput(text: text), ShareInput(url: link, text: text)] {
                 XCTAssertTrue(input.holdsInvite)
                 let read = await ExtractionPipeline(fetcher: nil).read(input).item
                 for kept in [read, ExtractionPipeline.parse(input: input, metadata: nil)] {
-                    XCTAssertFalse(String(decoding: try JSONEncoder().encode(kept), as: UTF8.self).contains(secret), text)
+                    XCTAssertFalse(String(decoding: try JSONEncoder().encode(kept), as: UTF8.self).contains(secret.suffix(20)), text)
                 }
                 XCTAssertFalse(input.withoutInviteSecret.holdsInvite)
             }
@@ -456,8 +464,50 @@ final class SharedOfferTests: XCTestCase {
         _ = await ExtractionPipeline(fetcher: Looking { XCTAssertNil($0.fragment); looked.fulfill() }).read(ShareInput(url: link))
         await fulfillment(of: [looked], timeout: 1)
         XCTAssertEqual(SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: link)).url?.fragment, nil)
-        for text in ["https://example.com/a#part", "Buy yarn. Then knit", "https://www.instagram.com/p/ABC/"] { XCTAssertEqual(SharedInvite.withoutSecrets(text), text) }
+        for text in ["https://example.com/a#part", "Buy yarn. Then knit", "https://www.instagram.com/p/ABC/", "https://example.com/j/#part", "100% wool #knit",
+                     "https://example.com/j/abc #knitting for a long weekend", "https://l.example/?u=https%3A%2F%2Fexample.com%2Fa%23part"] { XCTAssertEqual(SharedInvite.withoutSecrets(text), text) }
         XCTAssertEqual(SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: URL(string: "https://example.com/a#part"))).url?.fragment, "part")
+    }
+
+    /// Text may be anything, and as long as anyone likes.
+    func testLongTextIsSearchedQuickly() throws {
+        let invite = SharedInvite(), link = try XCTUnwrap(invite.link(on: site)), id = invite.id.text, half = invite.code.suffix(30)
+        let parts = ["/j/a?", "/j/", "/j/a", "/j/a#", "/j/a?#", "%2Fj%2F", "%2Fj%2Fa%3F", "%25", "%2523", "#", "# ", "/j/a # b ", "a.", "\(id).", "\(id) ", "/j/\(id) # \(half) ", "a", " ", "\u{200B}", "é", link.absoluteString]
+        for part in parts {
+            let text = String(repeating: part, count: 1_000_000 / part.utf8.count)
+            let started = Date()
+            XCTAssertEqual(InviteSecrets(in: text).found.isEmpty, !["/j/a#", "/j/a?#", link.absoluteString].contains(part), "all of it: \(part)")
+            let input = ShareInput(url: URL(string: "https://example.com/" + String(text.prefix(200_000)).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)!), text: text)
+            XCTAssertFalse(input.withoutInviteSecret.holdsInvite, part)
+            _ = SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: input.url))
+            XCTAssertLessThan(Date().timeIntervalSince(started), 20, part)
+        }
+    }
+
+    /// Long text is cut, and a secret isn't cut in two.
+    func testNoPartOfASecretIsLeftAtTheCut() throws {
+        let invite = SharedInvite(), secret = try XCTUnwrap(invite.link(on: site)?.fragment)
+        for start in [59_920, 59_950, 59_990] {
+            let text = String(repeating: "a ", count: start / 2) + invite.code + " and more"
+            let safe = SharedInvite.withoutSecrets(text)
+            XCTAssertFalse(safe.contains(secret.prefix(8)))
+            XCTAssertGreaterThan(safe.count, 59_000)
+        }
+            XCTAssertLessThanOrEqual(SharedInvite.withoutSecrets(text).utf8.count, 60_000, part)
+    }
+
+    /// The link and the text are kept apart, so the secret can end up in the text.
+    func testASecretBesideItsLink() throws {
+        let invite = SharedInvite(), link = try XCTUnwrap(invite.link(on: site)), secret = try XCTUnwrap(link.fragment)
+        for gap in [" #", "\n#", "# "] {
+            let input = ShareInput(text: "Join " + link.absoluteString.replacingOccurrences(of: "#", with: gap) + " soon").normalized()
+            XCTAssertNotNil(input.url)
+            XCTAssertTrue(input.holdsInvite, gap)
+            let safe = input.withoutInviteSecret
+            XCTAssertFalse(safe.text?.contains(secret) ?? true, gap)
+            XCTAssertTrue(safe.text?.contains("soon") ?? false)
+            XCTAssertFalse(safe.holdsInvite)
+        }
     }
 }
 
