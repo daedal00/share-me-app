@@ -136,6 +136,16 @@ final class Item {
         titleIsEdited = true
     }
 
+    /// A picture that came without words, and hasn't been given a name.
+    var isUnnamed: Bool { imageURLString != nil && !titleIsEdited && title == InboxEntry.pictureTitle }
+
+    func file(in collection: ItemCollection) {
+        guard collections?.contains(where: { $0.id == collection.id }) != true else { return }
+        collections = (collections ?? []) + [collection]
+    }
+
+    func takeOut(of collection: ItemCollection) { collections?.removeAll { $0.id == collection.id } }
+
     /// Saves a recipe the person wrote. An empty one gives the recipe back to the app to fill in.
     func saveRecipe(_ recipe: RecipeDetails) {
         // Check marks are stored by position.
@@ -175,6 +185,7 @@ final class Item {
         }
     }
 
+    /// For the moment before `LibrarySearch` is ready.
     var searchableText: String {
         [title, summary ?? "", note ?? "", author ?? "", rawText, subtitle].joined(separator: " ")
     }

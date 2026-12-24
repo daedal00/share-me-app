@@ -107,6 +107,16 @@ final class DailyPickTests: XCTestCase {
 
     // MARK: Clocks
 
+    func testMakesWayForACollectionsReminder() {
+        let items = saves(.recipe, 10)
+        func days(_ reminders: Date...) -> [Date] {
+            DailyPick.plan(from: items, at: DailyPick.usualTime, reminders: reminders, now: date(23), calendar: calendar()).map(\.date)
+        }
+        XCTAssertEqual(days(), [date(23, 16, 30), date(24, 16, 30), date(25, 16, 30)])
+        XCTAssertEqual(days(date(24, 18)), [date(23, 16, 30), date(25, 16, 30)])
+        XCTAssertEqual(days(date(23, 8), date(24, 18)), [date(25, 16, 30)], "it came already")
+    }
+
     func testTravelling() throws {
         let newYork = calendar("America/New_York"), tokyo = calendar("Asia/Tokyo"), items = saves(.idea, 2)
         func offers(_ choices: [DailyPick.Choice], _ calendar: Calendar) -> [DailyPick.Offer] {

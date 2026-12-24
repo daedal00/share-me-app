@@ -18,7 +18,7 @@ final class FeatureFlagTests: XCTestCase {
         let release = FeatureSet(build: .release)
         XCTAssertEqual(Feature.allCases.filter { !release.isOn($0) }, [.instagram, .pro, .welcomeOffer, .suggestions, .interests, .sharedCollections])
         XCTAssertEqual(FeatureSet(), release, "forgetting to say which build it is must not turn anything on")
-        XCTAssertEqual(Feature.allCases.filter { !FeatureSet(build: .development).isOn($0) }, [.welcomeOffer, .suggestions, .interests, .sharedCollections])
+        XCTAssertEqual(Feature.allCases.filter { !FeatureSet(build: .development).isOn($0) }, [.welcomeOffer, .suggestions, .sharedCollections])
     }
 
     func testOnlyOurServiceTurnsThemOnInRelease() {

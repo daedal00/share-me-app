@@ -91,7 +91,7 @@ enum AppConfig {
     // MARK: Daily Pick
 
     /// UI tests start over each time.
-    private static let perInstall: UserDefaults = {
+    static let perInstall: UserDefaults = {
         let name = "defaults-in-tests"
         guard isUITesting, let test = UserDefaults(suiteName: name) else { return sharedDefaults }
         test.removePersistentDomain(forName: name)
@@ -125,6 +125,12 @@ enum AppConfig {
     static var weeklyDue: [Date] {
         get { perInstall.array(forKey: "weeklyDue") as? [Date] ?? [] }
         set { perInstall.set(newValue, forKey: "weeklyDue") }
+    }
+
+    /// When collections have a reminder, and had one today. The Daily Pick leaves those days alone.
+    static var remindersDue: [Date] {
+        get { perInstall.array(forKey: "remindersDue") as? [Date] ?? [] }
+        set { perInstall.set(newValue, forKey: "remindersDue") }
     }
 
     // MARK: Interests

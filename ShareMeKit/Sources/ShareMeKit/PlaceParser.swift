@@ -18,6 +18,8 @@ public enum PlaceParser {
         ("cocktail", "Bar"), ("wine bar", "Wine Bar"), ("speakeasy", "Bar"), ("rooftop", "Rooftop"), ("bar", "Bar"),
         ("brewery", "Brewery"), ("dessert", "Dessert"), ("ice cream", "Dessert"), ("gelato", "Dessert"),
         ("hotel", "Hotel"), ("museum", "Museum"), ("park", "Park"), ("beach", "Beach"), ("restaurant", "Restaurant"),
+        ("nail salon", "Nail Salon"), ("hair salon", "Hair Salon"), ("bookstore", "Bookshop"), ("bookshop", "Bookshop"),
+        ("boutique", "Boutique"), ("art gallery", "Gallery"),
     ]
 
     static func kindName(forSchemaTypes types: Set<String>) -> String? {
@@ -25,6 +27,14 @@ public enum PlaceParser {
         if types.contains("barorpub") { return "Bar" }
         if types.contains("bakery") { return "Bakery" }
         if types.contains("hotel") || types.contains("lodgingbusiness") { return "Hotel" }
+        if types.contains("nailsalon") { return "Nail Salon" }
+        if types.contains("hairsalon") { return "Hair Salon" }
+        if types.contains("beautysalon") { return "Beauty Salon" }
+        if types.contains("bookstore") { return "Bookshop" }
+        if types.contains("clothingstore") { return "Clothing Store" }
+        if types.contains("museum") { return "Museum" }
+        if types.contains("artgallery") { return "Gallery" }
+        if types.contains("park") { return "Park" }
         if types.contains("touristattraction") { return "Attraction" }
         if types.contains("restaurant") || types.contains("fastfoodrestaurant") || types.contains("foodestablishment") { return "Restaurant" }
         return nil

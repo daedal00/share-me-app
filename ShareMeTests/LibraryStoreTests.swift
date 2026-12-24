@@ -121,6 +121,44 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(item.collections?.map(\.name), ["Picnic"])
         XCTAssertNil(item.firstSavedAt)
         XCTAssertFalse(item.categoryIsChosen)
+        // Collections had only a name then.
+        let collection = try XCTUnwrap(item.collections?.first)
+        XCTAssertEqual(collection.style, CollectionStyle(.list, .done))
+        XCTAssertNil(collection.viewRaw)
+        XCTAssertNil(collection.date)
+        XCTAssertNil(collection.remindAt)
+        XCTAssertFalse(collection.dateHasTime)
+        XCTAssertNil(collection.companion)
+        XCTAssertEqual(collection.stopOrder, [])
+        collection.style = CollectionStyle(.looks, .tried)
+        collection.setDate(.now, hasTime: true)
+        try container.mainContext.save()
+    }
+
+    func testCollectionsKeepHowTheyAreShown() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let date = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        do {
+            let container = try LibraryStore.open(at: url)
+            let collection = ShareMe.ItemCollection(name: "Nails", style: CollectionStyle(.looks, .tried))
+            collection.setDate(date, hasTime: true, remindAt: date.addingTimeInterval(-3_600))
+            collection.companion = "Dani"
+            collection.stopOrder = ["b", "a"]
+            container.mainContext.insert(collection)
+            try container.mainContext.save()
+        }
+        let container = try LibraryStore.open(at: url)
+        let collection = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<ShareMe.ItemCollection>()).first)
+        XCTAssertEqual(collection.style, CollectionStyle(.looks, .tried))
+        XCTAssertEqual(collection.date, date)
+        XCTAssertTrue(collection.dateHasTime)
+        XCTAssertEqual(collection.remindAt, date.addingTimeInterval(-3_600))
+        XCTAssertEqual(collection.companion, "Dani")
+        XCTAssertEqual(collection.stopOrder, ["b", "a"])
+        collection.setDate(date)
+        XCTAssertEqual(collection.date, Calendar.current.startOfDay(for: date))
+        XCTAssertFalse(collection.dateHasTime)
+        XCTAssertNil(collection.remindAt, "it was for the other date")
     }
 
     private func makeDevelopmentLibrary(at url: URL) throws {
@@ -184,6 +222,8 @@ final class LibraryStoreTests: XCTestCase {
             "sourceURLString", "statusRaw", "summary", "title", "titleIsEdited",
         ])
         XCTAssertEqual(fields("GroceryEntry"), ["createdAt", "id", "isChecked", "recipeID", "recipeTitle", "text"])
-        XCTAssertEqual(fields("ItemCollection"), ["createdAt", "id", "items", "name"])
+        XCTAssertEqual(fields("ItemCollection"), [
+            "companion", "createdAt", "date", "dateHasTime", "doneWordRaw", "id", "items", "name", "remindAt", "restingUntil", "stopOrder", "viewRaw",
+        ])
     }
 }

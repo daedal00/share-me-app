@@ -1,0 +1,154 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import SwiftData
+import UIKit
+import Vision
+import ShareMeKit
+
+/// Keeps what search knows about the library ready, so results come while someone types.
+@MainActor
+@Observable
+final class LibrarySearch {
+    static let shared = LibrarySearch()
+
+    /// Nil until the library has been read once.
+    private var index: SearchIndex?
+    @ObservationIgnored private let pictures: ImageStore
+    init(pictures: ImageStore = .shared) { self.pictures = pictures }
+
+    /// The items that fit, best first, compared only with each other. All of them for nothing.
+    func results(for query: String, in items: [Item]) -> [Item] {
+        guard !query.isEmpty else { return items }
+        guard let index else { return items.filter { $0.searchableText.localizedCaseInsensitiveContains(query) } }
+        let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return index.search(query, among: Set(byID.keys)).compactMap { byID[$0] }
+    }
+
+    /// Takes in what changed. Called whenever the search page appears, and when what it lists changes.
+    ///
+    /// Items are copied here on the main thread, a few milliseconds at a time: one that's deleted while another thread
+    /// reads it would crash the app. Everything slow is done with the copies, elsewhere.
+    func refresh(_ items: [Item]) async {
+        let clock = ContinuousClock()
+        var copies: [SearchableItem] = [], start = clock.now
+        copies.reserveCapacity(items.count)
+        for item in items {
+            if clock.now - start > .milliseconds(4) {
+                // Lets the keyboard come up and the list scroll.
+                try? await Task.sleep(for: .milliseconds(2))
+                guard !Task.isCancelled else { return }
+                start = clock.now
+            }
+            guard !item.isDeleted, item.modelContext != nil else { continue }
+            copies.append(SearchableItem(item))
+        }
+        let old = index, pictures = pictures
+        let ready = await Task.detached(priority: .userInitiated) { [copies] in
+            let words = pictures.words(for: copies.map(\.id))
+            var index = old ?? SearchIndex()
+            index.update(copies.map { $0.document(picture: words[$0.id] ?? PictureWords()) })
+            return index
+        }.value
+        guard !Task.isCancelled else { return }
+        index = ready
+    }
+
+    /// Reads pictures saved before search could look into them, one after the other, until all are done or this is
+    /// cancelled. What's found is used the next time the search page appears, so results don't move under a finger.
+    func readOldPictures() async {
+        // Launching comes first.
+        try? await Task.sleep(for: .seconds(5))
+        guard !Task.isCancelled else { return }
+        let pictures = pictures
+        let ids = await Task.detached(priority: .utility) { pictures.unread() }.value
+        guard !ids.isEmpty else { return }
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        defer { UIDevice.current.isBatteryMonitoringEnabled = false }
+        for id in ids {
+            var rest = Self.rest
+            while rest == nil, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                rest = Self.rest
+            }
+            guard !Task.isCancelled else { return }
+            if await pictures.readWords(of: id) != nil { try? await Task.sleep(for: .seconds(rest ?? 1)) }
+        }
+    }
+
+    private static var rest: Double? {
+        let device = UIDevice.current, process = ProcessInfo.processInfo
+        return PictureReadingPace.rest(isCharging: device.batteryState == .charging || device.batteryState == .full, battery: Double(device.batteryLevel),
+                                       isSavingPower: process.isLowPowerModeEnabled, isHot: [.serious, .critical].contains(process.thermalState))
+    }
+}
+
+/// What search needs of an item, free of the library, so it can be worked on away from the main thread.
+private struct SearchableItem: Sendable {
+    let id: UUID
+    private let category: ItemCategory
+    private let platform: SourcePlatform
+    private let title, rawText: String
+    private let summary, note, author, source: String?
+    private let details: Data?
+    private let collections: [String]
+    private let dates: [Date]
+
+    @MainActor
+    init(_ item: Item) {
+        id = item.id
+        category = item.category
+        platform = item.platform
+        title = item.title
+        rawText = item.rawText
+        summary = item.summary
+        note = item.note
+        author = item.author
+        source = item.sourceURLString
+        details = item.detailsData
+        collections = (item.collections ?? []).map(\.name)
+        dates = [item.createdAt, item.firstSavedAt].compactMap { $0 }
+    }
+
+    func document(picture: PictureWords) -> SearchDocument {
+        let parsed = ParsedItem(category: category, title: title, summary: summary, author: author, platform: platform, sourceURL: source.flatMap(URL.init(string:)),
+                                rawText: rawText, details: ItemDetails.decode(details))
+        return SearchDocument(id: id, item: parsed, note: note, collections: collections, picture: picture, dates: dates)
+    }
+}
+
+/// Finds out what's in a picture: things, colors and text. All of it on the phone, with what iOS comes with.
+enum PictureReader {
+    private static let mostThings = 15
+
+    /// `isComplete` is false if Vision couldn't run, which happens in the simulator. Then it's worth another try later.
+    static func read(_ image: CGImage) async -> (words: PictureWords, isComplete: Bool) {
+        await Task.detached(priority: .utility) {
+            let things = VNClassifyImageRequest(), text = VNRecognizeTextRequest()
+            text.recognitionLevel = .accurate
+            text.automaticallyDetectsLanguage = true
+            let handler = VNImageRequestHandler(cgImage: image)
+            // One at a time, so one that fails doesn't take the other with it.
+            let sawThings = (try? handler.perform([things])) != nil
+            let sawText = (try? handler.perform([text])) != nil
+            let labels = (things.results ?? []).filter { $0.hasMinimumRecall(0.01, forPrecision: 0.7) }
+                .sorted { $0.confidence > $1.confidence }.prefix(mostThings).map(\.identifier)
+            let lines = (text.results ?? []).compactMap { $0.topCandidates(1).first }.filter { $0.confidence >= 0.4 }.map(\.string)
+            return (PictureWords(things: labels, colors: colors(of: image), text: lines.joined(separator: "\n")), sawThings && sawText)
+        }.value
+    }
+
+    private static func colors(of image: CGImage) -> [String] {
+        let side = 48
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let isDrawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        return isDrawn ? PictureWords.colors(of: pixels, width: side, height: side) : []
+    }
+}

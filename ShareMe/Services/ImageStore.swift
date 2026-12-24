@@ -27,13 +27,18 @@ struct MapRequest: Hashable, Sendable {
 
 /// Keeps a small copy of each item's picture on this phone. Social apps' image addresses stop working
 /// after a few days, so without a copy an old save turns into a gray square, just when it needs to be recognized.
-/// The picture's color and the maps of places are kept the same way, as files that start with the item's id.
+/// The picture's color, what search found in it and the maps of places are kept the same way, as files that start with the item's id.
 actor ImageStore {
     static let shared = ImageStore()
 
     private let folder: URL
     private var loading: [UUID: Task<Picture?, Never>] = [:]
     private var drawing: [String: Task<UIImage?, Never>] = [:]
+    /// How often an item's picture was replaced, so words read from the old one aren't kept for the new one.
+    private var changes: [UUID: Int] = [:]
+    /// Not to be tried again until the app is next opened.
+    private var unreadable = Set<UUID>()
+    private var lastReading: Task<PictureWords?, Never>?
     private var mapsRunning = 0
     private var mapsWaiting: [CheckedContinuation<Void, Never>] = []
     private static let maximumPixels = 1000
@@ -85,6 +90,7 @@ actor ImageStore {
     }
 
     func remove(_ id: UUID) {
+        changes[id, default: 0] += 1
         Self.pictures.removeObject(forKey: id as NSUUID)
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for file in files where file.lastPathComponent.hasPrefix(id.uuidString) { try? FileManager.default.removeItem(at: file) }
@@ -97,6 +103,15 @@ actor ImageStore {
         try picture.write(to: file(id, "jpg"), options: .atomic)
     }
 
+    /// Whether one of these is the same picture. Small copies of the same photo come out the same, byte for byte.
+    nonisolated func isKept(_ picture: Data, among ids: [UUID]) -> Bool {
+        ids.contains { id in
+            let stored = file(id, "jpg")
+            guard (try? stored.resourceValues(forKeys: [.fileSizeKey]))?.fileSize == picture.count else { return false }
+            return (try? Data(contentsOf: stored)) == picture
+        }
+    }
+
     nonisolated private func file(_ id: UUID, _ ending: String) -> URL { folder.appendingPathComponent("\(id.uuidString).\(ending)") }
 
     private func download(_ url: URL, to id: UUID) async -> Picture? {
@@ -106,6 +121,9 @@ actor ImageStore {
         try? image.jpegData(compressionQuality: 0.8)?.write(to: file(id, "jpg"), options: .atomic)
         // What was there may have been another picture.
         try? FileManager.default.removeItem(at: file(id, "tint"))
+        try? FileManager.default.removeItem(at: file(id, "words"))
+        changes[id, default: 0] += 1
+        unreadable.remove(id)
         return remember(image, for: id)
     }
 
@@ -133,6 +151,52 @@ actor ImageStore {
         return remember(image, for: id)
     }
     #endif
+
+    // MARK: Words for search
+
+    /// Items with a picture here that hasn't been read yet.
+    nonisolated func unread() -> [UUID] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let read = Set(names.filter { $0.hasSuffix(".words") }.map { $0.dropLast(6) })
+        return names.filter { $0.hasSuffix(".jpg") }.map { $0.dropLast(4) }.filter { !read.contains($0) }.compactMap { UUID(uuidString: String($0)) }
+    }
+
+    /// What has already been read from these items' pictures. Not on the actor: with a big library it would hold up covers.
+    nonisolated func words(for ids: [UUID]) -> [UUID: PictureWords] {
+        var words: [UUID: PictureWords] = [:]
+        for id in ids {
+            guard let data = try? Data(contentsOf: file(id, "words")) else { continue }
+            words[id] = try? JSONDecoder().decode(PictureWords.self, from: data)
+        }
+        return words
+    }
+
+    /// Reads a stored picture once, one picture at a time, and keeps the answer beside it. Nil if there's nothing new to read.
+    @discardableResult
+    func readWords(of id: UUID) async -> PictureWords? {
+        let earlier = lastReading
+        let task = Task { () -> PictureWords? in
+            _ = await earlier?.value
+            return await readNow(id)
+        }
+        lastReading = task
+        return await task.value
+    }
+
+    private func readNow(_ id: UUID) async -> PictureWords? {
+        guard !unreadable.contains(id), !FileManager.default.fileExists(atPath: file(id, "words").path),
+              let picture = UIImage(contentsOfFile: file(id, "jpg").path)?.cgImage else { return nil }
+        let change = changes[id]
+        let (words, isComplete) = await PictureReader.read(picture)
+        // Deleted or replaced in the meantime.
+        guard changes[id] == change else { return nil }
+        guard isComplete, let data = try? JSONEncoder().encode(words) else {
+            unreadable.insert(id)
+            return words
+        }
+        try? data.write(to: file(id, "words"), options: .atomic)
+        return words
+    }
 
     // MARK: Maps
 

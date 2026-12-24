@@ -112,12 +112,12 @@ struct HeroView<Content: View>: View {
 
     private func pictureLayer(_ image: UIImage, _ deep: Color) -> some View {
         Color.clear
-            .frame(height: size.picture)
+            .frame(height: max(size.picture, 0))
             .overlay(alignment: .top) { Image(uiImage: image).resizable().scaledToFill() }
             .clipped()
             .overlay(alignment: .bottom) {
                 shade(HeroShade.melt, deep)
-                    .frame(height: size.picture - size.melt)
+                    .frame(height: max(size.picture - size.melt, 0))
             }
             .overlay(alignment: .top) {
                 if topInset > 0 {
@@ -147,7 +147,8 @@ struct Viewport: Equatable {
     init(_ proxy: GeometryProxy) {
         topInset = proxy.safeAreaInsets.top
         bottomInset = proxy.safeAreaInsets.bottom
-        height = proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+        // While a page comes or goes, there may be no size yet.
+        height = max(proxy.size.height + topInset + bottomInset, 0)
     }
 }
 

@@ -16,12 +16,22 @@ enum Route: Hashable {
     case cooking(Item)
     /// With the question of when already open.
     case planning(Item)
-    case search
+    case collection(ItemCollection, CollectionOpening)
+    /// Everything, or what's in a collection first.
+    case search(ItemCollection?)
 
     var item: Item? {
         switch self {
         case .item(let item), .cooking(let item), .planning(let item): return item
-        case .search: return nil
+        case .collection, .search: return nil
+        }
+    }
+
+    var collection: ItemCollection? {
+        switch self {
+        case .collection(let collection, _): return collection
+        case .search(let collection): return collection
+        case .item, .cooking, .planning: return nil
         }
     }
 }
@@ -32,15 +42,18 @@ struct LibraryView: View {
     @Environment(UndoableDelete.self) private var undoableDelete
     @Environment(NotificationRouter.self) private var router
     @Environment(DeepReader.self) private var deepReader
+    @Environment(LibrarySaver.self) private var saver
+    @Environment(PictureImport.self) private var imports
     @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Item.createdAt, order: .reverse) private var allItems: [Item]
-    @Query(filter: #Predicate<GroceryEntry> { !$0.isChecked }) private var groceries: [GroceryEntry]
+    @Query private var groceries: [GroceryEntry]
 
     @Query(sort: \ItemCollection.createdAt, order: .reverse) private var collections: [ItemCollection]
 
     @State private var filter: LibraryFilter = .all
     @State private var organizing: Item?
     @State private var showingAdd = false
+    @State private var startingCollection = false
     @State private var showingSettings = false
     @State private var showingGroceries = false
     @State private var showingInstagram = false
@@ -90,6 +103,7 @@ struct LibraryView: View {
                 .modifier(sheets)
                 .modifier(DailyPickPrompt(items: items, isIdle: isIdle && paywall == nil, movement: movement,
                                           isAsking: $isAskingDailyPick, showing: $showingDailyPick))
+                .modifier(InterruptedPictures(collections: collections) { path = [.collection($0, .page)] })
                 .modifier(SalesPrompt(isIdle: isIdle && !isAskingDailyPick, movement: movement, paywall: $paywall))
                 .tint(Color.accentText)
                 .animation(.snappy, value: filter)
@@ -97,6 +111,7 @@ struct LibraryView: View {
         }
         .tint(backTint ?? Color.accentText)
         .onChange(of: router.itemToOpen, initial: true) { _, destination in open(destination) }
+        .onChange(of: router.collectionToOpen, initial: true) { _, id in openCollection(id) }
         .onChange(of: router.catchUpOn, initial: true) { _, named in
             guard let named else { return }
             router.catchUpOn = nil
@@ -108,8 +123,10 @@ struct LibraryView: View {
     }
 
     private var sheets: LibrarySheets {
-        LibrarySheets(showingAdd: $showingAdd, showingSettings: $showingSettings, showingInstagram: $showingInstagram,
-                      showingAIQuestion: $showingAIQuestion, showingGroceries: $showingGroceries, catchingUp: $catchingUp, organizing: $organizing)
+        LibrarySheets(showingAdd: $showingAdd, startingCollection: $startingCollection, showingSettings: $showingSettings, showingInstagram: $showingInstagram,
+                      showingAIQuestion: $showingAIQuestion, showingGroceries: $showingGroceries, catchingUp: $catchingUp, organizing: $organizing) { collection, opening in
+            path = [.collection(collection, opening)]
+        }
     }
 
     // MARK: Parts
@@ -120,15 +137,18 @@ struct LibraryView: View {
         case .item(let item): ItemDetailView(item: item, backTint: $backTint)
         case .cooking(let item): ItemDetailView(item: item, isCooking: true, backTint: $backTint)
         case .planning(let item): ItemDetailView(item: item, isPlanning: true, backTint: $backTint)
-        case .search: SearchView(items: items).onAppear { backTint = nil }
+        case .collection(let collection, let opening):
+            CollectionPage(collection: collection, library: items, opening: opening, backTint: $backTint) { delete(collection) }
+        case .search(let collection): SearchView(items: items, collection: collection, collections: hasInterests ? collections : []).onAppear { backTint = nil }
         }
     }
 
     @ViewBuilder
     private var root: some View {
-        if items.isEmpty {
+        if items.isEmpty, !hasInterests || collections.isEmpty {
             EmptyLibraryView(topInset: screen.topInset, heroIsPast: $heroIsPast, onAdd: { showingAdd = true },
-                             onSample: { processor.add(ShareInput(text: PracticeRecipe.text), into: context) },
+                             onStartCollection: hasInterests ? { startingCollection = true } : nil,
+                             onSample: { processor.add(ShareInput(text: PracticeSave.text(for: PracticeSave.category(for: AppConfig.interests))), into: context) },
                              onConnectInstagram: { showingInstagram = true })
                 .toolbar { settingsButton(heroIsPast ? nil : .brand) }
         } else {
@@ -147,11 +167,13 @@ struct LibraryView: View {
     private var library: some View {
         // Changes when the library comes back on screen, so the picks are chosen again for the time it is by then.
         _ = shownAt
-        let today = filter == .all && Features.isOn(.picks) ? Today(items: items, now: AppConfig.now) : Today()
-        let hasHero = !today.hero.isEmpty
+        let leading = hasInterests && filter == .all ? ItemCollection.leading(collections, without: undoableDelete.pending?.id) : nil
+        var today = filter == .all && Features.isOn(.picks) ? Today(items: items, now: AppConfig.now) : Today()
+        if leading != nil { today.makeRoom() }
+        let hasHero = leading != nil || !today.hero.isEmpty
         let barLook = hasHero && !heroIsPast ? heroLook : nil
-        return ScrollViewReader { proxy in
-            scroll(today)
+        return ScrollViewReader { [today] proxy in
+            scroll(today, leading: leading)
                 .onChange(of: filter) { _, new in
                     // Home's own rows go away with a filter on, so start from the tabs and not from wherever that leaves us.
                     if new != .all { proxy.scrollTo(Self.tabs, anchor: .top) }
@@ -164,23 +186,39 @@ struct LibraryView: View {
 
     private static let tabs = "tabs"
 
-    private func scroll(_ today: Today) -> some View {
-        let hasHero = !today.hero.isEmpty
+    private func scroll(_ today: Today, leading: ItemCollection?) -> some View {
+        let hasHero = leading != nil || !today.hero.isEmpty
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if hasHero {
                     let barBottom = screen.topInset
-                    TodayHero(today: today, screen: screen, look: $heroLook, open: { path.append(.item($0)) }, cook: { path.append(.cooking($0)) })
-                        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY <= barBottom } action: { heroIsPast = $0 }
+                    Group {
+                        if let leading {
+                            CollectionHero(collection: leading, saves: leading.saves(without: undoableDelete.pending?.id), screen: screen, look: $heroLook) {
+                                path.append(.collection(leading, $0))
+                            }
+                        } else {
+                            TodayHero(today: today, screen: screen, look: $heroLook, open: { path.append(.item($0)) }, cook: { path.append(.cooking($0)) })
+                        }
+                    }
+                    .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY <= barBottom } action: { heroIsPast = $0 }
                 }
                 if filter == .all, deepReader.isWaitingForAnswer {
                     AIQuestionRow { showingAIQuestion = true }.padding(.horizontal, Metrics.margin).padding(.top, hasHero ? 22 : 0)
                 }
                 TodayRows(today: today, onCatchUp: { catchUp() })
-                FilterBar(selection: $filter, items: items, collections: Features.isOn(.collections) ? collections : [])
-                    .padding(.top, today.isEmpty ? 0 : 14)
-                    .id(Self.tabs)
-                saves.padding(.top, 20)
+                if hasInterests, filter == .all {
+                    CollectionShelf(collections: collections, deleted: undoableDelete.pending?.id) { startingCollection = true }
+                        .padding(.top, hasHero || !today.isEmpty ? 26 : 4)
+                        .padding(.bottom, 14)
+                }
+                if !items.isEmpty {
+                    // Collections have covers of their own above, so they don't need tabs too.
+                    FilterBar(selection: $filter, items: items, collections: Features.isOn(.collections) && !hasInterests ? collections : [])
+                        .padding(.top, today.isEmpty ? 0 : 14)
+                        .id(Self.tabs)
+                    saves.padding(.top, 20)
+                }
             }
             .padding(.bottom, 24)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { [movement] _ in movement.last = .now }
@@ -217,21 +255,38 @@ struct LibraryView: View {
                 UndoBanner(title: pending.title) { undoableDelete.undo() }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if !items.isEmpty || !groceries.isEmpty {
-                HomeBar(groceries: Features.isOn(.groceries) ? groceries.count : nil, onGroceries: { showingGroceries = true },
-                        onSearch: { path.append(.search) }, onAdd: { showingAdd = true })
+            let toBuy = groceries.count { !$0.isChecked }
+            if !items.isEmpty || toBuy > 0 || (hasInterests && !collections.isEmpty) {
+                // For people who cook, or who have a list already.
+                let hasUse = !groceries.isEmpty || items.contains { $0.category == .recipe }
+                HomeBar(groceries: Features.isOn(.groceries) && hasUse ? toBuy : nil, onGroceries: { showingGroceries = true },
+                        onSearch: { path.append(.search(nil)) }, onAdd: { showingAdd = true })
             }
         }
     }
 
     // MARK: Actions
 
+    private var hasInterests: Bool { Features.isOn(.collections) && Features.isOn(.interests) }
+
+    /// Leaves its page first, because a page can't show what's gone.
+    private func delete(_ collection: ItemCollection) {
+        let id = collection.id
+        path.removeAll { $0.collection?.id == id }
+        Task {
+            try? await Task.sleep(for: .seconds(0.6))
+            guard !collection.isDeleted, collection.modelContext != nil else { return }
+            withAnimation(.snappy) { context.delete(collection) }
+            if saver.save(context) { CollectionAlerts.forget(id, in: context) }
+        }
+    }
+
     private var isShown: Bool { scenePhase == .active && path.isEmpty }
 
     /// Home is showing and nothing is going on.
     private var isIdle: Bool {
-        let isCovered = showingAdd || showingSettings || showingGroceries || showingInstagram || showingAIQuestion || organizing != nil || catchingUp != nil
-        return isShown && !isCovered && filter == .all && undoableDelete.pending == nil && !processor.isProcessing && !deepReader.isWaitingForAnswer
+        let isCovered = showingAdd || startingCollection || showingSettings || showingGroceries || showingInstagram || showingAIQuestion || organizing != nil || catchingUp != nil
+        return isShown && !isCovered && imports.interrupted.isEmpty && filter == .all && undoableDelete.pending == nil && !processor.isProcessing && !deepReader.isWaitingForAnswer
     }
 
     private func catchUp(startingWith named: [UUID] = []) {
@@ -245,13 +300,25 @@ struct LibraryView: View {
         catchingUp = CatchUpBatch(items: batch)
     }
 
+    private func closeSheets() {
+        (showingAdd, showingSettings, showingGroceries, showingInstagram) = (false, false, false, false)
+        (organizing, catchingUp, showingAIQuestion, showingDailyPick, paywall, startingCollection) = (nil, nil, false, false, nil, false)
+    }
+
+    private func openCollection(_ id: UUID?) {
+        guard let id else { return }
+        router.collectionToOpen = nil
+        guard hasInterests, let collection = collections.first(where: { $0.id == id }) else { return }
+        closeSheets()
+        path = [.collection(collection, .page)]
+    }
+
     /// Opens the item a reminder was about, on top of whatever was showing.
     private func open(_ destination: NotificationRouter.Destination?) {
         guard let destination else { return }
         router.itemToOpen = nil
         guard let item = items.first(where: { $0.id == destination.item }) else { return }
-        (showingAdd, showingSettings, showingGroceries, showingInstagram) = (false, false, false, false)
-        (organizing, catchingUp, showingAIQuestion, showingDailyPick, paywall) = (nil, nil, false, false, nil)
+        closeSheets()
         path = [destination.action == .planIt ? .planning(item) : .item(item)]
         // Nil late at night, when it's a recipe to look at and no longer tonight's dinner.
         if destination.action == .makeItTonight, !item.isDone, let date = PlanOption.tonight.date(now: AppConfig.now) {
@@ -265,17 +332,20 @@ private struct LibrarySheets: ViewModifier {
     @Environment(InboxProcessor.self) private var processor
     @Environment(DeepReader.self) private var deepReader
     @Binding var showingAdd: Bool
+    @Binding var startingCollection: Bool
     @Binding var showingSettings: Bool
     @Binding var showingInstagram: Bool
     @Binding var showingAIQuestion: Bool
     @Binding var showingGroceries: Bool
     @Binding var catchingUp: CatchUpBatch?
     @Binding var organizing: Item?
+    let onStartCollection: (ItemCollection, CollectionOpening) -> Void
 
     func body(content: Content) -> some View {
         content
             // Full height from the start: the keyboard is up at once, and a shorter sheet would jump, with Add under the finger.
             .sheet(isPresented: $showingAdd) { AddLinkSheet() }
+            .sheet(isPresented: $startingCollection) { StartCollection(onStart: onStartCollection) }
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .sheet(isPresented: $showingInstagram) { ConnectInstagramView() }
             .sheet(isPresented: $showingAIQuestion) {

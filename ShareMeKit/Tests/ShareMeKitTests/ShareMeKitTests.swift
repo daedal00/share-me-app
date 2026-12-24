@@ -266,6 +266,54 @@ final class PipelineTests: XCTestCase {
         XCTAssertEqual(item.details.product?.store, "Etsy")
     }
 
+    /// What's in the head of a page from a shop we've never heard of.
+    private func page(_ title: String, _ tags: [(String, String)], _ more: String = "") -> ParsedItem {
+        let url = URL(string: "https://www.fernandfold.example/p/1")!
+        let meta = tags.map { "<meta property=\"\($0.0)\" content=\"\($0.1)\">" }.joined()
+        return ExtractionPipeline.parse(input: ShareInput(url: url), metadata: HTMLMetadataParser.parse(html: "<head><title>\(title)</title>\(meta)</head>\(more)", baseURL: url))
+    }
+
+    func testShopWithItsPriceOnlyInTagsIsShopping() {
+        for tags in [[("og:type", "product"), ("product:price:amount", "128.00"), ("product:price:currency", "USD")],
+                     [("og:type", "product"), ("og:price:amount", "128.00"), ("og:price:currency", "USD")],
+                     [("og:type", "og:product"), ("price", "128"), ("priceCurrency", "USD")],
+                     [("og:type", "website"), ("og:price:amount", "128.00"), ("og:price:currency", "USD")],
+                     [("product:price:amount", "128.00"), ("product:price:currency", "USD")]] {
+            for title in ["Linen wrap dress", "Walnut side table", "Vestido de lino", "린넨 원피스"] {
+                let item = page(title, tags)
+                XCTAssertEqual(item.category, .product, "\(title) \(tags)")
+                XCTAssertEqual(item.details.product?.price, "$128", "\(title) \(tags)")
+            }
+        }
+    }
+
+    func testShopsNameComesFromItsAddress() {
+        for (host, name) in [("fernandfold.co.uk", "Fernandfold"), ("www.fernandfold.co.uk", "Fernandfold"), ("shop.fernandfold.com.au", "Fernandfold"), ("fernandfold.co.kr", "Fernandfold"),
+                             ("www.fernandfold.com", "Fernandfold"), ("fernandfold.de", "Fernandfold"), ("co.uk", "Co"), ("www.ikea.co.kr", "IKEA"), ("www.zara.com", "Zara"), ("pineapple.com", "Pineapple"), ("a.co", "Amazon"), ("smile.amazon.co.uk", "Amazon"), ("amzn.to", "Amazon"), ("t.co", "T")] {
+            XCTAssertEqual(ProductParser.store(for: URL(string: "https://\(host)/p/1")), name, host)
+        }
+    }
+
+    func testArticleThatMentionsAPriceIsNotShopping() {
+        let price = [("product:price:amount", "128.00"), ("product:price:currency", "USD")]
+        let title = "How I furnished a rented flat"
+        XCTAssertEqual(page(title, price + [("og:type", "article")]).category, .idea)
+        XCTAssertEqual(page(title, price + [("og:type", "video.other")]).category, .idea)
+        XCTAssertEqual(page(title, price + [("article:published_time", "2026-05-01")]).category, .idea)
+        for type in ["\"BlogPosting\"", "[\"Article\", \"NewsArticle\"]"] {
+            XCTAssertEqual(page(title, price, "<script type=\"application/ld+json\">{\"@graph\":[{\"@type\":\(type)}]}</script>").category, .idea, type)
+        }
+        XCTAssertEqual(page(title, [("price", "128")]).category, .idea, "it may belong to anything on the page")
+        XCTAssertEqual(page(title, [("og:type", "website"), ("og:description", "The table was $128 and the lamp was my aunt's.")]).category, .idea, "only in the words")
+        for amount in ["0.00", "", "free"] { XCTAssertEqual(page(title, [("og:type", "product"), ("og:price:amount", amount)]).category, .idea, amount) }
+        XCTAssertEqual(page(title, [("og:type", "product")]).category, .idea, "no price")
+    }
+
+    func testRecipeWithAPriceIsStillARecipe() {
+        let recipe = "<script type=\"application/ld+json\">{\"@type\":\"Recipe\",\"name\":\"Lemon Bars\",\"recipeIngredient\":[\"1 cup flour\"]}</script>"
+        XCTAssertEqual(page("Lemon Bars", [("product:price:amount", "4.50")], recipe).category, .recipe)
+    }
+
     func testCategoryOverrideWins() {
         let item = ExtractionPipeline.parse(input: ShareInput(text: "Ingredients: 2 eggs, 1 cup milk"), metadata: nil, categoryOverride: .idea)
         XCTAssertEqual(item.category, .idea)

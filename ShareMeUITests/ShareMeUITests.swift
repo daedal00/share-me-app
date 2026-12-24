@@ -7,6 +7,7 @@ final class ShareMeUITests: XCTestCase {
     private var app: XCUIApplication!
     /// The library's title. The app's own name is only there while it's empty.
     private static let library = "Your saves"
+    private static let emptyTitle = "Share it here. Find it later."
 
     override func setUp() {
         continueAfterFailure = false
@@ -39,7 +40,7 @@ final class ShareMeUITests: XCTestCase {
 
     func testEmptyStateAndAddLink() {
         launch(seeded: false)
-        XCTAssertTrue(app.staticTexts["Your next dinner starts with Share"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[Self.emptyTitle].waitForExistence(timeout: 5))
         snapshot("01-empty")
 
         app.buttons["emptyAddButton"].tap()
@@ -104,7 +105,7 @@ final class ShareMeUITests: XCTestCase {
         place.tap()
         let selected = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: place)
         wait(for: [selected], timeout: 3)
-        XCTAssertFalse(app.buttons["Recipe"].isSelected)
+        XCTAssertFalse(app.buttons["Idea"].isSelected)
         snapshot("31-share-sheet-recategorized")
     }
 
@@ -203,11 +204,11 @@ final class ShareMeUITests: XCTestCase {
         next.tap()
 
         let close = app.buttons["closePaywall"]
-        XCTAssertTrue(app.staticTexts["Your next dinner starts with Share"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[Self.emptyTitle].waitForExistence(timeout: 5))
         XCTAssertFalse(close.waitForExistence(timeout: 4), "onboarding ends in the library")
 
         // The sample isn't a save, so it takes five more.
-        app.buttons["sampleRecipeButton"].tap()
+        app.buttons["sampleButton"].tap()
         for text in ["Call the plumber", "Paint the hallway green", "Learn to juggle", "Fix the bike"] { save(text, with: "addButton") }
         XCTAssertFalse(close.waitForExistence(timeout: 4), "four saves and a sample")
         save("Plant some tulips", with: "addButton")
@@ -230,6 +231,27 @@ final class ShareMeUITests: XCTestCase {
         save("Write to grandma", with: "addButton")
         XCTAssertFalse(close.waitForExistence(timeout: 4), "it comes up by itself once")
         XCTAssertFalse(decline.exists)
+    }
+
+    /// Someone who saves nails gets a sample about nails, and nothing about cooking until there's a recipe.
+    func testNothingIsAboutFoodForSomeoneWhoSavesNails() {
+        launch("-showOnboarding", "-clock", "17:04")
+        let next = app.buttons["onboardingContinue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.tap()
+        XCTAssertTrue(button(beginning: "Ideas, Nails").waitForExistence(timeout: 3))
+        button(beginning: "Ideas, Nails").tap()
+        app.buttons["skipOnboarding"].tap()
+        XCTAssertTrue(app.staticTexts[Self.emptyTitle].waitForExistence(timeout: 5))
+        app.buttons["sampleButton"].tap()
+        XCTAssertTrue(button(beginning: "Idea: Chrome French tips").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["searchButton"].exists)
+        XCTAssertFalse(app.buttons["groceriesButton"].exists)
+        XCTAssertFalse(app.staticTexts["picksHeadline"].exists)
+        sleep(1)
+        snapshot("04-first-idea")
+        save("Ingredients: 2 eggs, 1 avocado, chili flakes. Toast the bread and smash the avocado on top.", with: "addButton")
+        XCTAssertTrue(app.buttons["groceriesButton"].waitForExistence(timeout: 10), "a recipe brings the cart")
     }
 
     func testWelcomeOfferIsOffUnlessTurnedOn() {
@@ -255,7 +277,7 @@ final class ShareMeUITests: XCTestCase {
         // The trial reminder asks for notification permission.
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
         if allow.waitForExistence(timeout: 10) { allow.tap() }
-        XCTAssertTrue(app.staticTexts["Your next dinner starts with Share"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts[Self.emptyTitle].waitForExistence(timeout: 10))
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.buttons["Manage Subscription"].waitForExistence(timeout: 5))
         snapshot("47-settings-pro")
@@ -404,8 +426,12 @@ final class ShareMeUITests: XCTestCase {
         snapshot("65-instagram-connected")
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
-        openCard("Recipe: Crispy chili eggs")
-        XCTAssertTrue(button(beginning: "1 tbsp chili crisp").waitForExistence(timeout: 3))
+        openCard("Idea: Cherry nails")
+        // An idea's own words are its caption, one tap away.
+        let caption = button(beginning: "Original Caption")
+        revealInItem(caption)
+        caption.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'two tiny cherries'")).firstMatch.waitForExistence(timeout: 3))
         snapshot("62-from-instagram")
         // Instagram gave no link to this one, and the page says so.
         let noLink = app.staticTexts["noLink"]
@@ -414,9 +440,10 @@ final class ShareMeUITests: XCTestCase {
         snapshot("66-from-instagram-no-link")
     }
 
+    /// As tabs, without the pages and covers of "Collections for Anything".
     func testCollections() {
-        launch("-seedSampleData")
-        let place = button(beginning: "Place: Devoci")
+        launch("-seedSampleData", "-features", "interests=off")
+        let place = button(beginning: "Place: Café Quill")
         reveal(place)
         place.press(forDuration: 1.2)
         app.buttons["Collections"].tap()
@@ -448,6 +475,190 @@ final class ShareMeUITests: XCTestCase {
         confirm.tap()
         XCTAssertTrue(chip.waitForNonExistence(timeout: 5))
         reveal(button(beginning: "Recipe:")) // deleting a collection keeps what was in it
+    }
+
+    func testStartingACollection() {
+        launch("-samplePhotos")
+        let start = app.buttons["startCollection"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+        let name = app.textFields["collectionNameField"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
+        XCTAssertFalse(app.buttons["startThisCollection"].isEnabled)
+        name.typeText("Gel nails")
+        snapshot("100-start-collection")
+        app.buttons["startThisCollection"].tap()
+
+        // Their words suggest pictures. One tap changes that, and another changes it back.
+        let pictures = app.buttons["Pictures"], list = app.buttons["List"]
+        XCTAssertTrue(pictures.waitForExistence(timeout: 5))
+        XCTAssertTrue(pictures.isSelected)
+        sleep(1)
+        snapshot("101-new-collection")
+        list.tap()
+        XCTAssertTrue(list.isSelected)
+        pictures.tap()
+
+        app.buttons["addPictures"].tap()
+        let save = app.buttons["saveDate"]
+        XCTAssertTrue(save.waitForExistence(timeout: 20))
+        button(beginning: "Tomorrow").tap()
+        // Choosing a day adds the time and the reminder, which moves the field down.
+        sleep(1)
+        let companion = app.textFields["companionField"]
+        companion.tap()
+        companion.typeText("Dani\n")
+        sleep(1)
+        snapshot("102-collection-date")
+        save.tap()
+        XCTAssertTrue(field("picturesAdded").waitForExistence(timeout: 5))
+        XCTAssertEqual(field("picturesAdded").label, "4 pictures added")
+        XCTAssertTrue(app.buttons["collectionDate"].label.contains("Dani"))
+        sleep(1)
+        snapshot("103-pictures-added")
+
+        app.buttons["showFullScreen"].tap()
+        let number = app.staticTexts["lookNumber"]
+        XCTAssertTrue(number.waitForExistence(timeout: 5))
+        XCTAssertEqual(number.label, "1 of 4")
+        app.buttons["nextLook"].tap()
+        XCTAssertTrue(app.staticTexts["2 of 4"].waitForExistence(timeout: 3))
+        app.buttons["lookDone"].tap()
+        XCTAssertTrue(app.buttons["lookDone"].isSelected)
+        app.buttons["closeLooks"].tap()
+
+        // From a collection, search starts with what's in it.
+        let search = app.buttons["searchCollection"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        XCTAssertTrue(app.staticTexts["In Gel nails"].waitForExistence(timeout: 5))
+        app.searchFields.firstMatch.typeText("zzz")
+        XCTAssertTrue(app.staticTexts["In Gel nails"].waitForNonExistence(timeout: 5))
+        snapshot("104-search-nothing")
+    }
+
+    /// Everything at the top of Home about a collection whose day is near, until "Not Now".
+    func testCollectionLeadsHomeWhenItsDayIsNear() {
+        launch("-seedSampleData", "-sampleCollections")
+        XCTAssertTrue(app.staticTexts["collectionDay"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["collectionDay"].label.hasPrefix("Tomorrow"))
+        app.buttons["openLeadingCollection"].tap()
+        XCTAssertTrue(app.staticTexts["1 of 10"].waitForExistence(timeout: 5))
+        app.buttons["closeLooks"].tap()
+
+        XCTAssertTrue(app.buttons["searchCollection"].waitForExistence(timeout: 5))
+        app.buttons["searchCollection"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.typeText("cherries")
+        XCTAssertTrue(button(beginning: "Idea: Cherries").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Everywhere else"].exists)
+        snapshot("105-search-collection")
+        search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "orzo")
+        XCTAssertTrue(app.staticTexts["Everywhere else"].waitForExistence(timeout: 5))
+        snapshot("106-search-elsewhere")
+
+        launch("-seedSampleData", "-sampleCollections")
+        XCTAssertTrue(app.staticTexts["collectionDay"].waitForExistence(timeout: 5))
+        app.buttons["Not Now"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["collectionDay"].waitForNonExistence(timeout: 5))
+        let nails = button(beginning: "Collection: Nails")
+        for _ in 0..<3 where !nails.exists { app.swipeUp() }
+        XCTAssertTrue(nails.exists, "only its place at the top is given up")
+    }
+
+    /// Off until it's turned on. At noon, an appointment tomorrow has its reminder tonight.
+    func testCollectionReminder() {
+        launch("-seedSampleData", "-sampleCollections", "-clock", "12:00")
+        let card = button(beginning: "Collection: Nails")
+        reveal(card)
+        card.tap()
+        let date = app.buttons["collectionDate"]
+        XCTAssertTrue(date.waitForExistence(timeout: 5))
+        date.tap()
+        let remind = app.switches["remindMe"]
+        XCTAssertTrue(remind.waitForExistence(timeout: 5))
+        XCTAssertEqual(remind.value as? String, "0")
+        XCTAssertTrue(remind.label.contains("Today"), remind.label)
+        XCTAssertTrue(text(containing: "There’s no alert").exists)
+        sleep(1)
+        // Its words don't switch it, only the switch at the end does.
+        remind.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertTrue(text(containing: "you get one alert").waitForExistence(timeout: 3))
+        snapshot("107-collection-reminder")
+        app.buttons["saveDate"].tap()
+        XCTAssertTrue(date.waitForExistence(timeout: 5))
+        date.tap()
+        XCTAssertTrue(remind.waitForExistence(timeout: 5))
+        XCTAssertEqual(remind.value as? String, "1")
+        button(beginning: "No date").tap()
+        XCTAssertTrue(remind.waitForNonExistence(timeout: 3))
+    }
+
+    private func text(containing words: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
+    func testReminderOpensItsCollection() {
+        launch("-seedSampleData", "-sampleCollections", "-tapReminder")
+        XCTAssertTrue(app.buttons["searchCollection"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["searchCollection"].label, "Search Highway 1")
+    }
+
+    func testAddingWhatIsAlreadySaved() {
+        launch("-seedSampleData")
+        let start = app.buttons["startCollection"]
+        reveal(start)
+        start.tap()
+        let name = app.textFields["collectionNameField"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
+        name.typeText("Dinner ideas")
+        app.buttons["startThisCollection"].tap()
+        let choose = app.buttons["chooseSaves"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 5))
+        choose.tap()
+
+        let add = app.buttons["addChosenSaves"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertFalse(add.isEnabled)
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("orzo")
+        let orzo = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'orzo'")).firstMatch
+        XCTAssertTrue(orzo.waitForExistence(timeout: 5))
+        orzo.tap()
+        XCTAssertTrue(orzo.isSelected)
+        XCTAssertEqual(add.label, "Add 1 Save")
+        sleep(1)
+        snapshot("108-choose-saves")
+        add.tap()
+
+        // The first one is in, so it asks for a date, as it does after pictures.
+        let skip = app.buttons["skipDate"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 10))
+        skip.tap()
+        XCTAssertTrue(orzo.waitForExistence(timeout: 5))
+        XCTAssertFalse(choose.exists)
+    }
+
+    func testCollectionCanBeDeletedFromItsPage() {
+        launch("-seedSampleData", "-sampleCollections")
+        let card = button(beginning: "Collection: K-pop")
+        reveal(card)
+        card.tap()
+        let yuna = button(beginning: "Yuna, want it")
+        XCTAssertTrue(yuna.waitForExistence(timeout: 5))
+        yuna.tap()
+        XCTAssertTrue(button(beginning: "Yuna, Have").waitForExistence(timeout: 3))
+        app.buttons["Collection Options"].tap()
+        app.buttons["Delete Collection"].tap()
+        let confirm = app.buttons.matching(identifier: "Delete Collection").firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
+        confirm.tap()
+        XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5))
     }
 
     // MARK: Coming back to saves
@@ -586,7 +797,7 @@ final class ShareMeUITests: XCTestCase {
         let question = app.staticTexts["dailyPickQuestion"]
         XCTAssertTrue(question.waitForExistence(timeout: 8))
         sleep(1)
-        snapshot("design-\(mode)-33-daily-pick-question")
+        snapshot("design-\(mode)-43-daily-pick-question")
         app.buttons["turnOnDailyPick"].tap()
         XCTAssertTrue(question.waitForNonExistence(timeout: 5))
         app.buttons["Settings"].tap()
@@ -595,7 +806,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertEqual(daily.value as? String, "1")
         XCTAssertTrue(app.descendants(matching: .any)["dailyPickTime"].firstMatch.exists)
         sleep(1)
-        snapshot("design-\(mode)-34-daily-pick-settings")
+        snapshot("design-\(mode)-44-daily-pick-settings")
     }
 
     func testPlanningAndPlaying() {
@@ -929,7 +1140,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["pasteRecipe"].exists)
         shoot("09-link-only")
         goBack()
-        openCard("Place: Devoci")
+        openCard("Place: Café Quill")
         shoot("10-place")
         goBack()
         app.buttons["searchButton"].tap()
@@ -967,6 +1178,9 @@ final class ShareMeUITests: XCTestCase {
         start("-showOnboarding")
         XCTAssertTrue(app.buttons["onboardingContinue"].waitForExistence(timeout: 5))
         shoot("21-onboarding")
+        app.buttons["onboardingContinue"].tap()
+        XCTAssertTrue(button(beginning: "Ideas, Nails").waitForExistence(timeout: 3))
+        shoot("45-onboarding-interests")
         app.buttons["skipOnboarding"].tap()
         XCTAssertTrue(app.buttons["emptyAddButton"].waitForExistence(timeout: 5))
         shoot("22-empty")
@@ -1012,6 +1226,55 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["catchUpKeep"].waitForExistence(timeout: 5))
         shoot("29-catch-up")
     }
+    func testDesignCollectionsLight() { photographCollections("light") }
+    func testDesignCollectionsDark() { photographCollections("dark", "-forceDarkMode") }
+    func testDesignCollectionsLargeText() {
+        photographCollections("large", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
+    }
+
+    private func photographCollections(_ mode: String, _ arguments: String...) {
+        func shoot(_ name: String) {
+            sleep(1)
+            snapshot("design-\(mode)-\(name)")
+        }
+        app.launchArguments = ["-uiTesting", "-sampleCollections", "-clock", "17:04"] + arguments
+        app.launch()
+        XCTAssertTrue(app.staticTexts["collectionDay"].waitForExistence(timeout: 5))
+        shoot("60-home-collection")
+        reveal(button(beginning: "Collection: K-pop"))
+        shoot("61-home-collections")
+        for (name, picture) in [("Nails", "62-pictures"), ("K-pop", "63-have-want"), ("Highway 1", "64-map")] {
+            let card = button(beginning: "Collection: \(name)")
+            reveal(card)
+            card.tap()
+            XCTAssertTrue(app.buttons["searchCollection"].waitForExistence(timeout: 5))
+            if name == "Highway 1" { sleep(2) } // the map draws itself
+            shoot(picture)
+            if name == "Nails" {
+                app.buttons["showFullScreen"].tap()
+                XCTAssertTrue(app.buttons["nextLook"].waitForExistence(timeout: 5))
+                shoot("65-full-screen")
+                app.buttons["closeLooks"].tap()
+                XCTAssertTrue(app.buttons["collectionDate"].waitForExistence(timeout: 5))
+            }
+            if name == "Highway 1" {
+                let missing = app.buttons["addPlace"]
+                revealInItem(missing)
+                shoot("66-map-below")
+                missing.tap()
+                XCTAssertTrue(app.textFields["placeField"].waitForExistence(timeout: 5))
+                shoot("67-where-is-this-one")
+                app.buttons["Cancel"].tap()
+                app.buttons["Collection Options"].tap()
+                button(beginning: "Show As").tap()
+                app.buttons["List"].tap()
+                shoot("68-list")
+            }
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
+        }
+    }
+
     func testDesignThreeLight() { photographPartThree("light") }
     func testDesignThreeDark() { photographPartThree("dark", "-forceDarkMode") }
 
@@ -1040,7 +1303,7 @@ final class ShareMeUITests: XCTestCase {
         reveal(button(beginning: "All"))
         button(beginning: "Places").tap()
         shoot("30-places-no-picture")
-        openCard("Place: Devoci")
+        openCard("Place: Café Quill")
         shoot("31-place-no-picture")
 
         start("-seedSampleData", "-clock", "17:04")
