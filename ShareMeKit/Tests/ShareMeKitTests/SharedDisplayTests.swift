@@ -791,6 +791,13 @@ final class SharedWordsTests: XCTestCase {
         XCTAssertEqual(try hint("https://a.example/reset/abc"), "Check the link")
     }
 
+    func testACollectionsNameKeepsNoInviteSecret() throws {
+        let link = try XCTUnwrap(SharedInvite().link(on: site)), secret = try XCTUnwrap(link.fragment)
+        let name = SharedLimit.collectionName("Ours \(link.absoluteString)")
+        XCTAssertTrue(name.hasPrefix("Ours "), name)
+        XCTAssertFalse(name.contains(secret.prefix(12)), name)
+    }
+
     func testLeavingSaysWhatGoesFromThisPhone() {
         var mine = display(.working)
         XCTAssertEqual(SharedWords.leaving(mine), "It ends for everyone and goes from this iPhone, with what others added. Save a copy to keep it. Others keep what they’ve already seen.")

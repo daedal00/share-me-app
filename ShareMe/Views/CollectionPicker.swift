@@ -124,7 +124,7 @@ struct CollectionHeader: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") {
                 let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !name.isEmpty { collection.name = name }
+                if !name.isEmpty { collection.rename(to: name) }
             }
         }
     }

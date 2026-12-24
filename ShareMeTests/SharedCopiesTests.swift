@@ -206,6 +206,16 @@ final class SharedCopiesTests: XCTestCase {
         XCTAssertEqual([message, booking, picture, words].map { $0.nameToEdit(sharingOn: false) }, ["The gate code is 4471", "Room 412", "", ""])
     }
 
+    func testACollectionsNameKeepsNoInviteSecret() throws {
+        let link = try XCTUnwrap(SharedInvite().link(on: XCTUnwrap(URL(string: "https://share.example")))), secret = try XCTUnwrap(link.fragment)
+        let made = ItemCollection(name: "Ours \(link.absoluteString)"), renamed = ItemCollection(name: "Nails")
+        renamed.rename(to: "Ours \(link.absoluteString)")
+        for collection in [made, renamed] {
+            XCTAssertTrue(collection.name.hasPrefix("Ours "), collection.name)
+            XCTAssertFalse(collection.name.contains(secret), collection.name)
+        }
+    }
+
     func testRenamingWithAnInviteKeepsNoSecret() throws {
         let link = try XCTUnwrap(SharedInvite().link(on: XCTUnwrap(URL(string: "https://share.example")))), secret = try XCTUnwrap(link.fragment)
         let item = Item(title: "Soup")

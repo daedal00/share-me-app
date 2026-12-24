@@ -27,9 +27,12 @@ final class ItemCollection {
     var restingUntil: Date?
 
     init(name: String, style: CollectionStyle? = nil) {
-        self.name = name
+        self.name = SharedInvite.withoutSecrets(name)
         if let style { self.style = style }
     }
+
+    /// An invite pasted as its name lets nobody in from here.
+    func rename(to name: String) { self.name = SharedInvite.withoutSecrets(name) }
 
     var style: CollectionStyle {
         get {
