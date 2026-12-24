@@ -262,6 +262,39 @@ final class RediscoveryTests: XCTestCase {
         XCTAssertEqual(Rediscovery.forgotten(in: [old, opened, recent, planned, older], now: date(22, 9)), [older.id, old.id])
     }
 
+    /// It would have won on every count, but nobody could tell what it is.
+    func testSomethingWithoutANameNeverLeads() {
+        let now = date(22, 10)
+        let unnamed = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9), isFavorite: true, hasPicture: true, isUnnamed: true)
+        let planned = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9), plannedFor: date(22, 9), isUnnamed: true)
+        let named = Rediscovery.Candidate(category: .place, savedAt: date(15, 9), openedAt: date(16, 9))
+        func leads(_ items: [Rediscovery.Candidate]) -> [UUID] {
+            let picks = picks(items, now), nameless = Set(items.filter(\.isUnnamed).map(\.id))
+            return picks.prefix(Rediscovery.leads(picks) { nameless.contains($0) }).map(\.id)
+        }
+        XCTAssertEqual(picks([unnamed, planned, named], now).map(\.id), [named.id, planned.id, unnamed.id])
+        XCTAssertEqual(leads([unnamed, planned, named]), [named.id])
+        XCTAssertEqual(leads([unnamed, planned]), [], "better nothing at the top")
+        XCTAssertEqual(picks([unnamed, planned], now).count, 2, "they're still brought up")
+    }
+
+    func testOnlyDinnersLeadTogether() {
+        let recipes = (0..<3).map { _ in Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9)) }
+        let place = Rediscovery.Candidate(category: .place, savedAt: date(1, 9))
+        let evening = picks(recipes + [place], date(22, 17)), morning = picks(recipes + [place], date(22, 9))
+        XCTAssertEqual(Rediscovery.leads(evening) { _ in false }, 3)
+        XCTAssertEqual(Rediscovery.leads(evening) { $0 == evening[1].id }, 1)
+        XCTAssertEqual(Rediscovery.leads(morning) { _ in false }, 1)
+        XCTAssertEqual(Rediscovery.leads([]) { _ in false }, 0)
+    }
+
+    func testCatchUpPromisesOneSitting() {
+        XCTAssertEqual(Rediscovery.catchUpTitle(waiting: 4), "Catch up on 4")
+        XCTAssertEqual(Rediscovery.catchUpTitle(waiting: 784), "Catch up on 12")
+        let old = (0..<784).map { _ in Rediscovery.Candidate(category: .idea, savedAt: date(1, 9)) }
+        XCTAssertEqual(Rediscovery.catchUp(in: old, now: date(22, 9), limit: Rediscovery.sitting).count, 12)
+    }
+
     func testCatchUpStartsWithWhatTheNotificationNamed() {
         let old = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9))
         let named = Rediscovery.Candidate(category: .idea, savedAt: date(19, 9))

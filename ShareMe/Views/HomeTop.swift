@@ -7,7 +7,7 @@ extension Item {
     var candidate: Rediscovery.Candidate {
         Rediscovery.Candidate(id: id, category: category, savedAt: createdAt, openedAt: lastOpenedAt, openedBefore: openedBefore,
                               plannedFor: plannedFor, restingUntil: restingUntil, isDone: isDoneAnywhere, isFavorite: isFavorite,
-                              hasPicture: imageURLString != nil, dinnerFit: digest.dinnerFit)
+                              hasPicture: imageURLString != nil, isUnnamed: needsName, dinnerFit: digest.dinnerFit)
     }
 
     @MainActor
@@ -42,20 +42,21 @@ struct Today {
     init(items: [Item], now: Date) {
         let read = items.filter { $0.status != .pending }
         let candidates = read.map(\.candidate)
-        let byID = Dictionary(read.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // A save that's only a link has nothing to show yet, and a place of its own below. Unless it was planned.
-        let picks = Rediscovery.picks(from: candidates, cooks: AppConfig.cooks, now: now).filter { pick in
-            [.tonightsDinner, .plannedToday, .plannedEarlier].contains(pick.reason) || byID[pick.id]?.isLinkOnly == false
+        let links = Set(read.filter { $0.isLinkOnly }.map(\.id))
+        let showable = candidates.filter { !links.contains($0.id) || $0.plannedFor != nil }
+        let byID = Dictionary(read.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let picks = Rediscovery.picks(from: showable, cooks: AppConfig.cooks, now: now).filter { pick in
+            [.tonightsDinner, .plannedToday, .plannedEarlier].contains(pick.reason) || !links.contains(pick.id)
         }
         let suggestions = picks.compactMap { pick in byID[pick.id].map { Suggestion(item: $0, reason: pick.reason) } }
-        let dinners = suggestions.prefix { $0.reason == .tonight }
-        hero = Array(dinners.isEmpty ? suggestions.prefix(1) : dinners)
+        hero = Array(suggestions.prefix(Rediscovery.leads(picks) { byID[$0]?.needsName == true }))
         others = Array(suggestions.dropFirst(hero.count))
         headline = Rediscovery.headline(for: picks)
 
         let aMonthAgo = now.addingTimeInterval(-30 * 86_400)
-        let links = read.filter { $0.createdAt > aMonthAgo && !$0.isDone && ($0.category == .recipe || $0.category == .idea) && $0.isLinkOnly }
-        if links.count >= 2 { unfinished = Array(links.prefix(6)) }
+        let recent = read.filter { $0.createdAt > aMonthAgo && !$0.isDone && ($0.category == .recipe || $0.category == .idea) && links.contains($0.id) }
+        if recent.count >= 2 { unfinished = Array(recent.prefix(6)) }
 
         if Features.isOn(.catchUp) {
             let ids = Rediscovery.forgotten(in: candidates, now: now)
@@ -347,7 +348,7 @@ private struct CatchUpRow: View {
                 }
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Catch up on \(items.count)").font(.headline).foregroundStyle(Color.ink)
+                    Text(Rediscovery.catchUpTitle(waiting: items.count)).font(.headline).foregroundStyle(Color.ink)
                     Text("Keep, plan or let go").font(.subheadline).foregroundStyle(Color.inkSecondary)
                 }
                 .multilineTextAlignment(.leading)
@@ -359,7 +360,7 @@ private struct CatchUpRow: View {
         .overlay(alignment: .top) { Hairline() }
         .padding(.horizontal, Metrics.margin)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Catch up on \(items.count)")
+        .accessibilityLabel(Rediscovery.catchUpTitle(waiting: items.count))
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("catchUp")
     }

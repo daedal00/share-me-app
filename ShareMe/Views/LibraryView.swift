@@ -288,7 +288,7 @@ struct LibraryView: View {
 
     private func catchUp(startingWith named: [UUID] = []) {
         let ids = Rediscovery.catchUp(in: items.filter { $0.status != .pending }.map(\.candidate), startingWith: named, now: AppConfig.now,
-                                      limit: CatchUpView.batch)
+                                      limit: Rediscovery.sitting)
         let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let batch = ids.compactMap { byID[$0] }
         guard !batch.isEmpty else { return }

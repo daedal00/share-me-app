@@ -17,12 +17,14 @@ public enum Rediscovery {
         public var isDone: Bool
         public var isFavorite: Bool
         public var hasPicture: Bool
+        /// Nothing says what it is.
+        public var isUnnamed: Bool
         /// Only matters for recipes.
         public var dinnerFit: DinnerFit
 
         public init(id: UUID = UUID(), category: ItemCategory, savedAt: Date, openedAt: Date? = nil, openedBefore: Date? = nil,
                     plannedFor: Date? = nil, restingUntil: Date? = nil, isDone: Bool = false, isFavorite: Bool = false,
-                    hasPicture: Bool = false, dinnerFit: DinnerFit = .good) {
+                    hasPicture: Bool = false, isUnnamed: Bool = false, dinnerFit: DinnerFit = .good) {
             self.id = id
             self.category = category
             self.savedAt = savedAt
@@ -33,6 +35,7 @@ public enum Rediscovery {
             self.isDone = isDone
             self.isFavorite = isFavorite
             self.hasPicture = hasPicture
+            self.isUnnamed = isUnnamed
             self.dinnerFit = dinnerFit
         }
 
@@ -75,6 +78,8 @@ public enum Rediscovery {
     ///
     /// `cooks` is for people who said they save recipes. For everyone else dinner is never the question, and a recipe
     /// is a save like the others.
+    ///
+    /// Something without a name is never first if anything else can be. If nothing can, `leads` says so.
     public static func picks(from candidates: [Candidate], cooks: Bool = false, now: Date = Date(), calendar: Calendar = .current, limit: Int = 5) -> [Pick] {
         let today = calendar.startOfDay(for: now)
         // Whole days, so nothing comes or goes partway through one.
@@ -112,6 +117,8 @@ public enum Rediscovery {
             // The first pick is shown large, and a picture says more there than words.
             if item.hasPicture { score += 0.75 }
             let reason = moment ?? (item.openedAt == nil ? .neverOpened : .worthAnotherLook)
+            // One that has a name comes first.
+            if item.isUnnamed { score -= 10 }
             let entry = Scored(pick: Pick(id: item.id, reason: reason), category: item.category, score: score)
             if !isDinner { others.append(entry) } else if isNew { newDinners.append(entry) } else { dinners.append(entry) }
         }
@@ -129,7 +136,19 @@ public enum Rediscovery {
             perCategory[entry.category, default: 0] += 1
             result.append(entry.pick)
         }
+        let unnamed = Set(candidates.filter(\.isUnnamed).map(\.id))
+        if let first = result.first, unnamed.contains(first.id), let named = result.firstIndex(where: { !unnamed.contains($0.id) }) {
+            result.insert(result.remove(at: named), at: 0)
+        }
         return result
+    }
+
+    /// How many of the picks go at the top of Home: every dinner to choose from, or one of anything else. None if nobody
+    /// could tell what it is.
+    public static func leads(_ picks: [Pick], isUnnamed: (UUID) -> Bool) -> Int {
+        let named = picks.prefix { !isUnnamed($0.id) }
+        let dinners = named.prefix { $0.reason == .tonight }.count
+        return dinners > 0 ? dinners : min(named.count, 1)
     }
 
     /// For a notification, which is about things that are waiting: not what was only just saved or opened.
@@ -160,6 +179,12 @@ public enum Rediscovery {
             .sorted { $0.savedAt < $1.savedAt }
             .map(\.id)
     }
+
+    /// Short enough to finish in one sitting.
+    public static let sitting = 12
+
+    /// "Catch up on 12", however many hundreds are waiting.
+    public static func catchUpTitle(waiting: Int) -> String { "Catch up on \(min(waiting, sitting))" }
 
     /// What to go through: first what a notification named, then what's been forgotten.
     public static func catchUp(in candidates: [Candidate], startingWith named: [UUID] = [], now: Date = Date(), limit: Int) -> [UUID] {
