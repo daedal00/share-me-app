@@ -72,7 +72,7 @@ The tests have 300 made-up saves and 100 searches. On the 40 written after searc
 | Text that came with the share, a pasted caption, a screenshot | On the phone |
 | A picture shared by itself, or chosen in the app | A small copy (1600 pixels at most) stays on the phone until its save is deleted, without where or when it was taken. The app sends it nowhere |
 | Any saved picture, for search | Things, colors and text in it, found once on the phone with Vision and kept in a file beside the picture. The app sends them nowhere, and they never sort or name a save |
-| Instagram messages | The link and title Meta sends to the server |
+| Instagram messages | The link, title and reel number Meta sends to the server. Sometimes it sends the address of the video file in place of the link: that isn't kept or opened, the number can't be turned into a link, and the app says there isn't one |
 
 Every page request, from the app and the server, is made as `ShareMe/1.0`. The server never requests Instagram pages: it reads only the text the phone sends with those posts. There are no logins, saved cookies, unofficial endpoints or proxies, and a refusal isn't retried under another name.
 
@@ -106,13 +106,13 @@ Parts of the app can be shown or hidden without an App Store release. Set `SHARE
 SHAREME_FEATURES="catchUp=off,suggestions=on"
 ```
 
-The names are `picks`, `planning`, `catchUp`, `weeklyReminder`, `playPosts`, `moreLikeThis`, `collections`, `editDetails`, `groceries`, `instagram`, `deepRead`, `pro`, `welcomeOffer`, `suggestions` and `interests`. A misspelled name stops the server from starting.
+The names are `picks`, `planning`, `catchUp`, `weeklyReminder`, `dailyPick`, `playPosts`, `moreLikeThis`, `collections`, `editDetails`, `groceries`, `instagram`, `deepRead`, `pro`, `welcomeOffer`, `suggestions` and `interests`. A misspelled name stops the server from starting.
 
 | | App Store and TestFlight builds | Development builds |
 |---|---|---|
 | `instagram`, `pro` | Off until our server turns them on | On |
 | `welcomeOffer`, `suggestions` | Off until our server turns them on | Off |
-| `interests` | Off, not finished | Off |
+| `interests` | Off, not finished | On |
 | Everything else | On | On |
 
 So a release build sells nothing until you set `SHAREME_API_URL` in the app and `SHAREME_FEATURES="pro=on"` on that server.

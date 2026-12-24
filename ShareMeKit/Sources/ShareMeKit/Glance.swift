@@ -23,7 +23,9 @@ public struct Glance: Equatable, Sendable {
     public let name: String
     /// "Café · Brooklyn".
     public let placeLine: String?
-    /// Only a link was saved, and the post's own words never came with it.
+    /// What marks it on a map.
+    public let pin: String
+    /// Only a link was saved, or not even that, and the post's own words never came with it.
     public let isLinkOnly: Bool
     public let ingredientCount: Int
     /// Ingredient names as one line: "Orzo, chicken broth, lemon".
@@ -45,11 +47,12 @@ public struct Glance: Equatable, Sendable {
         time = item.category == .recipe ? details.recipe?.totalTime : nil
         let line = [details.place?.kind, details.place?.city].compactMap { $0.map(TextTools.trimmed) }.filter { !$0.isEmpty }.joined(separator: " · ")
         placeLine = item.category == .place && !line.isEmpty ? line : nil
+        pin = (details.place ?? PlaceDetails()).symbolName
         servings = item.category == .recipe ? details.recipe?.servings : nil
 
         if isLinkOnly {
             name = item.platform == .web || item.platform == .text ? "Web link"
-                : "\(item.platform.displayName) \(ExtractionPipeline.kind(of: item.sourceURL, on: item.platform).lowercased())"
+                : "\(item.platform.displayName) \(Self.kind(of: item))"
             paper = note.isEmpty ? .stone : .wheat
             cover = note.isEmpty ? .link : .note(note)
             return
@@ -76,8 +79,14 @@ public struct Glance: Equatable, Sendable {
         }
     }
 
+    /// "reel". Without a link, the placeholder title is what still says so.
+    private static func kind(of item: ParsedItem) -> String {
+        let isReel = item.sourceURL == nil && item.title.hasPrefix("Reel")
+        return isReel ? "reel" : ExtractionPipeline.kind(of: item.sourceURL, on: item.platform).lowercased()
+    }
+
     private static func isLinkOnly(_ item: ParsedItem) -> Bool {
-        guard item.sourceURL != nil, TextTools.trimmed(item.rawText).isEmpty, hasPlaceholderTitle(item) else { return false }
+        guard item.sourceURL != nil || item.platform != .text, TextTools.trimmed(item.rawText).isEmpty, hasPlaceholderTitle(item) else { return false }
         switch item.category {
         case .recipe: return item.details.recipe?.isEmpty != false
         case .place: return item.details.place?.searchQuery == nil && item.details.place?.latitude == nil

@@ -23,12 +23,14 @@ struct ShareMeApp: App {
             if AppConfig.hasArgument("-seedSampleData") { SampleData.insert(into: container.mainContext) }
             #if DEBUG
             if AppConfig.hasArgument("-showcase") { SampleData.insertShowcase(into: container.mainContext) }
+            if AppConfig.hasArgument("-sampleCollections") { SampleData.insertCollections(into: container.mainContext) }
             #endif
         }
         // Set before launch finishes, or the tap that opened the app is lost.
         let router = NotificationRouter()
         UNUserNotificationCenter.current().delegate = router
-        Reminders.hideTitlesWhenLocked()
+        Reminders.setUpCategories()
+        router.context = try? library.get().mainContext
         _router = State(initialValue: router)
         let store = ProStore()
         let deepReader = DeepReader(store: store)
@@ -76,6 +78,7 @@ struct RootView: View {
     @Environment(LibrarySaver.self) private var saver
     @Environment(InstagramInbox.self) private var instagram
     @Environment(SuggestionStore.self) private var suggestions
+    @Environment(NotificationRouter.self) private var router
     @State private var sharePreview: ShareModel? = SharePreview.fromLaunchArguments()
     @State private var onboarding = AppConfig.isUITesting ? AppConfig.hasArgument("-showOnboarding") : !AppConfig.onboardingDone
 
@@ -90,6 +93,7 @@ struct RootView: View {
             }
         }
         .onAppear {
+            router.context = context
             processor.drain(into: context)
             sharePreview?.onFinish = { sharePreview = nil }
             sharePreview?.onCancel = { sharePreview = nil }
@@ -113,18 +117,26 @@ struct RootView: View {
                 processor.resume()
                 processor.drain(into: context)
                 Task { await collectFromInstagram() }
+                DailyAlerts.clearDelivered()
+                DailyAlerts.refresh(in: context)
                 Task {
                     await Features.shared.refresh()
+                    DailyAlerts.refresh(in: context)
                     await suggestions.refresh()
                 }
             case .inactive:
                 // The app can be closed from here without going to the background first.
                 processor.pause()
                 saver.save(context)
+                DailyAlerts.refresh(in: context)
             case .background:
                 processor.pause()
                 undoableDelete.commit(in: context)
                 saver.save(context)
+                // One may have come while the app was open.
+                DailyAlerts.clearDelivered()
+                DailyAlerts.refresh(in: context)
+                Reminders.iOSAsked = false
                 Task { await Reminders.refreshWeekly(in: context) }
             default: break
             }
@@ -142,8 +154,8 @@ enum SharePreview {
     static func fromLaunchArguments() -> ShareModel? {
         guard AppConfig.hasArgument("-previewShareSheet") else { return nil }
         let model = ShareModel()
-        model.preview = SampleData.items.first
-        if AppConfig.hasArgument("-showcase") { model.preview?.imageURL = URL(string: "sample:orzo") }
+        model.preview = SampleData.items.first { $0.category == .idea }
+        if AppConfig.hasArgument("-showcase") { model.preview?.imageURL = URL(string: "sample:nails") }
         model.category = model.preview?.category
         model.phase = .saved
         model.isLooking = false

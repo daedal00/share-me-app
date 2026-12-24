@@ -1,0 +1,125 @@
+import XCTest
+@testable import ShareMeKit
+
+final class CollectingTests: XCTestCase {
+    private func check(_ names: [String], _ view: CollectionView, _ word: DoneWord, line: UInt = #line) {
+        for name in names {
+            XCTAssertEqual(CollectionStyle.suggested(for: name), CollectionStyle(view, word), name, line: line)
+        }
+    }
+
+    func testTheirOwnWordsSuggestAView() {
+        check(["Nails", "Gel nails", "nails for prom", "uñas", "네일", "Hair", "Outfits", "Clothes", "Shoes"], .looks, .tried)
+        check(["Tattoos", "Home", "Living room ideas", "Wedding"], .looks, .done)
+        check(["K-pop photocards", "kpop", "photocards", "Sneakers", "Labubu"], .haveWant, .have)
+        check(["Beach outfits", "Date night outfits"], .looks, .tried)
+        check(["Things to buy", "Wishlist", "Gift ideas for Mum", "Clothes to buy"], .haveWant, .bought)
+        check(["Road trip with Sam", "Lisbon trip", "Road trip with my dog", "Restaurants", "Cafés in Seoul", "Shops", "Hotels"], .map, .been)
+        check(["Recipes", "Weeknight dinners"], .list, .made)
+        check(["Books", "Books to read"], .list, .read)
+        check(["Movies", "Films to watch"], .list, .watched)
+        check(["Asdf", "Mia", "", "🙂", "Things I love"], .list, .done)
+    }
+
+    func testChangingTheViewChangesTheWord() {
+        XCTAssertEqual(CollectionStyle.showing(.map, name: "Gel nails"), CollectionStyle(.map, .been))
+        XCTAssertEqual(CollectionStyle.showing(.looks, name: "Gel nails"), CollectionStyle(.looks, .tried))
+        XCTAssertEqual(CollectionStyle.showing(.haveWant, name: "Wishlist").doneWord, .bought)
+        XCTAssertEqual(CollectionStyle.showing(.looks, name: "Tattoos").doneWord, .done)
+    }
+
+    func testWhoItsWith() {
+        XCTAssertEqual(CollectionStyle.companion(in: "Road trip with Sam"), "Sam")
+        XCTAssertEqual(CollectionStyle.companion(in: "Dinner with Ana and Leo "), "Ana and Leo")
+        XCTAssertNil(CollectionStyle.companion(in: "Nails"))
+        XCTAssertNil(CollectionStyle.companion(in: "With love"))
+        XCTAssertEqual(CollectionText.title(name: "Nails", companion: "Dani"), "Nails with Dani")
+        XCTAssertEqual(CollectionText.title(name: "Road trip with Sam", companion: "sam"), "Road trip with Sam")
+        XCTAssertEqual(CollectionText.title(name: "Nails", companion: nil), "Nails")
+    }
+
+    func testSummaries() {
+        XCTAssertEqual(CollectionText.summary(CollectionStyle(.looks, .tried), count: 10, done: 2), "10 looks, 2 tried")
+        XCTAssertEqual(CollectionText.summary(CollectionStyle(.looks, .tried), count: 1, done: 0), "1 look")
+        XCTAssertEqual(CollectionText.summary(CollectionStyle(.haveWant, .have), count: 9, done: 6), "6 have, 3 want")
+        XCTAssertEqual(CollectionText.summary(CollectionStyle(.haveWant, .bought), count: 2, done: 0), "0 bought, 2 want")
+        XCTAssertEqual(CollectionText.summary(CollectionStyle(.map, .been), count: 5, done: 1), "5 stops, 1 visited")
+        XCTAssertEqual(CollectionText.summary(CollectionStyle(.list, .read), count: 0, done: 0), "Nothing here yet")
+        XCTAssertEqual(DoneWord.have.headings.open, "Want")
+        XCTAssertEqual(DoneWord.bought.headings.done, "Bought")
+    }
+
+    func testWantList() {
+        XCTAssertEqual(CollectionText.wantList(name: "Photocards", wanted: [("Yuna", "Sunrise"), ("Sion", nil), ("Mina", "")]),
+                       "Photocards, still looking for:\n• Yuna, Sunrise\n• Sion\n• Mina")
+    }
+
+    // MARK: Dates
+
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Lisbon")!
+        return calendar
+    }
+
+    private func date(_ day: Int, _ hour: Int = 0, _ minute: Int = 0, month: Int = 6, year: Int = 2026) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!
+    }
+
+    func testNearDatesLead() {
+        // Wednesday, June 10, 2026, in the evening.
+        let now = date(10, 21)
+        func isNear(_ date: Date, _ view: CollectionView = .looks, resting: Date? = nil) -> Bool {
+            CollectionDay.isNear(date, view: view, restingUntil: resting, now: now, calendar: calendar)
+        }
+        XCTAssertTrue(isNear(date(10, 15)), "all day, even once it's gone by")
+        XCTAssertTrue(isNear(date(11)))
+        XCTAssertTrue(isNear(date(13, 23)))
+        XCTAssertFalse(isNear(date(14)))
+        XCTAssertTrue(isNear(date(17), .map))
+        XCTAssertFalse(isNear(date(18), .map))
+        XCTAssertFalse(isNear(date(9)))
+        XCTAssertFalse(isNear(date(11), resting: date(11)))
+        XCTAssertTrue(isNear(date(11), resting: date(10)))
+    }
+
+    func testNotNowBringsItBackOnTheDay() {
+        XCTAssertEqual(CollectionDay.rest(until: date(12, 15), now: date(10, 21), calendar: calendar), date(12))
+        XCTAssertEqual(CollectionDay.rest(until: date(10, 15), now: date(10, 9), calendar: calendar), date(11))
+    }
+
+    func testPhrases() {
+        let now = date(10, 21), english = Locale(identifier: "en_GB")
+        func phrase(_ date: Date, _ hasTime: Bool = false) -> String {
+            CollectionDay.phrase(date, hasTime: hasTime, now: now, calendar: calendar, locale: english)
+        }
+        XCTAssertEqual(phrase(date(10)), "Today")
+        XCTAssertEqual(phrase(date(11, 15), true), "Tomorrow, 15:00")
+        XCTAssertEqual(phrase(date(11, 15, 30), true), "Tomorrow, 15:30")
+        let american = CollectionDay.phrase(date(11, 15), hasTime: true, now: now, calendar: calendar, locale: Locale(identifier: "en_US"))
+        XCTAssertEqual(american.replacingOccurrences(of: "\u{202F}", with: " "), "Tomorrow, 3 PM")
+        XCTAssertEqual(phrase(date(13)), "Saturday")
+        XCTAssertEqual(phrase(date(20)), "20 June")
+        XCTAssertEqual(phrase(date(20, month: 6, year: 2027)), "20 June 2027")
+        XCTAssertEqual(phrase(date(1)), "1 June")
+    }
+
+    func testWeekend() {
+        XCTAssertEqual(CollectionDay.weekend(after: date(10, 21), calendar: calendar), date(13))
+        XCTAssertEqual(CollectionDay.weekend(after: date(13, 9), calendar: calendar), date(13))
+        XCTAssertEqual(CollectionDay.weekend(after: date(14, 9), calendar: calendar), date(14))
+    }
+
+    // MARK: Maps
+
+    func testMapShowsEveryStop() {
+        let area = MapArea.around([(37.99, -123.02), (36.96, -122.02), (34.05, -118.24)])
+        XCTAssertEqual(area.latitude, 36.02, accuracy: 0.001)
+        XCTAssertGreaterThan(area.latitudeSpan, 3.94)
+        XCTAssertGreaterThan(area.longitudeSpan, 4.78)
+        XCTAssertEqual(MapArea.around([(38.7, -9.1)]).latitudeSpan, 0.02)
+        XCTAssertLessThanOrEqual(MapArea.around([(-80, -179), (80, 179)]).longitudeSpan, 360)
+        XCTAssertLessThanOrEqual(MapArea.around([(-80, -179), (80, 179)]).latitudeSpan, 170)
+        XCTAssertGreaterThan(MapArea.around([]).longitudeSpan, 0)
+    }
+}

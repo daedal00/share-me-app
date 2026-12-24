@@ -9,19 +9,23 @@ public struct InboxEntry: Codable, Hashable, Identifiable, Sendable {
     public var categoryOverride: ItemCategory?
     /// Where it came from, when there's no link to tell.
     public var platform: SourcePlatform?
+    /// Instagram's number for the reel. It isn't part of the reel's address, so it can't be made into a link.
+    public var reelID: String?
     /// A picture was shared, not a link to one. It waits in a file beside this one.
     public var hasPicture: Bool
     /// Filled in when the extension had time to parse before closing.
     public var parsed: ParsedItem?
 
     public init(id: UUID = UUID(), createdAt: Date = Date(), input: ShareInput, note: String? = nil,
-                categoryOverride: ItemCategory? = nil, platform: SourcePlatform? = nil, hasPicture: Bool = false, parsed: ParsedItem? = nil) {
+                categoryOverride: ItemCategory? = nil, platform: SourcePlatform? = nil, reelID: String? = nil,
+                hasPicture: Bool = false, parsed: ParsedItem? = nil) {
         self.id = id
         self.createdAt = createdAt
         self.input = input
         self.note = note
         self.categoryOverride = categoryOverride
         self.platform = platform
+        self.reelID = reelID
         self.hasPicture = hasPicture
         self.parsed = parsed
     }
@@ -39,7 +43,8 @@ extension InboxEntry {
         func value<T: Decodable>(_ key: CodingKeys) -> T? { try? container.decode(T.self, forKey: key) }
         self.init(id: try container.decode(UUID.self, forKey: .id), createdAt: value(.createdAt) ?? Date(),
                   input: try container.decode(ShareInput.self, forKey: .input), note: value(.note),
-                  categoryOverride: value(.categoryOverride), platform: value(.platform), hasPicture: value(.hasPicture) ?? false,
+                  categoryOverride: value(.categoryOverride), platform: value(.platform), reelID: value(.reelID),
+                  hasPicture: value(.hasPicture) ?? false,
                   parsed: value(.parsed))
     }
 }

@@ -78,8 +78,8 @@ public enum Rediscovery {
         func daysSince(_ date: Date) -> Int {
             calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: today).day ?? 0
         }
-        let asksAboutDinner = isDinnerTime(now, calendar: calendar)
-            && !candidates.contains { isTonightsDinner($0, now: now, calendar: calendar) }
+        let asksAboutDinner = isDinnerTime(now, calendar: calendar) && savesRecipes(candidates)
+            && !hasDinner(in: candidates, on: now, calendar: calendar)
         var planned: [(pick: Pick, date: Date)] = []
         var dinners: [Scored] = [], newDinners: [Scored] = [], others: [Scored] = []
 
@@ -106,7 +106,7 @@ public enum Rediscovery {
             if moment != nil { score += 3 }
             if opened == nil { score += 1 }
             if item.isFavorite { score += 1 }
-            // The first pick is shown large, and food looks better than words about food.
+            // The first pick is shown large, and a picture says more there than words.
             if item.hasPicture { score += 0.75 }
             let reason = moment ?? (item.openedAt == nil ? .neverOpened : .worthAnotherLook)
             let entry = Scored(pick: Pick(id: item.id, reason: reason), category: item.category, score: score)
@@ -171,6 +171,16 @@ public enum Rediscovery {
     }
 
     fileprivate static let dinnerEnds = 21
+
+    /// One recipe among many nails and outfits is a save like the others, not a question for every evening.
+    private static func savesRecipes(_ candidates: [Candidate]) -> Bool {
+        let open = candidates.filter { !$0.isDone }
+        return open.filter { $0.category == .recipe }.count * 5 >= open.count
+    }
+
+    static func hasDinner(in candidates: [Candidate], on day: Date, calendar: Calendar) -> Bool {
+        candidates.contains { isTonightsDinner($0, now: day, calendar: calendar) }
+    }
 
     /// A recipe planned for this evening. Baking cookies tonight still leaves dinner to decide.
     private static func isTonightsDinner(_ item: Candidate, now: Date, calendar: Calendar) -> Bool {

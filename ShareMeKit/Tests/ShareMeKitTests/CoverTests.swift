@@ -2,6 +2,19 @@ import XCTest
 @testable import ShareMeKit
 
 final class CoverWordsTests: XCTestCase {
+    func testPinSuitsTheKindOfPlace() {
+        func pin(_ kind: String?) -> String { PlaceDetails(kind: kind).symbolName }
+        for (kind, symbol) in [("Café", "cup.and.saucer.fill"), ("Restaurant", "fork.knife"), ("Tacos", "fork.knife"), ("Wine Bar", "wineglass.fill"),
+                               ("Nail Salon", "scissors"), ("Hotel", "bed.double.fill"), ("Hotel bar", "wineglass.fill"), ("Bookshop", "book.fill"),
+                               ("Museum", "building.columns.fill"), ("Beach", "beach.umbrella.fill"), ("Apartment", "house.fill"), ("Barbershop", "scissors"),
+                               ("Rooftop", "mappin"), ("", "mappin")] {
+            XCTAssertEqual(pin(kind), symbol, kind)
+        }
+        XCTAssertEqual(pin(nil), "mappin")
+        // Every kind a caption can give has one, except a rooftop, which could be anything.
+        for (_, kind) in PlaceParser.kindKeywords where kind != "Rooftop" { XCTAssertNotEqual(pin(kind), "mappin", kind) }
+    }
+
     func testPlainNames() {
         let expected = [
             "1 cup orzo": "orzo", "2 cups chicken broth": "chicken broth", "1 lemon, zested and juiced": "lemon",
@@ -132,6 +145,12 @@ final class GlanceTests: XCTestCase {
         XCTAssertFalse(Glance(save(.recipe, "Green pasta", url: "https://www.instagram.com/reel/C4x/")).isLinkOnly)
         XCTAssertFalse(Glance(save(.idea, "Idea from Instagram", url: "https://www.instagram.com/reel/C4x/", text: "so good")).isLinkOnly)
         XCTAssertFalse(Glance(save(.idea, "Untitled idea")).isLinkOnly)
+        // Sent from Instagram without a link or a caption.
+        let bare = Glance(ParsedItem(category: .idea, title: "Reel from Instagram", platform: .instagram))
+        XCTAssertTrue(bare.isLinkOnly)
+        XCTAssertEqual(bare.name, "Instagram reel")
+        XCTAssertTrue(ReadQuality.needsCaption(ParsedItem(category: .idea, title: "Reel from Instagram", platform: .instagram)))
+        XCTAssertFalse(ReadQuality.needsCaption(ParsedItem(category: .idea, title: "Untitled idea", platform: .text)))
         XCTAssertFalse(Glance(save(.recipe, "Recipe from Instagram", url: "https://www.instagram.com/reel/C4x/", ItemDetails(recipe: RecipeDetails(ingredients: ["2 eggs"])))).isLinkOnly)
     }
 }
