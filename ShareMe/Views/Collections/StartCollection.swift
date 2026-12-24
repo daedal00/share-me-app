@@ -106,10 +106,12 @@ struct CollectionDateSheet: View {
         _hasTime = State(initialValue: hasTime)
         _wantsReminder = State(initialValue: collection.remindAt != nil)
         _companion = State(initialValue: collection.companion ?? CollectionStyle.companion(in: collection.name) ?? "")
-        _size = State(initialValue: isOther ? .large : Self.short)
+        _size = State(initialValue: isOther ? .large : collection.date == nil ? Self.short : Self.roomy)
     }
 
     private static let short = PresentationDetent.fraction(0.78)
+    /// With a date there's more to say, and the last line shouldn't touch the edge.
+    private static let roomy = PresentationDetent.fraction(0.9)
     private var isTrip: Bool { collection.style.view == .map }
 
     var body: some View {
@@ -144,13 +146,13 @@ struct CollectionDateSheet: View {
             }
             .padding(.horizontal, Metrics.margin)
             .padding(.top, 30)
-            .padding(.bottom, 16)
+            .padding(.bottom, 32)
             .frame(maxWidth: Metrics.textWidth)
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Color.page)
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [Self.short, .large], selection: $size)
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [Self.short, Self.roomy, .large], selection: $size)
         .presentationDragIndicator(.visible)
         .presentationBackground(Color.page)
         .animation(.snappy, value: choice)
@@ -175,7 +177,7 @@ struct CollectionDateSheet: View {
         Button {
             choice = option
             focused = false
-            if option == .other { size = .large }
+            if option == .other { size = .large } else if size != .large { size = option == .none ? Self.short : Self.roomy }
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline).foregroundStyle(Color.ink)

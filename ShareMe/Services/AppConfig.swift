@@ -137,9 +137,15 @@ enum AppConfig {
 
     /// What people said they save, in the order the library should show it.
     static var interests: [ItemCategory] {
-        get { (sharedDefaults.stringArray(forKey: "interests") ?? []).compactMap(ItemCategory.init(rawValue:)) }
-        set { sharedDefaults.set(newValue.map(\.rawValue), forKey: "interests") }
+        get { (perInstall.stringArray(forKey: "interests") ?? chosenForTest).compactMap(ItemCategory.init(rawValue:)) }
+        set { perInstall.set(newValue.map(\.rawValue), forKey: "interests") }
     }
+
+    /// UI tests can skip the welcome steps: `-chose recipe`.
+    private static let chosenForTest: [String] = isUITesting ? [UserDefaults.standard.string(forKey: "chose")].compactMap { $0 } : []
+
+    /// They chose Recipes, so Home may ask what's for dinner.
+    static var cooks: Bool { interests.contains(.recipe) }
 
     static var categoryOrder: [ItemCategory] {
         let first = interests
@@ -147,18 +153,6 @@ enum AppConfig {
     }
 
     // MARK: Selling
-
-    /// How many posts have been saved on this phone, deleted ones too, but not the sample recipe.
-    static var savesMade: Int {
-        get { perInstall.integer(forKey: "savesMade") }
-        set { perInstall.set(newValue, forKey: "savesMade") }
-    }
-
-    /// The sales screen came up by itself, which it does once.
-    static var salesScreenShown: Bool {
-        get { perInstall.bool(forKey: "salesScreenShown") }
-        set { perInstall.set(newValue, forKey: "salesScreenShown") }
-    }
 
     /// The welcome price is offered once per install, as it says on the screen.
     static var welcomeOfferShown: Bool {

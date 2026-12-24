@@ -1,3 +1,4 @@
+import os
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -27,22 +28,9 @@ final class LibrarySearch {
 
     /// Takes in what changed. Called whenever the search page appears, and when what it lists changes.
     ///
-    /// Items are copied here on the main thread, a few milliseconds at a time: one that's deleted while another thread
-    /// reads it would crash the app. Everything slow is done with the copies, elsewhere.
+    /// Everything slow is done with copies, away from the main thread.
     func refresh(_ items: [Item]) async {
-        let clock = ContinuousClock()
-        var copies: [SearchableItem] = [], start = clock.now
-        copies.reserveCapacity(items.count)
-        for item in items {
-            if clock.now - start > .milliseconds(4) {
-                // Lets the keyboard come up and the list scroll.
-                try? await Task.sleep(for: .milliseconds(2))
-                guard !Task.isCancelled else { return }
-                start = clock.now
-            }
-            guard !item.isDeleted, item.modelContext != nil else { continue }
-            copies.append(SearchableItem(item))
-        }
+        guard let copies = await items.copied({ SearchableItem($0) }) else { return }
         let old = index, pictures = pictures
         let ready = await Task.detached(priority: .userInitiated) { [copies] in
             let words = pictures.words(for: copies.map(\.id))
@@ -80,6 +68,28 @@ final class LibrarySearch {
         let device = UIDevice.current, process = ProcessInfo.processInfo
         return PictureReadingPace.rest(isCharging: device.batteryState == .charging || device.batteryState == .full, battery: Double(device.batteryLevel),
                                        isSavingPower: process.isLowPowerModeEnabled, isHot: [.serious, .critical].contains(process.thermalState))
+    }
+}
+
+extension [Item] {
+    /// Copies what's needed of each item on the main thread, a few milliseconds at a time: one that's deleted while another
+    /// thread reads it would crash the app. Nil if cancelled.
+    @MainActor
+    func copied<Copy>(_ copy: @MainActor (Item) -> Copy) async -> [Copy]? {
+        let clock = ContinuousClock()
+        var copies: [Copy] = [], start = clock.now
+        copies.reserveCapacity(count)
+        for item in self {
+            if clock.now - start > .milliseconds(4) {
+                // Lets the keyboard come up and the list scroll.
+                try? await Task.sleep(for: .milliseconds(2))
+                guard !Task.isCancelled else { return nil }
+                start = clock.now
+            }
+            guard !item.isDeleted, item.modelContext != nil else { continue }
+            copies.append(copy(item))
+        }
+        return copies
     }
 }
 
@@ -121,12 +131,23 @@ private struct SearchableItem: Sendable {
 enum PictureReader {
     private static let mostThings = 15
 
-    /// `isComplete` is false if Vision couldn't run, which happens in the simulator. Then it's worth another try later.
-    static func read(_ image: CGImage) async -> (words: PictureWords, isComplete: Bool) {
-        await Task.detached(priority: .utility) {
-            let things = VNClassifyImageRequest(), text = VNRecognizeTextRequest()
-            text.recognitionLevel = .accurate
-            text.automaticallyDetectsLanguage = true
+    private typealias Reading = (words: PictureWords, isComplete: Bool)
+    /// How often Vision never answered since launch. Each time leaves a thread behind, so after a few it's left alone.
+    private static let stalls = OSAllocatedUnfairLock(initialState: 0)
+    private static let mostStalls = 3
+
+    /// `isComplete` is false if Vision couldn't run, which happens in the simulator, or didn't answer within `limit` seconds,
+    /// which can happen the first time the system loads it. Then it's worth another try later.
+    static func read(_ image: CGImage, limit: TimeInterval = 30) async -> (words: PictureWords, isComplete: Bool) {
+        guard stalls.withLock({ $0 < mostStalls }) else { return (PictureWords(), false) }
+        let things = VNClassifyImageRequest(), text = VNRecognizeTextRequest()
+        text.recognitionLevel = .accurate
+        text.automaticallyDetectsLanguage = true
+        let reading = await FirstAnswer<Reading>.within(limit, qos: .utility, orElse: {
+            stalls.withLock { $0 += 1 }
+            things.cancel()
+            text.cancel()
+        }) {
             let handler = VNImageRequestHandler(cgImage: image)
             // One at a time, so one that fails doesn't take the other with it.
             let sawThings = (try? handler.perform([things])) != nil
@@ -135,7 +156,8 @@ enum PictureReader {
                 .sorted { $0.confidence > $1.confidence }.prefix(mostThings).map(\.identifier)
             let lines = (text.results ?? []).compactMap { $0.topCandidates(1).first }.filter { $0.confidence >= 0.4 }.map(\.string)
             return (PictureWords(things: labels, colors: colors(of: image), text: lines.joined(separator: "\n")), sawThings && sawText)
-        }.value
+        }
+        return reading ?? (PictureWords(), false)
     }
 
     private static func colors(of image: CGImage) -> [String] {

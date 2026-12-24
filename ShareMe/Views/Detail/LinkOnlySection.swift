@@ -7,6 +7,7 @@ struct LinkOnlySection: View {
     @Environment(\.openURL) private var openURL
     let item: Item
     let onEdit: (RecipeStart) -> Void
+    let onName: () -> Void
 
     private var isPage: Bool { item.platform == .web }
 
@@ -33,6 +34,9 @@ struct LinkOnlySection: View {
                     Button { openURL(url) } label: { OptionLabel(text: item.platform.openLabel, symbol: "arrow.up.right") }
                         .buttonStyle(.option)
                 }
+                Button(action: onName) { OptionLabel(text: "Name it", symbol: "pencil") }
+                    .buttonStyle(.option)
+                    .accessibilityIdentifier("nameThis")
             }
         }
         .padding(.top, 22)

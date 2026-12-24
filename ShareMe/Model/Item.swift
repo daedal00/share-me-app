@@ -88,7 +88,7 @@ final class Item {
     }
 
     var details: ItemDetails {
-        get { ItemDetails.decode(detailsData) }
+        get { LibraryWork.count(\.detailsRead); return ItemDetails.decode(detailsData) }
         set { detailsData = newValue.encoded() }
     }
 
@@ -139,10 +139,12 @@ final class Item {
         return doneIn.contains(id) || (isDone && !notDoneIn.contains(id))
     }
 
-    /// Ticks it off in a collection. Whether that says something about it elsewhere depends on the word: see `DoneWord.isPerCollection`.
+    /// Ticks it off in a collection. Whether that says something about it elsewhere depends on the collection: see `ticksAreItsOwn`.
     func markDone(_ done: Bool, in collection: ItemCollection) {
+        // Ticked while the collection was shown another way. Taking that back says nothing about the save elsewhere either.
+        let hasItsTick = doneIn.contains(collection.id.uuidString)
         forgetTicks(in: collection)
-        if !collection.style.doneWord.isPerCollection {
+        if !collection.ticksAreItsOwn, done || !hasItsTick {
             markDone(done)
         } else if done {
             doneIn.append(collection.id.uuidString)
@@ -160,14 +162,21 @@ final class Item {
     /// Done with, for all Home cares.
     var isDoneAnywhere: Bool { isDone || !doneIn.isEmpty }
 
-    /// Everything that says whether it's done, to go back to.
+    /// Everything that says whether it's done.
     struct Ticks {
         fileprivate let isDone: Bool, doneAt: Date?, doneIn: [String], notDoneIn: [String]
     }
 
-    var ticks: Ticks {
-        get { Ticks(isDone: isDone, doneAt: doneAt, doneIn: doneIn, notDoneIn: notDoneIn) }
-        set { (isDone, doneAt, doneIn, notDoneIn) = (newValue.isDone, newValue.doneAt, newValue.doneIn, newValue.notDoneIn) }
+    var ticks: Ticks { Ticks(isDone: isDone, doneAt: doneAt, doneIn: doneIn, notDoneIn: notDoneIn) }
+
+    /// Undoes what one collection did, and leaves what was ticked elsewhere since.
+    func takeBack(from after: Ticks, to before: Ticks, in collection: ItemCollection) {
+        let id = collection.id.uuidString
+        forgetTicks(in: collection)
+        if before.doneIn.contains(id) { doneIn.append(id) }
+        if before.notDoneIn.contains(id) { notDoneIn.append(id) }
+        // Unless it was done again after that, which has a time of its own.
+        if after.doneAt != before.doneAt, doneAt == after.doneAt { (isDone, doneAt) = (before.isDone, before.doneAt) }
     }
 
     func rename(to name: String) {
@@ -178,6 +187,10 @@ final class Item {
 
     /// A picture that came without words, and hasn't been given a name.
     var isUnnamed: Bool { imageURLString != nil && !titleIsEdited && title == InboxEntry.pictureTitle }
+
+    /// Nothing says what it is, and nobody has said so yet.
+    @MainActor
+    var needsName: Bool { needsName(digest) }
 
     func file(in collection: ItemCollection) {
         guard collections?.contains(where: { $0.id == collection.id }) != true else { return }
@@ -205,6 +218,14 @@ final class Item {
                    platform: platform, sourceURL: sourceURL, rawText: rawText, details: details)
     }
 
+    /// For the moment before `LibrarySearch` is ready.
+    var searchableText: String {
+        let parsed = parsed
+        return [title, summary ?? "", note ?? "", author ?? "", rawText, parsed.subtitle].joined(separator: " ")
+    }
+}
+
+extension ParsedItem {
     /// The one-line description under a card's title, e.g. "8 ingredients · 30 min".
     var subtitle: String {
         let d = details
@@ -226,11 +247,6 @@ final class Item {
         case .idea:
             return author ?? platform.displayName
         }
-    }
-
-    /// For the moment before `LibrarySearch` is ready.
-    var searchableText: String {
-        [title, summary ?? "", note ?? "", author ?? "", rawText, subtitle].joined(separator: " ")
     }
 }
 

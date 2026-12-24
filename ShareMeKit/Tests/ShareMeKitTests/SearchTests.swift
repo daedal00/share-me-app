@@ -280,6 +280,26 @@ final class SearchTests: XCTestCase {
         XCTAssertEqual(ids("lemon", in: [save("Dinner", "orzo with lemon"), save("Lemon bars")]), ["Lemon bars", "Dinner"])
     }
 
+    /// Nobody writes "food" under a recipe, but people look for it that way.
+    func testEverydayWordsFindAKindOfThing() {
+        func item(_ category: ItemCategory, _ title: String, _ caption: String = "", details: [String] = []) -> SearchDocument {
+            SearchDocument(id: UUID(), category: category, title: title, caption: caption, details: details, dates: [.distantPast])
+        }
+        let saves = [item(.recipe, "Lemon orzo"), item(.recipe, "Brown butter cookies"), item(.place, "Lilia", details: ["Italian restaurant", "Brooklyn"]), item(.place, "Joe’s"),
+                     item(.place, "The Frick", details: ["Museum"]), item(.product, "Linen shirt"), item(.trip, "Kyoto in 5 days"), item(.idea, "Knit scarf"),
+                     item(.idea, "Desk", "the best food for thought")]
+        for word in ["food", "comida", "eat"] {
+            XCTAssertEqual(Set(ids(word, in: saves)).subtracting(["Desk"]), ["Lemon orzo", "Brown butter cookies", "Lilia", "Joe’s"], word)
+        }
+        XCTAssertEqual(ids("food", in: saves).first, "Desk", "it says so itself")
+        for word in ["dinner", "cena"] { XCTAssertEqual(ids(word, in: saves), ["Lemon orzo"], word) }
+        XCTAssertEqual(ids("restaurants", in: saves), ["Lilia", "Joe’s"], "the one that says so first")
+        for word in ["buy", "shop"] { XCTAssertEqual(ids(word, in: saves), ["Linen shirt"], word) }
+        XCTAssertEqual(ids("vacation", in: saves), ["Kyoto in 5 days"])
+        // Words that merely look alike don't bring up a whole kind.
+        for word in ["seafood", "foot", "oatmeal", "heat"] { XCTAssertEqual(ids(word, in: saves).filter { $0 != "Desk" }, [], word) }
+    }
+
     func testNewestFirstWhenNothingElseTellsThemApart() {
         let now = Date()
         let saves = (0..<5).map { save("Lemon bars", "\($0)", at: now.addingTimeInterval(Double(-$0) * 20 * 86_400)) }

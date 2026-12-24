@@ -138,7 +138,8 @@ public struct IngredientLine: Hashable, Sendable {
     /// Nil when the line has numbers that can't be added up, so it has to stay as written.
     var purchase: (amounts: [(total: Double, unit: String?)], name: String)? {
         guard let amount else {
-            return Self.anyNumber.matches(Self.percentage.replacing(in: original, with: "")) ? nil : ([], original)
+            if Self.anyNumber.matches(Self.percentage.replacing(in: original, with: "")) { return nil }
+            return ([], original)
         }
         // "1 tsp each: cumin, salt" is several things to buy.
         if name.lowercased().hasPrefix("each") { return nil }

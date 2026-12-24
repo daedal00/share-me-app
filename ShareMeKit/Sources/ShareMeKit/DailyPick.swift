@@ -50,13 +50,14 @@ public enum DailyPick {
     /// The coming days' picks, at most one a day.
     /// - Parameters:
     ///   - candidates: everything saved, since that says what this person is into.
+    ///   - cooks: they said they save recipes, so it can be about dinner.
     ///   - leavingOut: saves with nothing to show.
     ///   - minutes: when, counted from midnight.
     ///   - offered: earlier offers, as `kept` returns them.
     ///   - hasWeekly: Thursdays belong to the weekly reminder while that's on.
     ///   - weeklyCameToday: it did, even if it has been turned off since.
     ///   - reminders: when collections have theirs. Those were asked for, so that day has no pick.
-    public static func plan(from candidates: [Rediscovery.Candidate], leavingOut: Set<UUID> = [], at minutes: Int, offered: [Offer] = [],
+    public static func plan(from candidates: [Rediscovery.Candidate], cooks: Bool = false, leavingOut: Set<UUID> = [], at minutes: Int, offered: [Offer] = [],
                             hasWeekly: Bool = false, weeklyCameToday: Bool = false, reminders: [Date] = [], now: Date = Date(),
                             calendar: Calendar = .current) -> [Choice] {
         var choices: [Choice] = []
@@ -69,7 +70,7 @@ public enum DailyPick {
             if hasWeekly, calendar.component(.weekday, from: day) == weeklyWeekday { continue }
             if reminders.contains(where: { calendar.isDate($0, inSameDayAs: day) }) { continue }
             if offered.contains(where: { $0.isOn(day, calendar) }) { continue }
-            guard let choice = choose(from: candidates, leavingOut: skipped, turn: 0, now: date, calendar: calendar) else { continue }
+            guard let choice = choose(from: candidates, cooks: cooks, leavingOut: skipped, turn: 0, now: date, calendar: calendar) else { continue }
             choices.append(choice)
             skipped.insert(choice.id)
         }
@@ -77,10 +78,10 @@ public enum DailyPick {
     }
 
     /// Something else for right now, when the one offered wasn't it.
-    public static func another(from candidates: [Rediscovery.Candidate], leavingOut: Set<UUID> = [], offered: [Offer],
+    public static func another(from candidates: [Rediscovery.Candidate], cooks: Bool = false, leavingOut: Set<UUID> = [], offered: [Offer],
                                now: Date = Date(), calendar: Calendar = .current) -> Choice? {
         let turn = offered.filter { $0.isOn(now, calendar) }.count
-        return choose(from: candidates, leavingOut: leavingOut.union(offered.map(\.id)), turn: turn, now: now, calendar: calendar)
+        return choose(from: candidates, cooks: cooks, leavingOut: leavingOut.union(offered.map(\.id)), turn: turn, now: now, calendar: calendar)
     }
 
     /// Offers that still count: made already, and not too long ago. The rest is about to be chosen again.
@@ -123,7 +124,7 @@ public enum DailyPick {
     /// Thursday. 1 is Sunday.
     public static let weeklyWeekday = 5
 
-    private static func choose(from candidates: [Rediscovery.Candidate], leavingOut: Set<UUID>, turn: Int, now: Date, calendar: Calendar) -> Choice? {
+    private static func choose(from candidates: [Rediscovery.Candidate], cooks: Bool, leavingOut: Set<UUID>, turn: Int, now: Date, calendar: Calendar) -> Choice? {
         let open = candidates.filter { !leavingOut.contains($0.id) && !hasPlan($0, now: now, calendar: calendar) }.map { item in
             var item = item
             item.openedBefore = item.openedAt // what was looked at today isn't waiting to be brought back
@@ -133,9 +134,9 @@ public enum DailyPick {
         var options: [(pick: Rediscovery.Pick, weight: Double)] = []
         for category in ItemCategory.allCases where !(category == .recipe && hasDinner) {
             let ofKind = open.filter { $0.category == category }
-            guard let pick = Rediscovery.picks(from: ofKind, now: now, calendar: calendar, limit: 1).first else { continue }
+            guard let pick = Rediscovery.picks(from: ofKind, cooks: cooks, now: now, calendar: calendar, limit: 1).first else { continue }
             let count = candidates.filter { $0.category == category }.count
-            options.append((pick, Double(count) * fit(of: category, for: pick.reason)))
+            options.append((pick, Double(count) * fit(of: category, for: pick.reason, cooks: cooks)))
         }
         // Steps of the golden ratio spread the days evenly over what's saved, without keeping count anywhere: nobody
         // gets the same kind for a week, and choosing again later the same day gives the same answer.
@@ -150,9 +151,9 @@ public enum DailyPick {
 
     /// How well a kind of thing suits the moment. Over a week, places come out about even: twice as likely on the three
     /// days around the weekend, and rare on the other four.
-    private static func fit(of category: ItemCategory, for reason: Rediscovery.Reason) -> Double {
+    private static func fit(of category: ItemCategory, for reason: Rediscovery.Reason, cooks: Bool) -> Double {
         switch category {
-        case .recipe: return reason == .tonight ? 1 : 0.25
+        case .recipe: return !cooks || reason == .tonight ? 1 : 0.25
         case .place, .trip: return reason == .weekend ? 2 : 0.25
         case .product, .idea: return 1
         }

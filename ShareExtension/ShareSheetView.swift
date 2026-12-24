@@ -2,9 +2,11 @@ import SwiftUI
 import ShareMeKit
 
 /// The sheet shown when someone shares to ShareMe: what was saved, a category they can change, and a note.
+/// Only when nothing says what it is does it ask for a name.
 struct ShareSheetView: View {
     @Bindable var model: ShareModel
     @FocusState private var noteFocused: Bool
+    @FocusState private var nameFocused: Bool
     @State private var screen = Viewport()
     @State private var picture: SharedPicture?
     /// An address that didn't lead to a picture.
@@ -34,7 +36,7 @@ struct ShareSheetView: View {
             .alert("Couldn’t Save Your Changes", isPresented: $model.changesFailed) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("The post itself is saved, but your note and category aren’t. Your iPhone may be full.")
+                Text("The post itself is saved, but what you added isn’t. Your iPhone may be full.")
             }
         }
         .sensoryFeedback(.success, trigger: model.phase) { _, new in new == .saved }
@@ -96,7 +98,8 @@ struct ShareSheetView: View {
     }
 
     private func secondLine(_ item: ParsedItem, _ glance: Glance) -> String? {
-        if glance.isLinkOnly { return model.isLooking ? nil : "\(item.category.missingPart) any time." }
+        // The question for a name says it all already.
+        if glance.isLinkOnly { return model.isLooking || model.asksName ? nil : "\(item.category.missingPart) any time." }
         let facts = Facts.found(in: item)
         if !facts.isEmpty { return facts.map { item.category == .product ? $0.value : $0.spoken }.joined(separator: " · ") }
         switch item.category {
@@ -108,7 +111,7 @@ struct ShareSheetView: View {
 
     private func details(_ item: ParsedItem) -> some View {
         VStack(alignment: .leading, spacing: 24) {
-            if !model.isLooking, ReadQuality.needsCaption(item) {
+            if !model.isLooking, !model.asksName, ReadQuality.needsCaption(item) {
                 Text("There isn’t much text with this link. To add it, open the post in \(AppInfo.name) and use a screenshot or paste the text.")
                     .font(.subheadline)
                     .foregroundStyle(Color.inkSecondary)
@@ -117,6 +120,7 @@ struct ShareSheetView: View {
                 Text("Save as").font(.headline).accessibilityAddTraits(.isHeader)
                 CategoryPicker(selection: model.category) { model.select($0) }
             }
+            if model.asksName { nameQuestion }
             VStack(alignment: .leading, spacing: 10) {
                 Text("Note").font(.headline).accessibilityAddTraits(.isHeader)
                 TextField("Note", text: $model.note, prompt: Text("Why did you save it?").foregroundStyle(Color.inkSecondary), axis: .vertical)
@@ -127,6 +131,25 @@ struct ShareSheetView: View {
         }
         .padding(.horizontal, Metrics.margin)
         .padding(.top, 20)
+        .animation(.snappy, value: model.asksName)
+    }
+
+    /// Optional, like the note.
+    private var nameQuestion: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("What is it?").font(.headline).accessibilityAddTraits(.isHeader)
+            TextField("What is it?", text: $model.name, prompt: Text("Give it a name").foregroundStyle(Color.inkSecondary))
+                .focused($nameFocused)
+                .submitLabel(.done)
+                .accessibilityIdentifier("whatIsIt")
+                .fieldStyle(isFocused: nameFocused)
+            if model.glance?.isLinkOnly == true {
+                Text("Only the link came with it. You can add the rest later in \(AppInfo.name).")
+                    .font(.footnote)
+                    .foregroundStyle(Color.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 

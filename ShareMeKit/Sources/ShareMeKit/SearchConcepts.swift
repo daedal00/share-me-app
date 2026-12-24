@@ -185,6 +185,8 @@ struct SearchConcepts {
     mirror, espejo, 거울
 
     food, comida, 음식, 먹을거
+    eat, eating, meal, lunch, comer, almuerzo, 점심
+    cook, cooking, cocinar, 요리
     recipe, receta, 레시피, 만드는 법
     breakfast, desayuno, 아침식사
     dinner, cena, 저녁메뉴
@@ -217,6 +219,7 @@ struct SearchConcepts {
     bakery, panadería, pastelería, 빵집, 베이커리
     pizza, pizzeria, pizzería, 피자
     shop, store, boutique, tienda, 가게, 매장, 상점, 소품샵, 편집샵
+    buy, buying, comprar, 쇼핑, 구매
     market, flea market, mercado, mercadillo, 시장
     vintage, second hand, secondhand, thrift, thrifted, segunda mano, 빈티지, 중고
     hotel, hostel, cabin, airbnb, cabaña, 호텔, 숙소, 펜션

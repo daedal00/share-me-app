@@ -116,7 +116,6 @@ The names are `picks`, `planning`, `catchUp`, `weeklyReminder`, `dailyPick`, `pl
 |---|---|---|
 | `instagram`, `pro` | Off until our server turns them on | On |
 | `welcomeOffer`, `suggestions`, `sharedCollections` | Off until our server turns them on | Off |
-| `interests` | Off, not finished | On |
 | Everything else | On | On |
 
 So a release build sells nothing until you set `SHAREME_API_URL` in the app and `SHAREME_FEATURES="pro=on"` on that server.
@@ -144,7 +143,7 @@ Everyone downloads the same list, without identifying themselves, and the phone 
 
 ## Free and Pro
 
-Saving, sorting, maps, Cook Mode, screenshots and a grocery list for one recipe at a time are free and unlimited. **Olmi Pro** adds a grocery list combined across recipes, ingredient scaling, and automatic Deep Read. The sales screen opens when someone taps something in Pro, and once by itself after their fifth save, never during onboarding.
+Saving, sorting, maps, Cook Mode, screenshots and a grocery list for one recipe at a time are free and unlimited. **Olmi Pro** adds a grocery list combined across recipes, ingredient scaling, and automatic Deep Read. The sales screen opens only when someone taps something in Pro, or its row in Settings.
 
 ## Tests
 

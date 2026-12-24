@@ -64,9 +64,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Together they run every test: the pictures are the UI tests called testDesign, the rest is everything else.
-          - { part: pictures, choose: -only-testing }
-          - { part: everything else, choose: -skip-testing }
+          # Together they run every test. ci/ui_test_parts.py says which part runs what.
+          - { part: pictures-1 }
+          - { part: pictures-2 }
+          - { part: rest-1, release: true }
+          - { part: rest-2 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Select newest Xcode
@@ -106,12 +108,23 @@ jobs:
           set -o pipefail
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
           xcrun simctl launch "${{ steps.sim.outputs.udid }}" com.apple.Preferences
-          PARTS=$(sed -nE 's#^ *func (testDesign[A-Za-z]*)\(.*#${{ matrix.choose }}:ShareMeUITests/ShareMeUITests/\1#p' ShareMeUITests/ShareMeUITests.swift)
+          PARTS=$(python3 ci/ui_test_parts.py ${{ matrix.part }})
           [ -n "$PARTS" ]
+          # A test that hangs fails after ten minutes and says where it stood, instead of using up the job's hour.
           xcodebuild test-without-building $PARTS -project ShareMe.xcodeproj -scheme ShareMe \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log | grep -E "error|Test Case|passed|failed|\*\*" || true
           grep -q "TEST EXECUTE SUCCEEDED" test.log
+      # What goes to the App Store is built differently: optimised, for a real iPhone, without the debug code and pictures.
+      - name: Release build for an iPhone
+        if: matrix.release && !cancelled()
+        run: |
+          set -o pipefail
+          xcodebuild build -project ShareMe.xcodeproj -scheme ShareMe -configuration Release \
+            -destination "generic/platform=iOS" -derivedDataPath build-release \
+            CODE_SIGNING_ALLOWED=NO | tee release.log | grep -E "error:|warning: .*ShareMe|\*\*" || true
+          grep -q "BUILD SUCCEEDED" release.log
       - name: Show what failing tests did
         if: failure()
         run: |

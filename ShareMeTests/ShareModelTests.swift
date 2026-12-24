@@ -42,6 +42,38 @@ final class ShareModelTests: XCTestCase {
         XCTAssertNil(entry?.parsed, "the app reads it")
     }
 
+    func testAsksWhatItIsOnlyWhenNothingSaysSo() async {
+        let reel = ShareInput(url: URL(string: "https://www.instagram.com/reel/C5one/"))
+        let nameless = model
+        XCTAssertFalse(nameless.asksName)
+        await nameless.save(reel)
+        XCTAssertTrue(nameless.asksName, "the page couldn’t be reached")
+        nameless.name = " Red nails\n"
+        nameless.select(.product)
+        XCTAssertTrue(nameless.asksName)
+        nameless.done()
+        XCTAssertEqual(inbox.entries().first?.name, "Red nails")
+
+        let captioned = model
+        await captioned.save(ShareInput(url: reel.url, text: "Cherry nails for spring"))
+        XCTAssertFalse(captioned.asksName)
+        web.page = Sample.recipePage
+        let read = model
+        await read.save(input)
+        XCTAssertFalse(read.asksName)
+    }
+
+    /// The question never comes up while the page may still answer it, and Done never waits for an answer.
+    func testDoneWithoutAnAnswer() async {
+        let waiting = model
+        let saving = await startSaving(waiting)
+        XCTAssertFalse(waiting.asksName)
+        waiting.done()
+        await saving.value
+        XCTAssertEqual(inbox.entries().count, 1)
+        XCTAssertNil(inbox.entries().first?.name)
+    }
+
     func testUnreachedPageIsLeftForTheApp() async {
         let model = model
         await model.save(input)
@@ -108,6 +140,24 @@ final class ShareModelTests: XCTestCase {
         let item = NSExtensionItem()
         item.attachments = providers
         return item
+    }
+
+    /// The system's text reader can stall. Nobody waits for it longer than its limit, and a late answer changes nothing.
+    func testReadingThatStallsIsGivenUp() async {
+        let late = DispatchSemaphore(value: 0), started = Date()
+        var gaveUp = false
+        let stalled = await FirstAnswer<String>.within(0.2, orElse: { gaveUp = true }) {
+            late.wait()
+            return "too late"
+        }
+        XCTAssertNil(stalled)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+        late.signal()
+        for _ in 0..<50 where !gaveUp { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(gaveUp)
+
+        let quick = await FirstAnswer<String>.within(30, orElse: { XCTFail("it answered") }) { "Lemon bars" }
+        XCTAssertEqual(quick, "Lemon bars")
     }
 
     /// Much the way Photos hands one over.

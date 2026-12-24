@@ -381,12 +381,8 @@ struct CollectionPage: View {
     /// Quicker than one at a time, when all of them were just added.
     private func haveAll() {
         let wanted = collection.saves(without: undoableDelete.pending?.id).filter { !$0.isDone(in: collection) }
-        let before = wanted.map { (item: $0, ticks: $0.ticks) }
-        withAnimation(reduceMotion ? Feel.calm : .snappy) { for item in wanted { item.markDone(true, in: collection) } }
-        undoableDelete.offer("Marked \(wanted.count) as \(style.doneWord.label)", in: context) { [collection] in
-            // Not one that was changed again since.
-            for (item, ticks) in before where !item.isDeleted && item.modelContext != nil && item.isDone(in: collection) { item.ticks = ticks }
-        }
+        let takeBack = withAnimation(reduceMotion ? Feel.calm : .snappy) { collection.markDone(wanted) }
+        undoableDelete.offer("Marked \(wanted.count) as \(style.doneWord.label)", in: context) { takeBack() }
     }
 
     private func addPictures() {

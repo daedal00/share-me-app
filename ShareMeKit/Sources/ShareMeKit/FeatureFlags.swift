@@ -26,8 +26,7 @@ public enum Feature: String, CaseIterable, Sendable {
     public func isOnByDefault(in build: AppBuild) -> Bool {
         switch self {
         case .suggestions, .welcomeOffer, .sharedCollections: return false
-        // `interests` is new, and only for testers so far.
-        case .instagram, .pro, .interests: return build == .development
+        case .instagram, .pro: return build == .development
         default: return true
         }
     }

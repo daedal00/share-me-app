@@ -39,14 +39,38 @@ public enum DateSection: Hashable, Sendable, Identifiable {
     public static func group<T>(_ items: [T], now: Date = Date(), calendar: Calendar = .current,
                                 date: (T) -> Date) -> [(section: DateSection, items: [T])] {
         var result: [(section: DateSection, items: [T])] = []
+        let today = calendar.startOfDay(for: now)
+        // Neighbors are nearly always in the same section, and comparing two dates is far quicker than asking the calendar.
+        var span: Range<Date>?
         for item in items {
-            let section = of(date(item), now: now, calendar: calendar)
+            let date = date(item)
+            if span?.contains(date) == true {
+                result[result.count - 1].items.append(item)
+                continue
+            }
+            let section = of(date, now: now, calendar: calendar)
             if result.last?.section == section {
                 result[result.count - 1].items.append(item)
             } else {
                 result.append((section, [item]))
             }
+            span = section.span(around: date, today: today, calendar: calendar)
         }
         return result
+    }
+
+    /// Dates that are surely in this section too. Not all of them: days count from today, so a week can begin in another month.
+    private func span(around date: Date, today: Date, calendar: Calendar) -> Range<Date>? {
+        func morning(_ daysAgo: Int) -> Date? { calendar.date(byAdding: .day, value: -daysAgo, to: today).map(calendar.startOfDay) }
+        switch self {
+        case .today: return today..<max(date, today).addingTimeInterval(1)
+        case .yesterday: return morning(1).map { $0..<today }
+        case .thisWeek:
+            guard let first = morning(6), let end = morning(1) else { return nil }
+            return first..<end
+        case .thisMonth, .month:
+            guard let month = calendar.dateInterval(of: .month, for: date), let week = morning(6), month.start < week else { return nil }
+            return month.start..<min(month.end, week)
+        }
     }
 }

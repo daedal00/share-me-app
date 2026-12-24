@@ -106,7 +106,10 @@ struct RootView: View {
         .onAppear {
             router.context = context
             processor.drain(into: context)
-            sharePreview?.onFinish = { sharePreview = nil }
+            sharePreview?.onFinish = {
+                sharePreview = nil
+                processor.drain(into: context)
+            }
             sharePreview?.onCancel = { sharePreview = nil }
         }
         .task {
@@ -127,7 +130,7 @@ struct RootView: View {
             Text("Your latest changes aren’t stored yet. Your iPhone may be full. Free up some space, then come back: \(AppInfo.name) tries again when you open it. Until then, don’t close it in the app switcher.")
         }
         .preferredColorScheme(AppConfig.hasArgument("-forceDarkMode") ? .dark : nil)
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase) { before, phase in
             switch phase {
             case .active:
                 processor.resume()
@@ -136,8 +139,9 @@ struct RootView: View {
                 DailyAlerts.clearDelivered()
                 CollectionAlerts.refresh(in: context)
                 Task {
+                    let known = Features.shared.set
                     await Features.shared.refresh()
-                    CollectionAlerts.refresh(in: context)
+                    if Features.shared.set != known { CollectionAlerts.refresh(in: context) }
                     await suggestions.refresh()
                     await shared.opened()
                 }
@@ -145,14 +149,17 @@ struct RootView: View {
                 // The app can be closed from here without going to the background first.
                 processor.pause()
                 saver.save(context)
-                CollectionAlerts.refresh(in: context)
+                // On the way back in, that's done once it's active.
+                if before == .active { CollectionAlerts.refresh(in: context) }
             case .background:
                 processor.pause()
+                let isDeleting = undoableDelete.pending != nil || undoableDelete.pendingCollection != nil
                 undoableDelete.commit(in: context)
                 saver.save(context)
                 // One may have come while the app was open.
                 DailyAlerts.clearDelivered()
-                CollectionAlerts.refresh(in: context)
+                // Done a moment ago, unless something is gone for good only now.
+                if before == .active || isDeleting { CollectionAlerts.refresh(in: context) }
                 Reminders.iOSAsked = false
                 Task { await Reminders.refreshWeekly(in: context) }
             default: break
@@ -170,6 +177,12 @@ enum SharePreview {
     @MainActor
     static func fromLaunchArguments() -> ShareModel? {
         guard AppConfig.hasArgument("-previewShareSheet") else { return nil }
+        // Nothing can be read, so all there is to go by is the link. Done puts it in the library.
+        if AppConfig.hasArgument("-onlyALink") {
+            let model = ShareModel(inbox: AppConfig.inbox, pipeline: ExtractionPipeline(fetcher: nil))
+            Task { await model.save(ShareInput(url: URL(string: "https://www.instagram.com/reel/C5three/"))) }
+            return model
+        }
         let model = ShareModel()
         model.preview = SampleData.items.first { $0.category == .idea }
         if AppConfig.hasArgument("-showcase") { model.preview?.imageURL = URL(string: "sample:nails") }

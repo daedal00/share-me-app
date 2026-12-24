@@ -16,6 +16,7 @@
 		04D55A17481C25EC49F93E29 /* Sample-nail-aura.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0A024C7682542F02DDD0C216 /* Sample-nail-aura.jpg */; };
 		0530ED99667DC6C10F51EAEF /* ShareSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3455BE0FD355E0CD178D182 /* ShareSheetView.swift */; };
 		089DBB158E29B4A9B7FF2DCB /* Sample-card-bora.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 6411A00887F03D87B2DA077B /* Sample-card-bora.jpg */; };
+		09AFFF7F82C9E3DBCF6242D9 /* LibraryWork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8724AE076C564FF9F883A3A6 /* LibraryWork.swift */; };
 		0C6EE4683EC1AE9493487170 /* LinkOnlySection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99E66D038F96B00BF674CC8A /* LinkOnlySection.swift */; };
 		0CF0ECE221FFBA7C3B14AA01 /* Sample-nail-check.jpg in Resources */ = {isa = PBXBuildFile; fileRef = E59DFA619447CB3AC067D3A2 /* Sample-nail-check.jpg */; };
 		116E7EE6EECDDD9AC585E500 /* Sample-coast.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 2C7EECB83B106E5656E08E68 /* Sample-coast.jpg */; };
@@ -70,6 +71,7 @@
 		6D3091CFEE1D28006C3C27D2 /* GroceryEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 348023B7FDCC451DAAC7C4D4 /* GroceryEntry.swift */; };
 		6D918F5DDDDA2EE6BDFCB520 /* Sample-pier.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 7943735495841FFA0524F5BE /* Sample-pier.jpg */; };
 		6F9648B7A61B87DDDEAD24C1 /* AddCaptionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92BD09D9603D5F126AA46553 /* AddCaptionCard.swift */; };
+		715D5A1DF88275A501F12028 /* Kept.swift in Sources */ = {isa = PBXBuildFile; fileRef = D976DFAEB1C0D22DBB724330 /* Kept.swift */; };
 		73415C919177479F64764DB9 /* Sample-card-haru.jpg in Resources */ = {isa = PBXBuildFile; fileRef = F6A16DCDE877C85DD3873A22 /* Sample-card-haru.jpg */; };
 		73E3A520F3D7446A88A6EAD6 /* CollectionTicksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC1F87DABAE632B90946C3D5 /* CollectionTicksTests.swift */; };
 		752215BF3899277611747E38 /* ClockStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C432D789F3E2615EDFC0385 /* ClockStyle.swift */; };
@@ -103,7 +105,6 @@
 		A1EBE85B3E6DCC9A1F2B0892 /* DeepReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CAAC6A759DFF7B8A0325B11 /* DeepReader.swift */; };
 		A7466525787C2170DC801130 /* SuggestionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52A389E3F3605ABBE3B549FD /* SuggestionStore.swift */; };
 		A7D4C959991CFCCC237209ED /* ShareMeKit in Frameworks */ = {isa = PBXBuildFile; productRef = 6EDCEEB858D18E565D39852F /* ShareMeKit */; };
-		AA0CCCD24178D0E23714B981 /* SalesPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00258F1F394021478B11BC0B /* SalesPrompt.swift */; };
 		AADCF0EF1DA707D813A29556 /* ScreenshotReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30F28847F71D74D8E2FA5332 /* ScreenshotReader.swift */; };
 		AB2FA8E86986C5BDFDC359E1 /* Sample-nail-daisy.jpg in Resources */ = {isa = PBXBuildFile; fileRef = D8D4B72F91AC72EAA4C95333 /* Sample-nail-daisy.jpg */; };
 		ACB73FB5659141723B05F605 /* HomeTop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9984FA22043A6D6E914FE634 /* HomeTop.swift */; };
@@ -134,11 +135,14 @@
 		DFABB9AEFE516DDFF4348185 /* Sample-card-jae.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 98B48F3CFB409C6692821E4D /* Sample-card-jae.jpg */; };
 		E1902E08795D05F64C16D480 /* PictureImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = D206E83D460A50A0C5A69830 /* PictureImport.swift */; };
 		E6949F0DAD9D94B4DE2E78AE /* Sample-nail-red.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 98BE04349632309C02C345E6 /* Sample-nail-red.jpg */; };
+		E927DC4A58729DA4AACEC7AE /* PaywallSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 920960F1C12718765CEF262A /* PaywallSheet.swift */; };
 		EF21F7DFA26EE84957C76F70 /* Sample-redwoods.jpg in Resources */ = {isa = PBXBuildFile; fileRef = A69A6C00DC40584CBDE214B6 /* Sample-redwoods.jpg */; };
 		F04F4E0EBC45DD438FF29E0F /* LookViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CBE2147F84BF0B7029444B2 /* LookViewer.swift */; };
 		F234116184B69F5B20AFC11A /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 521124BAF40692FD4C9BBD96 /* Theme.swift */; };
 		F6A079A0B4ACE651CB98C004 /* CategorySections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EE1AA4139332E45C89A2E44 /* CategorySections.swift */; };
 		F9A3976EAC632558A490DF9E /* ShareModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB7E82722099A14A38B04C99 /* ShareModelTests.swift */; };
+		FBD4CFB3792A79E8101B2D40 /* HomeContents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4A7AC6595683EE904706EAB /* HomeContents.swift */; };
+		FC174EA789B7A5482B31FD90 /* LargeLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F223560515B24E01F74E61E /* LargeLibraryTests.swift */; };
 		FD2E32DF2B91FEDBC6F83F0A /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BAC4C0A76EC87489EF095A0 /* OnboardingView.swift */; };
 		FE21D52595B58B53C5A7FAD5 /* SharedCollections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B4F2DD2F5040D4278454BBA /* SharedCollections.swift */; };
 /* End PBXBuildFile section */
@@ -182,7 +186,6 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		00258F1F394021478B11BC0B /* SalesPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SalesPrompt.swift; sourceTree = "<group>"; };
 		01DA00B95003A13E8093A09C /* CollectionAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionAlerts.swift; sourceTree = "<group>"; };
 		03CC8DFC731E6D930B66BA36 /* CollectionsOnHome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionsOnHome.swift; sourceTree = "<group>"; };
 		049128AE62B66135F0CA5A43 /* SavedHero.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedHero.swift; sourceTree = "<group>"; };
@@ -194,6 +197,7 @@
 		0A024C7682542F02DDD0C216 /* Sample-nail-aura.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-nail-aura.jpg"; sourceTree = "<group>"; };
 		0BAC4C0A76EC87489EF095A0 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		0BEA8914F781B8651F60C58A /* Sample-card-doha.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-card-doha.jpg"; sourceTree = "<group>"; };
+		0F223560515B24E01F74E61E /* LargeLibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LargeLibraryTests.swift; sourceTree = "<group>"; };
 		0F87B3C58B55762DF1736740 /* PaywallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallView.swift; sourceTree = "<group>"; };
 		14A2A7F0B23F49F238927F55 /* DailyAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyAlerts.swift; sourceTree = "<group>"; };
 		1C34786A7126B4037A91A854 /* GroceryListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroceryListView.swift; sourceTree = "<group>"; };
@@ -250,10 +254,12 @@
 		7FAD181E1E5AAE1100D6F75E /* AddLinkSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddLinkSheet.swift; sourceTree = "<group>"; };
 		8238EAE8F9DB77DA5EEDC5FB /* Sample-cafe.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-cafe.jpg"; sourceTree = "<group>"; };
 		84D5CCF5416283E1180D1ADE /* SharedKeychainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedKeychainTests.swift; sourceTree = "<group>"; };
+		8724AE076C564FF9F883A3A6 /* LibraryWork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryWork.swift; sourceTree = "<group>"; };
 		89D211A3B82BCE4C0467D2FA /* NetworkStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkStatus.swift; sourceTree = "<group>"; };
 		8BD05CF410F5CB63F0650949 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
 		8DEC331AB2F5066C111D00D1 /* Features.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features.swift; sourceTree = "<group>"; };
 		8F113C49A88AE12419695578 /* SampleData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleData.swift; sourceTree = "<group>"; };
+		920960F1C12718765CEF262A /* PaywallSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallSheet.swift; sourceTree = "<group>"; };
 		92BD09D9603D5F126AA46553 /* AddCaptionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddCaptionCard.swift; sourceTree = "<group>"; };
 		936538E92AB6EFC6E4D26F52 /* LibrarySearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySearch.swift; sourceTree = "<group>"; };
 		960AC71A9456CC3F217F7011 /* ItemHero.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemHero.swift; sourceTree = "<group>"; };
@@ -275,6 +281,7 @@
 		B30F3C65D9296AA84EBC293A /* Sample-nail-gold.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-nail-gold.jpg"; sourceTree = "<group>"; };
 		B3455BE0FD355E0CD178D182 /* ShareSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSheetView.swift; sourceTree = "<group>"; };
 		B3E7FC3A77E2D1548555BA58 /* SuggestionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionCard.swift; sourceTree = "<group>"; };
+		B4A7AC6595683EE904706EAB /* HomeContents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeContents.swift; sourceTree = "<group>"; };
 		B50AFE5AFDC6F6164D58F14C /* RecipeEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecipeEditor.swift; sourceTree = "<group>"; };
 		B6899C07B76E30FA7CE700C4 /* InboxProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxProcessor.swift; sourceTree = "<group>"; };
 		B7640B4AA46C8D74CD40932D /* ShareMeKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ShareMeKit; path = ShareMeKit; sourceTree = SOURCE_ROOT; };
@@ -296,6 +303,7 @@
 		D4DBECA4DD812F5877C8E2AD /* ShareMeUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ShareMeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D8A173BEB6F54B3F35C1B993 /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
 		D8D4B72F91AC72EAA4C95333 /* Sample-nail-daisy.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-nail-daisy.jpg"; sourceTree = "<group>"; };
+		D976DFAEB1C0D22DBB724330 /* Kept.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kept.swift; sourceTree = "<group>"; };
 		D9EE7EC688FEF630D4DDB6B5 /* LibrarySaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySaver.swift; sourceTree = "<group>"; };
 		DB1750A26C0EAC67F124614E /* LibraryUnavailableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryUnavailableView.swift; sourceTree = "<group>"; };
 		DC1F87DABAE632B90946C3D5 /* CollectionTicksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionTicksTests.swift; sourceTree = "<group>"; };
@@ -515,9 +523,11 @@
 				605622570CD5EB0AA04E1C0D /* ImageStore.swift */,
 				B6899C07B76E30FA7CE700C4 /* InboxProcessor.swift */,
 				A8FD8D33AFDDAD6B7C4AFF09 /* InstagramInbox.swift */,
+				D976DFAEB1C0D22DBB724330 /* Kept.swift */,
 				36BE198BCEBD53773EC5768C /* Keychain.swift */,
 				D9EE7EC688FEF630D4DDB6B5 /* LibrarySaver.swift */,
 				936538E92AB6EFC6E4D26F52 /* LibrarySearch.swift */,
+				8724AE076C564FF9F883A3A6 /* LibraryWork.swift */,
 				89D211A3B82BCE4C0467D2FA /* NetworkStatus.swift */,
 				D206E83D460A50A0C5A69830 /* PictureImport.swift */,
 				4D5B82E3D73A7FFE642F1E05 /* ProStore.swift */,
@@ -546,15 +556,16 @@
 				69C9FBCBB4F80F7974FB1AA5 /* ConnectInstagramView.swift */,
 				47A90B1867FC0366501A51E0 /* DailyPickViews.swift */,
 				1C34786A7126B4037A91A854 /* GroceryListView.swift */,
+				B4A7AC6595683EE904706EAB /* HomeContents.swift */,
 				9984FA22043A6D6E914FE634 /* HomeTop.swift */,
 				EDC40BC8FD46AAE43A77E198 /* LibraryComponents.swift */,
 				DB1750A26C0EAC67F124614E /* LibraryUnavailableView.swift */,
 				E691F9D8CEC6307A34CC8BBB /* LibraryView.swift */,
 				2262A910BDCD56B355717C8A /* MoreLikeThis.swift */,
+				920960F1C12718765CEF262A /* PaywallSheet.swift */,
 				0F87B3C58B55762DF1736740 /* PaywallView.swift */,
 				4BD0E81E4F92EC9BE7E6ED04 /* PlanMenu.swift */,
 				43B69A4944B487C11B5A30C8 /* PostPlayer.swift */,
-				00258F1F394021478B11BC0B /* SalesPrompt.swift */,
 				5CE682953E5482B28157C2F2 /* SearchView.swift */,
 				BD08D18CDF459365C367BC33 /* SettingsView.swift */,
 				B3E7FC3A77E2D1548555BA58 /* SuggestionCard.swift */,
@@ -618,6 +629,7 @@
 				DC1F87DABAE632B90946C3D5 /* CollectionTicksTests.swift */,
 				B87180D8AFDA6FDC0540E380 /* DailyAlertsTests.swift */,
 				BD211C057F493E2A08D2A997 /* InboxProcessorTests.swift */,
+				0F223560515B24E01F74E61E /* LargeLibraryTests.swift */,
 				BDBB0CF3D6CE9A22A74277D2 /* LibraryStoreTests.swift */,
 				84D5CCF5416283E1180D1ADE /* SharedKeychainTests.swift */,
 				FB7E82722099A14A38B04C99 /* ShareModelTests.swift */,
@@ -875,6 +887,7 @@
 				6D3091CFEE1D28006C3C27D2 /* GroceryEntry.swift in Sources */,
 				4DAA2CB71A80A6A212880389 /* GroceryListView.swift in Sources */,
 				35291AA43E1823DD4773766D /* HeroView.swift in Sources */,
+				FBD4CFB3792A79E8101B2D40 /* HomeContents.swift in Sources */,
 				ACB73FB5659141723B05F605 /* HomeTop.swift in Sources */,
 				BA4316E8CC0F987988F68647 /* ImageStore.swift in Sources */,
 				21DD5E6E48DA8934E552C2E9 /* InboxProcessor.swift in Sources */,
@@ -883,6 +896,7 @@
 				64A98D587D6D284042F6AC08 /* ItemCollection.swift in Sources */,
 				1FAD3973C792930F18A96E11 /* ItemDetailView.swift in Sources */,
 				37E45CEEA6981CBCCD93117C /* ItemHero.swift in Sources */,
+				715D5A1DF88275A501F12028 /* Kept.swift in Sources */,
 				BCE3F1C734D065CA1472A109 /* Keychain.swift in Sources */,
 				9A8C2734B0426318A281A273 /* LibraryComponents.swift in Sources */,
 				D2EBB43920BA2FCE77BD88F7 /* LibrarySaver.swift in Sources */,
@@ -890,6 +904,7 @@
 				369372BBF310E66039ED46E9 /* LibrarySearch.swift in Sources */,
 				4F6CD7826CD012EC98E28387 /* LibraryUnavailableView.swift in Sources */,
 				DA929976AE29443C27AD5116 /* LibraryView.swift in Sources */,
+				09AFFF7F82C9E3DBCF6242D9 /* LibraryWork.swift in Sources */,
 				0C6EE4683EC1AE9493487170 /* LinkOnlySection.swift in Sources */,
 				F04F4E0EBC45DD438FF29E0F /* LookViewer.swift in Sources */,
 				3A77200B5D324D3DB34812D6 /* MoreLikeThis.swift in Sources */,
@@ -897,6 +912,7 @@
 				C3F4EA245639C216814D46E3 /* NetworkStatus.swift in Sources */,
 				41060C54DFB8D349CA64CB99 /* OlmiSeal.swift in Sources */,
 				FD2E32DF2B91FEDBC6F83F0A /* OnboardingView.swift in Sources */,
+				E927DC4A58729DA4AACEC7AE /* PaywallSheet.swift in Sources */,
 				ADAED43FA1B86F29AB71F3A0 /* PaywallView.swift in Sources */,
 				E1902E08795D05F64C16D480 /* PictureImport.swift in Sources */,
 				D65626B1ED53DDED1ED60F83 /* PlanMenu.swift in Sources */,
@@ -905,7 +921,6 @@
 				027A116D1804774065DC734A /* RecipeEditor.swift in Sources */,
 				24D02389EE80C1AD3AB527D9 /* Reminders.swift in Sources */,
 				DF2CBC5D6842DD10E791D7DF /* RemindersExporter.swift in Sources */,
-				AA0CCCD24178D0E23714B981 /* SalesPrompt.swift in Sources */,
 				8207A7BE150275ABCEE48CC3 /* SampleData.swift in Sources */,
 				03E15ED0FBFA7CC32A2A02F2 /* SavePicker.swift in Sources */,
 				17FBF5CCF503D600ACAC9416 /* SavedHero.swift in Sources */,
@@ -937,6 +952,7 @@
 				73E3A520F3D7446A88A6EAD6 /* CollectionTicksTests.swift in Sources */,
 				20E104161A0F390139110214 /* DailyAlertsTests.swift in Sources */,
 				6173B7F5F7D1C0C9239DD33D /* InboxProcessorTests.swift in Sources */,
+				FC174EA789B7A5482B31FD90 /* LargeLibraryTests.swift in Sources */,
 				79691ED7ED57A4342665C25C /* LibraryStoreTests.swift in Sources */,
 				F9A3976EAC632558A490DF9E /* ShareModelTests.swift in Sources */,
 				B58936F7ACEF8DA21B348E84 /* SharedKeychainTests.swift in Sources */,
@@ -981,7 +997,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID).ShareExtension";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -997,7 +1013,6 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "$(APP_DISPLAY_NAME)";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1005,7 +1020,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID)";
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -1022,7 +1037,6 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "$(APP_DISPLAY_NAME)";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1030,7 +1044,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID)";
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -1151,7 +1165,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID).ShareExtension";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};

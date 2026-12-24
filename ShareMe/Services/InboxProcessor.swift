@@ -58,7 +58,7 @@ final class InboxProcessor {
         inbox.removeStrayPictures()
         var entries = inbox.entries()
         // If the library can't be read, everything would look new and be saved twice.
-        guard !entries.isEmpty, let library = try? context.fetch(FetchDescriptor<Item>()) else { return }
+        guard !entries.isEmpty, let library = try? context.saves() else { return }
         var byID = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let posts: [(String, Item)] = library.compactMap { item in PostIdentity.key(for: item.sourceURL).map { ($0, item) } }
         var byPost = Dictionary(posts, uniquingKeysWith: { first, _ in first })
@@ -67,12 +67,14 @@ final class InboxProcessor {
         /// Shares whose picture couldn't be copied. They wait in the inbox, whole, for the next time.
         var held = Set<UUID>()
 
+        let collections = (try? context.fetch(FetchDescriptor<ItemCollection>())) ?? []
         for entry in entries where unsaved[entry.id] != entry {
             // A short link the extension has already followed is known by the post it led to.
             let post = PostIdentity.key(for: entry.parsed?.sourceURL ?? entry.input.url)
             if let item = byID[entry.id] {
                 // The app got here before the share sheet was done.
                 Self.addNote(entry.note, to: item)
+                if let name = entry.name, !item.titleIsEdited { item.rename(to: name) }
                 // The words in a picture are read after it's saved, and may have a link among them. The picture stays.
                 let link = item.sourceURL == nil ? entry.input.url : nil
                 if let link { item.sourceURLString = link.absoluteString }
@@ -85,7 +87,7 @@ final class InboxProcessor {
                 if let category = entry.categoryOverride, !item.categoryIsChosen { move(item, to: category, in: context) }
             } else if let item = post.flatMap({ byPost[$0] }) ?? entry.reelID.flatMap({ byReel[$0] }) {
                 item.reelID = item.reelID ?? entry.reelID
-                saveAgain(item, input: entry.input, note: entry.note, category: entry.categoryOverride, at: entry.createdAt, in: context)
+                saveAgain(item, input: entry.input, note: entry.note, name: entry.name, category: entry.categoryOverride, at: entry.createdAt, in: context)
             } else {
                 let hasPicture: Bool
                 do { hasPicture = try copyPicture(of: entry) } catch {
@@ -96,8 +98,7 @@ final class InboxProcessor {
                 let made = Self.item(from: entry)
                 if hasPicture { made.item.imageURLString = Item.ownPicture }
                 context.insert(made.item)
-                if let id = entry.collectionID, let collection = Self.collection(id, in: context) { made.item.file(in: collection) }
-                Self.count(made.item)
+                if let id = entry.collectionID, let collection = collections.first(where: { $0.id == id }) { made.item.file(in: collection) }
                 new.append(made)
                 byID[entry.id] = made.item
                 if let post { byPost[post] = made.item }
@@ -112,28 +113,20 @@ final class InboxProcessor {
             unsaved = [:]
         }
         // Even a parse made in the extension gets a second, deeper pass (Apple Intelligence, geocoding).
-        for (item, isRead) in new {
-            // Still new after crashing the app: the library couldn't be saved, so it came from the inbox again.
-            guard attempts.plan(for: [item.id]).givenUp.isEmpty else {
-                item.status = .parsed
-                continue
-            }
+        // Still new after crashing the app: the library couldn't be saved, so it came from the inbox again.
+        let givenUp = Set(attempts.plan(for: new.map(\.item.id)).givenUp)
+        for (item, _) in new where givenUp.contains(item.id) { item.status = .parsed }
+        let toRead = new.filter { !givenUp.contains($0.item.id) }
+        attempts.began(toRead.map(\.item.id))
+        for (item, isRead) in toRead {
             process(item, alreadyRead: isRead, isGuess: true, in: context)
         }
-    }
-
-    private static func collection(_ id: UUID, in context: ModelContext) -> ItemCollection? {
-        (try? context.fetch(FetchDescriptor<ItemCollection>()))?.first { $0.id == id }
     }
 
     private func copyPicture(of entry: InboxEntry) throws -> Bool {
         guard let picture = try inbox.picture(for: entry) else { return false }
         try pictures.keep(picture, for: entry.id)
         return true
-    }
-
-    private static func count(_ item: Item) {
-        if !PracticeSave.matches(item.rawText) { AppConfig.savesMade += 1 }
     }
 
     private static func title(for entry: InboxEntry, link: URL?) -> String {
@@ -148,6 +141,8 @@ final class InboxProcessor {
                         platform: entry.platform ?? SourcePlatform.detect(from: link),
                         title: title(for: entry, link: link), sourceURL: link, note: entry.note)
         item.reelID = entry.reelID
+        // Reading it later doesn't replace what they called it.
+        if let name = entry.name { item.rename(to: name) }
         item.categoryIsChosen = entry.categoryOverride != nil
         guard let parsed = entry.parsed else {
             item.rawText = entry.input.text ?? ""
@@ -165,7 +160,7 @@ final class InboxProcessor {
     /// Picks up items that were still being read when the app was last closed, except any that keep crashing it.
     private func resumeInterrupted(in context: ModelContext) {
         let pending = ItemStatus.pending.rawValue
-        let waiting = (try? context.fetch(FetchDescriptor<Item>(predicate: #Predicate { $0.statusRaw == pending }))) ?? []
+        let waiting = (try? context.saves(FetchDescriptor(predicate: #Predicate<Item> { $0.statusRaw == pending }))) ?? []
         read(waiting, in: context)
     }
 
@@ -173,8 +168,8 @@ final class InboxProcessor {
     private func readUnreached(in context: ModelContext) {
         guard network.isOnline, inFlight.isEmpty, !isRetrying else { return }
         let failed = ItemStatus.failed.rawValue
-        let unread = (try? context.fetch(FetchDescriptor<Item>(predicate: #Predicate { $0.statusRaw == failed },
-                                                               sortBy: [SortDescriptor(\Item.createdAt, order: .reverse)]))) ?? []
+        let unread = (try? context.saves(FetchDescriptor(predicate: #Predicate<Item> { $0.statusRaw == failed },
+                                                        sortBy: [SortDescriptor(\Item.createdAt, order: .reverse)]))) ?? []
         let due = unread.filter { ReadRetry.isDue(failures: $0.readFailures, lastTried: $0.readFailedAt, now: .now) }
         read(Array(due.prefix(ReadRetry.batch)), in: context)
     }
@@ -187,6 +182,7 @@ final class InboxProcessor {
         let givenUp = plan.givenUp.compactMap { items[$0] }
         for item in givenUp { item.status = .parsed } // a plain saved link, which isn't picked up again
         if !givenUp.isEmpty, saver.save(context) { for item in givenUp { attempts.ended(item.id) } }
+        attempts.began(plan.together)
         for item in plan.together.compactMap({ items[$0] }) { process(item, in: context) }
         let suspects = plan.oneByOne.compactMap { items[$0] }
         guard !suspects.isEmpty, !isRetrying else { return }
@@ -249,7 +245,6 @@ final class InboxProcessor {
                 return nil
             }
         }
-        Self.count(item)
         process(item, in: context)
         return item
     }
@@ -296,7 +291,8 @@ final class InboxProcessor {
     func readWaiting(except: UUID? = nil, in context: ModelContext) {
         let ids = waiting.subtracting([except].compactMap { $0 })
         waiting = []
-        for item in (try? context.fetch(FetchDescriptor<Item>())) ?? [] where ids.contains(item.id) && item.status != .pending {
+        guard !ids.isEmpty else { return }
+        for item in (try? context.saves()) ?? [] where ids.contains(item.id) && item.status != .pending {
             // One whose link hasn't been reached still needs that too.
             process(item, alreadyRead: item.status == .parsed, in: context)
         }
@@ -305,7 +301,12 @@ final class InboxProcessor {
     /// The same post shared twice is one item, not two.
     private static func existing(_ url: URL?, in context: ModelContext, where isWanted: (Item) -> Bool = { _ in true }) -> Item? {
         guard let key = PostIdentity.key(for: url) else { return nil }
-        return (try? context.fetch(FetchDescriptor<Item>()))?.first { PostIdentity.key(for: $0.sourceURL) == key && isWanted($0) }
+        // The store finds the few it could be. Going through the whole library here would add up when hundreds come together.
+        var few: [Item]?
+        if let part = PostIdentity.commonPart(of: url) {
+            few = try? context.saves(FetchDescriptor(predicate: #Predicate<Item> { $0.sourceURLString?.localizedStandardContains(part) == true }))
+        }
+        return (few ?? (try? context.saves()))?.first { PostIdentity.key(for: $0.sourceURL) == key && isWanted($0) }
     }
 
     /// The item already here for the post a short link turned out to lead to. Nil if the new one has been
@@ -320,12 +321,16 @@ final class InboxProcessor {
         return existing(url, in: context) { $0.id != id && $0.id != UndoableDelete.pendingID }
     }
 
-    private func saveAgain(_ item: Item, input: ShareInput, note: String?, category: ItemCategory?, at date: Date, in context: ModelContext) {
+    private func saveAgain(_ item: Item, input: ShareInput, note: String?, name: String? = nil, category: ItemCategory?, at date: Date, in context: ModelContext) {
         // Just deleted, and wanted after all.
         if undoableDelete?.pending?.id == item.id { undoableDelete?.undo() }
         item.createdAt = max(item.createdAt, date)
         item.restingUntil = nil
         Self.addNote(note, to: item)
+        if let name, name != item.title {
+            // Two names of their own: neither is lost.
+            if item.titleIsEdited { Self.addNote(name, to: item) } else { item.rename(to: name) }
+        }
         var needsReading = item.status == .failed
         // Sent from Instagram without its link the first time.
         if item.sourceURL == nil, let url = input.url {
