@@ -107,15 +107,25 @@ struct ShareSheetView: View {
     private func words(_ look: HeroLook) -> some View {
         if let item = model.preview, let glance = model.glance {
             VStack(alignment: .leading, spacing: 6) {
-                Label("Saved", systemImage: "checkmark")
+                Label(savedLine, systemImage: "checkmark")
                     .font(.callout.weight(.semibold))
                     .symbolEffect(.bounce, value: model.phase)
+                if model.missedPictures > 0 {
+                    Text(model.missedPictures == 1 ? "Share the missing one again." : "Share the missing ones again.")
+                        .font(.callout.weight(.medium))
+                }
                 NameText(text: glance.name, size: 50, line: 46, ink: UIColor(hex: look.inkHex), spoken: item.title)
                 if let line = secondLine(item, glance) { Text(line).font(.callout.weight(.medium)).padding(.top, 4) }
             }
         } else {
             Text("Saving…").font(.callout.weight(.semibold))
         }
+    }
+
+    private var savedLine: String {
+        let saved = model.savedPictures, missed = model.missedPictures
+        if missed > 0 { return "\(saved) of \(saved + missed) pictures saved" }
+        return saved > 1 ? "\(saved) pictures saved" : "Saved"
     }
 
     private func secondLine(_ item: ParsedItem, _ glance: Glance) -> String? {

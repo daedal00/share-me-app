@@ -152,6 +152,29 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    /// Each picture is a save of its own, and the sheet says how many there are.
+    func testSharingSeveralPictures() {
+        for (mode, size) in [("light", [String]()), ("large", Self.largestText)] {
+            for (argument, shot, line, count) in [("-sharePictures", "124-share-pictures", "3 pictures saved", 3),
+                                                  ("-onePictureFails", "125-share-one-missed", "2 of 3 pictures saved", 2)] {
+                app.launchArguments = ["-uiTesting", "-previewShareSheet", argument] + size
+                app.launch()
+                XCTAssertTrue(app.staticTexts[line].waitForExistence(timeout: 10))
+                XCTAssertFalse(app.textFields["whatIsIt"].exists, "one name wouldn’t fit them all")
+                sleep(1)
+                snapshot("\(shot)-\(mode)")
+                guard size.isEmpty else { continue }
+                app.buttons["Done"].firstMatch.tap()
+                XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+                let cards = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Picture'"))
+                XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 10))
+                sleep(1)
+                snapshot("\(shot)-library")
+                XCTAssertGreaterThanOrEqual(cards.count, count)
+            }
+        }
+    }
+
     private func shareOnlyALink(_ arguments: String...) -> XCUIElement {
         app.launchArguments = ["-uiTesting", "-previewShareSheet", "-onlyALink"] + arguments
         app.launch()

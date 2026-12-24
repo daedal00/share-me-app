@@ -175,6 +175,64 @@ final class ShareModelTests: XCTestCase {
         return provider
     }
 
+    /// Told apart by their width.
+    private func photoProvider(width: Int) -> NSItemProvider {
+        NSItemProvider(item: Sample.photo(width: width, height: 600) as NSData, typeIdentifier: "public.jpeg")
+    }
+
+    private func brokenProvider() -> NSItemProvider {
+        NSItemProvider(item: Data("not a picture".utf8) as NSData, typeIdentifier: "public.jpeg")
+    }
+
+    private var pictureFiles: Int {
+        let all = (try? FileManager.default.contentsOfDirectory(atPath: inbox.directory.path)) ?? []
+        return all.filter { $0.hasSuffix(".jpg") }.count
+    }
+
+    // MARK: Several pictures
+
+    func testEveryPictureIsASaveOfItsOwn() async throws {
+        let model = model
+        await model.start(with: [item(photoProvider(width: 700), photoProvider(width: 800), photoProvider(width: 900))])
+        XCTAssertEqual(model.phase, .saved)
+        XCTAssertEqual(model.savedPictures, 3)
+        XCTAssertEqual(inbox.entries().count, 3)
+        XCTAssertEqual(Set(try inbox.entries().map { try XCTUnwrap(inbox.picture(for: $0)) }).count, 3)
+        model.note = "for spring"
+        model.select(.product)
+        model.done()
+        XCTAssertEqual(inbox.entries().map(\.note), Array(repeating: "for spring", count: 3))
+        XCTAssertEqual(inbox.entries().map(\.categoryOverride), Array(repeating: .product, count: 3))
+    }
+
+    func testCancelLeavesNoneOfSeveralPictures() async {
+        let model = model
+        await model.start(with: [item(photoProvider(width: 700), photoProvider(width: 800), photoProvider(width: 900))])
+        model.cancel()
+        XCTAssertTrue(inbox.isEmpty)
+        XCTAssertEqual(pictureFiles, 0)
+    }
+
+    func testOnePictureFailingKeepsTheOthers() async {
+        let model = model
+        await model.start(with: [item(brokenProvider(), photoProvider(width: 800), photoProvider(width: 900))])
+        XCTAssertEqual(model.phase, .saved)
+        XCTAssertEqual(inbox.entries().count, 2)
+        XCTAssertEqual(pictureFiles, 2)
+        XCTAssertEqual(model.savedPictures, 2)
+        XCTAssertEqual(model.missedPictures, 1)
+    }
+
+    func testEveryPictureGetsItsOwnText() async {
+        var read = 0
+        let model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web)) { _ in
+            read += 1
+            return "Screenshot \(read)"
+        }
+        await model.start(with: [item(photoProvider(width: 700), photoProvider(width: 800))])
+        XCTAssertEqual(inbox.entries().compactMap(\.input.text), ["Screenshot 1", "Screenshot 2"])
+    }
+
     private func item(_ providers: NSItemProvider...) -> NSExtensionItem {
         let item = NSExtensionItem()
         item.attachments = providers
@@ -226,11 +284,12 @@ final class ShareModelTests: XCTestCase {
             return "Almond, milky pink"
         }
         await model.start(with: [item(photoProvider(), photoProvider())])
-        let first = try XCTUnwrap(waiting.first)
-        XCTAssertTrue(first.isOnlyPicture)
+        let before = waiting.prefix(2)
+        XCTAssertEqual(before.count, 2, "both were there when the first was read")
+        XCTAssertTrue(before.allSatisfy(\.isOnlyPicture))
         let entry = try XCTUnwrap(inbox.entries().first)
-        XCTAssertEqual(inbox.entries().count, 1)
-        XCTAssertEqual(entry.id, first.id)
+        XCTAssertEqual(inbox.entries().count, 2)
+        XCTAssertEqual(entry.id, before.first?.id)
         XCTAssertEqual(entry.input.text, "Almond, milky pink")
         XCTAssertNotNil(try inbox.picture(for: entry))
     }

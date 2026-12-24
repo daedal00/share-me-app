@@ -192,6 +192,8 @@ enum SharePreview {
         }
         #if DEBUG
         if AppConfig.hasArgument("-shareFails") { return failing() }
+        if AppConfig.hasArgument("-sharePictures") { return sharing(["cherries", "coast", "cookies"]) }
+        if AppConfig.hasArgument("-onePictureFails") { return sharing(["cherries", nil, "cookies"]) }
         #endif
         let model = ShareModel()
         // A full phone can't be arranged, so this only shows what it says.
@@ -211,6 +213,20 @@ enum SharePreview {
     }
 
     #if DEBUG
+    /// Sample pictures, handed over as another app does. Nil is one that can't be opened.
+    @MainActor
+    private static func sharing(_ names: [String?]) -> ShareModel {
+        let model = ShareModel(inbox: AppConfig.inbox, pipeline: ExtractionPipeline(fetcher: nil)) { _ in nil }
+        let item = NSExtensionItem()
+        item.attachments = names.map { name in
+            let file = name.flatMap { Bundle.main.url(forResource: "Sample-\($0)", withExtension: "jpg") }
+            let data = file.flatMap { try? Data(contentsOf: $0) } ?? Data("not a picture".utf8)
+            return NSItemProvider(item: data as NSData, typeIdentifier: "public.jpeg")
+        }
+        Task { await model.start(with: [item]) }
+        return model
+    }
+
     /// The inbox's folder is a file, so saving really fails.
     @MainActor
     private static func failing() -> ShareModel {

@@ -79,7 +79,11 @@ final class ShareModel {
     /// What they call it, if they were asked.
     var name = ""
     /// Nothing that was shared says what it is, so there's a question for it. It goes nowhere while there's an answer in it.
-    var asksName: Bool { hasLooked && (glance?.isUnnamed == true || !name.isEmpty) }
+    /// One name for several pictures would be wrong for most of them.
+    var asksName: Bool { others.isEmpty && hasLooked && (glance?.isUnnamed == true || !name.isEmpty) }
+    /// How many of the shared pictures are saved, each by itself, and how many couldn't be.
+    private(set) var savedPictures = 0
+    private(set) var missedPictures = 0
     var userChangedCategory = false
 
     var onFinish: () -> Void = {}
@@ -90,7 +94,11 @@ final class ShareModel {
 
     /// What was shared, kept for another try.
     private var items: [NSExtensionItem] = []
+    /// What the sheet shows.
     private var entry: InboxEntry?
+    /// The other pictures that were shared with it.
+    private var others: [InboxEntry] = []
+    private var all: [InboxEntry] { [entry].compactMap { $0 } + others }
     /// What the page said, once it has been read.
     private var reading: Reading?
     /// Done or Cancel was tapped. The page may still be on its way, and must not change anything any more.
@@ -113,51 +121,65 @@ final class ShareModel {
         let shared = await Self.readInput(from: items)
         // When there's a link, the picture is just its preview.
         guard shared.input.url == nil else { return await save(shared.input) }
-        // On their own: keep the first, and read the text in them.
+        // Each is a save of its own. They're all stored before any is read: reading takes a while and a lot of memory.
         let isAlone = (shared.input.text ?? "").isEmpty
-        var texts: [String] = []
-        /// Why a picture couldn't be had.
+        var stored: [(provider: NSItemProvider, id: UUID)] = []
+        var missed = 0
+        /// Why a picture couldn't be saved.
         var lost: Error?
-        for provider in shared.pictures.prefix(isAlone ? 4 : 1) {
-            let data: Data
-            do { data = try await Self.imageData(from: provider) } catch {
-                lost = error
-                continue
-            }
-            if entry == nil, let picture = await Task.detached(priority: .userInitiated, operation: { PictureLoader.ownCopy(of: data) }).value {
-                guard !isFinished else { return }
-                // Reading takes a while and a lot of memory. Whatever happens then, the picture is safe.
-                do { try store(shared.input, picture: picture) } catch {
-                    phase = .unsaved(Unsaved(error))
-                    return
+        for provider in shared.pictures.prefix(4) {
+            do {
+                let data = try await Self.imageData(from: provider)
+                guard let picture = await Task.detached(priority: .userInitiated, operation: { PictureLoader.ownCopy(of: data) }).value else {
+                    missed += 1
+                    continue
                 }
+                guard !isFinished else { return }
+                let new = try put(shared.input, in: nil, picture: picture)
+                if entry == nil { entry = new } else { others.append(new) }
+                stored.append((provider, new.id))
+            } catch {
+                missed += 1
+                lost = error
             }
-            if isAlone, let found = await readText(data), !texts.contains(found) { texts.append(found) }
             guard !isFinished else { return }
         }
-        if entry == nil, isAlone, texts.isEmpty, let lost {
+        if entry == nil, let lost {
             phase = .unsaved(Unsaved(lost))
             return
         }
+        savedPictures = stored.count
+        missedPictures = missed
+        var text: String?
+        for (provider, id) in isAlone ? stored : [] {
+            guard let data = try? await Self.imageData(from: provider) else { continue }
+            let found = await readText(data)
+            guard !isFinished else { return }
+            guard let found else { continue }
+            // The first is changed below, with the rest of what the sheet does.
+            if id == entry?.id { text = found } else if let index = others.firstIndex(where: { $0.id == id }) {
+                others[index] = (try? put(ShareInput(text: found).normalized(), in: others[index])) ?? others[index]
+            }
+        }
         // The text in a screenshot can have a link too.
-        await save(texts.isEmpty ? shared.input : ShareInput(text: texts.joined(separator: "\n")).normalized())
+        await save(text.map { ShareInput(text: $0).normalized() } ?? shared.input)
     }
 
-    /// Puts what's shared in the inbox, or changes what's there already. Throws if it isn't there.
-    private func store(_ input: ShareInput, picture: Data?) throws {
-        let isThere = entry != nil
-        var entry = entry ?? InboxEntry(input: input, hasPicture: picture != nil)
+    /// Puts `input` in the inbox, in an entry that's there already or in a new one. Throws if a new one can't be
+    /// stored. One that's there and can't be changed now is stored again with Done.
+    private func put(_ input: ShareInput, in old: InboxEntry?, picture: Data? = nil) throws -> InboxEntry {
+        var entry = old ?? InboxEntry(input: input, hasPicture: picture != nil)
         entry.input = input
         // A link brings its own.
-        let losesPicture = isThere && entry.hasPicture && input.url != nil
+        let losesPicture = old?.hasPicture == true && input.url != nil
         if losesPicture { entry.hasPicture = false }
         do {
             try inbox.save(entry, picture: picture)
             if losesPicture { inbox.removePicture(of: entry.id) }
         } catch {
-            guard isThere else { throw error }
+            guard old != nil else { throw error }
         }
-        self.entry = entry // stored again with Done, if it couldn't be now
+        return entry
     }
 
     /// `picture` is a small copy of one that was shared by itself.
@@ -168,7 +190,7 @@ final class ShareModel {
             phase = .failed
             return
         }
-        do { try store(input, picture: picture) } catch {
+        do { entry = try put(input, in: entry, picture: picture) } catch {
             phase = .unsaved(Unsaved(error))
             return
         }
@@ -216,8 +238,8 @@ final class ShareModel {
     }
 
     func done() {
-        if var entry {
-            let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        for var entry in all {
             entry.note = trimmed.isEmpty ? nil : trimmed
             entry.name = SaveName.typed(name)
             entry.categoryOverride = userChangedCategory ? category : nil
@@ -232,7 +254,7 @@ final class ShareModel {
 
     func cancel() {
         isFinished = true
-        if let entry { inbox.remove(entry.id) }
+        for entry in all { inbox.remove(entry.id) }
         onCancel()
     }
 
