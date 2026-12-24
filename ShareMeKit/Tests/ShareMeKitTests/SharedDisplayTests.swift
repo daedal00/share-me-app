@@ -447,15 +447,36 @@ final class SharedOfferTests: XCTestCase {
         }
     }
 
+    /// Other ways of writing the same things.
+    func testMoreWaysOfWritingAKeyInALink() throws {
+        func sent(_ link: String) throws -> String? { SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: try XCTUnwrap(URL(string: link), link))).url?.absoluteString }
+        for (link, expected) in [
+            ("https://a.example/#token=CANARY?x=1", "https://a.example/#?x=1"), ("https://a.example/#/p?tab=2", "https://a.example/#/p?tab=2"),
+            ("https://a.example/?a=1;token=CANARY", "https://a.example/?a=1"), ("https://a.example/?a=1;session=CANARY;b=2", "https://a.example/?a=1;b=2"),
+            ("https://a.example/cart;sid=CANARY/b", "https://a.example/cart/b"),
+            ("https://a.example/cart%3Bjsessionid=CANARY", "https://a.example/cart"),
+            // Nothing follows `token`, but it's named as a key, so the whole of it goes.
+            ("https://a.example/?token;x=1", "https://a.example/"), ("https://a.example/?token=CANARY;x=CANARY&c=3", "https://a.example/?c=3"),
+        ] {
+            XCTAssertEqual(try sent(link), expected, link)
+        }
+        for link in ["https://a.example/?q=a;b&c=1", "https://a.example/shoes;color=red?x=1"] {
+            XCTAssertEqual(try sent(link), link)
+        }
+    }
+
     /// The person is asked to look at the links that may be theirs alone.
     func testLinksThatMayBePersonalAreSaidSo() throws {
         func isDoubtful(_ link: String) throws -> Bool { try XCTUnwrap(SharedOffer([save("A", url: link)]).parts.first).hasDoubtfulLink }
         for link in ["https://x.example/reset/TOKENCANARY", "https://shop.example/orders/1187", "https://a.example/?email=dana@mail.example", "https://a.example/?code=1234", "https://a.example/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms",
-                     "https://a.example/v/3f2504e0-4f89-11d3-9a0c-0305e82c3301", "https://a.example/#Zm9vYmFyMTIzNDU2Nzg5", "https://hotel.example/manage/QX7", "https://drive.example/?resourcekey=0-abc", "https://l.example/?u=https%3A%2F%2Fa.example%2Freset%2Fabc"] {
+                     "https://a.example/v/3f2504e0-4f89-11d3-9a0c-0305e82c3301", "https://a.example/#Zm9vYmFyMTIzNDU2Nzg5", "https://hotel.example/manage/QX7", "https://drive.example/?resourcekey=0-abc", "https://l.example/?u=https%3A%2F%2Fa.example%2Freset%2Fabc",
+                     "https://a.example/?b7Qx9kLmP2sVt8Yz", "https://a.example/#/reset/abc", "https://a.example/#/v/3f2504e0-4f89-11d3-9a0c-0305e82c3301", "https://a.example/u/dana@mail.example/list",
+                     "https://a.example/?a=1;sid=QX7&c=3"] {
             XCTAssertTrue(try isDoubtful(link), link)
         }
         for link in ["https://www.youtube.com/watch?v=jNQXAC9IVRw", "https://www.instagram.com/p/C4abcDEFghijKLMNOP/", "https://a.example/recipes/best-lemon-orzo-dinner-in-25-minutes", "https://shop.example/p/jacket?variant=40211234567&sku=AB-12",
-                     "https://a.example/news/2024/05/01/ramen#comments", "https://example.com"] {
+                     "https://a.example/news/2024/05/01/ramen#comments", "https://example.com",
+                     "https://a.example/@dana/best-ramen", "https://a.example/#/recipes/soup", "https://a.example/?includeInactiveListings=true"] {
             XCTAssertFalse(try isDoubtful(link), link)
         }
         let order = SharedOffer([save("B", url: "https://x.example/b"), save("Own", summary: "words"), save("A", url: "https://x.example/reset/abc")]).inOrderOfCare

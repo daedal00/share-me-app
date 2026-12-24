@@ -31,39 +31,64 @@ enum SharedLink {
     /// Everything that stays is left as it's written, so the link goes on working.
     private static func cleaned(_ query: String, _ depth: Int) -> String? {
         let kept = query.split(separator: "&").compactMap { item -> String? in
-            guard let equals = item.firstIndex(of: "=") else { return String(item) }
-            let name = String(item[..<equals])
-            if isSecret(name) || isTracking(name) { return nil }
-            // A link in a link.
-            guard depth < 3, let text = item[item.index(after: equals)...].removingPercentEncoding, let link = URL(string: text), ShareInput.isWebLink(link) else { return String(item) }
-            guard let safe = cleaned(link, depth: depth + 1) else { return nil }
-            return safe == link ? String(item) : item[...equals] + (safe.absoluteString.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "")
+            if let equals = item.firstIndex(of: "="), isDropped(String(item[..<equals])) { return nil }
+            // Some servers take ; for &.
+            let parts = item.split(separator: ";")
+            let safe = parts.compactMap { cleaned(part: $0, depth) }
+            return safe == parts.map(String.init) ? String(item) : safe.isEmpty ? nil : safe.joined(separator: ";")
         }
         return kept.isEmpty ? nil : kept.joined(separator: "&")
     }
+
+    private static func cleaned(part: Substring, _ depth: Int) -> String? {
+        guard let equals = part.firstIndex(of: "=") else { return String(part) }
+        if isDropped(String(part[..<equals])) { return nil }
+        // A link in a link.
+        guard depth < 3, let text = part[part.index(after: equals)...].removingPercentEncoding, let link = URL(string: text), ShareInput.isWebLink(link) else { return String(part) }
+        guard let safe = cleaned(link, depth: depth + 1) else { return nil }
+        return safe == link ? String(part) : part[...equals] + (safe.absoluteString.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "")
+    }
+
+    private static func isDropped(_ name: String) -> Bool { isSecret(name) || isTracking(name) }
 
     /// `auth=…`, or `/path?auth=…` in apps that keep their own addresses there.
     private static func cleaned(fragment: String, _ depth: Int) -> String? {
         guard fragment.contains("=") else { return fragment }
         guard let mark = fragment.lastIndex(of: "?") else { return cleaned(fragment, depth) }
-        return fragment[..<mark] + (cleaned(String(fragment[fragment.index(after: mark)...]), depth).map { "?" + $0 } ?? "")
+        let start = String(fragment[..<mark])
+        return (start.contains("=") ? cleaned(fragment: start, depth) ?? "" : start) + (cleaned(String(fragment[fragment.index(after: mark)...]), depth).map { "?" + $0 } ?? "")
     }
 
     private static func withoutSession(_ piece: Substring) -> Substring {
-        piece.range(of: ";jsessionid=", options: .caseInsensitive).map { piece[..<$0.lowerBound] } ?? piece
+        let parts = piece.replacingOccurrences(of: "%3B", with: ";", options: .caseInsensitive).split(separator: ";", omittingEmptySubsequences: false)
+        let kept = parts.enumerated().filter { index, part in
+            guard index > 0, let equals = part.firstIndex(of: "=") else { return true }
+            let name = String(part[..<equals])
+            return !isSecret(name) && name.lowercased() != "sid"
+        }
+        return kept.count == parts.count ? piece : Substring(kept.map(\.element).joined(separator: ";"))
     }
 
     /// Whether something in it may be meant for one person only. The person looks at those links before they go.
     static func isDoubtful(_ url: URL, depth: Int = 0) -> Bool {
-        guard !PostIdentity.namesPost(url), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
-        let path = parts.path.split(separator: "/").map(String.init)
-        for (index, piece) in path.enumerated() where looksRandom(piece) || (index > 0 && !words(path[index - 1]).isDisjoint(with: doubtfulPaths)) { return true }
+        guard !PostIdentity.namesPost(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: ";", with: "&")
+        if isDoubtful(path: parts.path) || parts.fragment.map({ $0.contains("/") && isDoubtful(path: $0) }) == true { return true }
         for item in parts.queryItems ?? [] {
             let value = item.value ?? ""
-            if !words(item.name).isDisjoint(with: doubtful) || looksRandom(value) || value.contains("@") { return true }
+            // Without a value, the name may be the secret itself.
+            if !words(item.name).isDisjoint(with: doubtful) || looksRandom(value) || item.value == nil && looksRandom(item.name) || value.contains("@") { return true }
             if depth < 3, let link = URL(string: value), ShareInput.isWebLink(link), isDoubtful(link, depth: depth + 1) { return true }
         }
         return parts.fragment.map { looksRandom($0) || $0.contains("@") } ?? false
+    }
+
+    private static func isDoubtful(path: String) -> Bool {
+        let path = path.split(whereSeparator: { $0 == "/" || $0 == "?" }).map(String.init)
+        // An e-mail address, not a profile like `/@name`.
+        return path.enumerated().contains { index, piece in
+            looksRandom(piece) || piece.dropFirst().contains("@") || (index > 0 && !words(path[index - 1]).isDisjoint(with: doubtfulPaths))
+        }
     }
 
     private static func isTracking(_ name: String) -> Bool { name.lowercased().hasPrefix("utm_") || tracking.contains(name.lowercased()) }
