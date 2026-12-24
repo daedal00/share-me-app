@@ -291,6 +291,7 @@ final class InboxProcessor {
         let caption = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !caption.isEmpty else { return }
         item.rawText = item.rawText.isEmpty ? caption : "\(caption)\n\n\(item.rawText)"
+        item.wordsAreAdded = true
         // Whatever the page gave was too little to protect from the caption.
         item.readAt = nil
         saver.save(context)

@@ -292,7 +292,7 @@ extension Item {
     /// The person did more with it than look.
     var wasWorkedOn: Bool {
         titleIsEdited || recipeIsEdited || categoryIsChosen || isFavorite || isDoneAnywhere || plannedFor != nil || note?.nonEmpty != nil
-            || !rawText.isEmpty || createdAt != firstSavedAt
+            || wordsAreAdded || !checkedIngredients.isEmpty || servingsScale != 1 || createdAt != firstSavedAt
     }
 
     /// Came in with many others, and nothing says what it is. It's kept apart from what was saved here, and out of picks and
@@ -300,6 +300,7 @@ extension Item {
     @MainActor
     var isSetAside: Bool {
         guard importID != nil, !wasWorkedOn else { return false }
-        return lastOpenedAt == nil || status == .pending || needsName
+        // Also while it's being read: one with a name doesn't move away for that.
+        return digest.isUnnamed || digest.saysOnlyWho
     }
 }

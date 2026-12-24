@@ -221,7 +221,7 @@ final class LibraryStoreTests: XCTestCase {
             "author", "categoryIsChosen", "categoryRaw", "checkedIngredients", "collections", "createdAt", "detailsData", "doneAt", "doneIn",
             "firstSavedAt", "id", "imageURLString", "importID", "isDone", "isFavorite", "lastOpenedAt", "notDoneIn", "note", "openedBefore", "plannedFor",
             "platformRaw", "rawText", "readAt", "readFailedAt", "readFailures", "recipeIsEdited", "reelID", "restingUntil", "servingsScale",
-            "sourceURLString", "statusRaw", "summary", "title", "titleIsEdited",
+            "sourceURLString", "statusRaw", "summary", "title", "titleIsEdited", "wordsAreAdded",
         ])
         XCTAssertEqual(fields("GroceryEntry"), ["createdAt", "id", "isChecked", "recipeID", "recipeTitle", "text"])
         XCTAssertEqual(fields("ItemCollection"), [

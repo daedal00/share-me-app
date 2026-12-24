@@ -253,6 +253,27 @@ final class SavesImportTests: XCTestCase {
         XCTAssertEqual(try library.items().filter { $0.title == "Chrome tips for short nails" }.count, count)
     }
 
+    func testOnlyThoseWithoutANameAreSetAside() async throws {
+        await imports.start(saves(captioned: [orzo, "Chrome tips for short nails", nil, "✨✨"]), in: library.context)
+        XCTAssertEqual(try (0..<4).map { try item($0).isSetAside }, [false, false, true, true])
+        XCTAssertEqual(try (0..<4).map { try item($0).needsName }, [false, false, true, true])
+        // Words from the file are nothing the person did.
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try library.items().count, 0)
+    }
+
+    func testUndoKeepsWhatThePersonChanged() async throws {
+        await imports.start(saves(captioned: [orzo, orzo, "Chrome tips for short nails", nil, "Glaze test tiles"]), in: library.context)
+        library.web.refuses = true
+        try item(0).checkedIngredients = [1]
+        try item(1).servingsScale = 2
+        library.processor.addCaption("Ask for a milky base", to: try item(2), in: library.context)
+        library.processor.addCaption("Green glaze on stoneware", to: try item(3), in: library.context)
+        await library.settle()
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try library.items().compactMap { $0.sourceURL?.lastPathComponent }.sorted(), ["W0x", "W1x", "W2x", "W3x"])
+    }
+
     // MARK: Reading
 
     func testIsReadWhenOpenedAndKeepsItsNameIfThereIsNothing() async throws {

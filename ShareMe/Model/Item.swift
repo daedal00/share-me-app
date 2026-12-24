@@ -58,6 +58,8 @@ final class Item {
     /// The person typed this name or recipe, so reading the post again must not replace it.
     var titleIsEdited: Bool = false
     var recipeIsEdited: Bool = false
+    /// The person pasted or pictured words for it. A save can come with words, which says nothing about what they did.
+    var wordsAreAdded: Bool = false
     /// The import from Instagram it came in with. Nil for everything saved here.
     var importID: UUID?
 
