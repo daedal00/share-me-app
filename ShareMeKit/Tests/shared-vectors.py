@@ -39,8 +39,12 @@ content=dict(title="One-pan lemon orzo 🍋",summary="Dinner in 20 minutes",cate
   details=dict(recipe=dict(servings="4",ingredients=["1 cup orzo","1 lemon"],steps=["Boil","Mix"])))
 out={}
 out["info"]=rec("info",coll,owner,dict(name="Dinners for us"),1,1,seq(1,12))
+out["infoWithView"]=rec("info",coll,owner,dict(name="Photocards",view="haveWant",doneWord="Have it"),1,6,seq(8,12))
 out["member"]=rec("member",guest.id,guest,dict(name="Ben",publicKey=b(raw(guest.recv))),1,2,seq(2,12))
 out["save"]=rec("save",save,owner,content,2,3,seq(3,12))
+lists=dict(title="Seoul in a day",category="trip",platform="web",details=dict(places=[dict(name="Café Onion",city="Seoul",latitude=37.5,longitude=127.25),dict(name="N Seoul Tower")],
+  facts=["Season: spring"],list=["Transit card","Umbrella"],steps=["Start early","Walk"]))
+out["saveWithLists"]=rec("save",save,owner,lists,2,7,seq(9,12))
 out["done"]=rec("done",save,guest,dict(done=True,at=1766361600),2,4,seq(4,12))
 out["removed"]=rec("removed",save,guest,{},2,5,seq(5,12))
 inv,secret=seq(0xD0,16),seq(200,32)

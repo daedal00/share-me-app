@@ -427,6 +427,10 @@ final class ShareMeUITests: XCTestCase {
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
         openCard("Idea: Cherry nails")
+        // An idea's own words are its caption, one tap away.
+        let caption = button(beginning: "Original Caption")
+        revealInItem(caption)
+        caption.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'two tiny cherries'")).firstMatch.waitForExistence(timeout: 3))
         snapshot("62-from-instagram")
         // Instagram gave no link to this one, and the page says so.
@@ -466,9 +470,6 @@ final class ShareMeUITests: XCTestCase {
         snapshot("64-collection")
         app.buttons["Collection Options"].tap()
         app.buttons["Delete Collection"].tap()
-        let confirm = app.buttons.matching(identifier: "Delete Collection").firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
-        confirm.tap()
         XCTAssertTrue(chip.waitForNonExistence(timeout: 5))
         reveal(button(beginning: "Recipe:")) // deleting a collection keeps what was in it
     }
@@ -500,6 +501,8 @@ final class ShareMeUITests: XCTestCase {
         let save = app.buttons["saveDate"]
         XCTAssertTrue(save.waitForExistence(timeout: 20))
         button(beginning: "Tomorrow").tap()
+        // Choosing a day adds the time and the reminder, which moves the field down.
+        sleep(1)
         let companion = app.textFields["companionField"]
         companion.tap()
         companion.typeText("Dani\n")
@@ -557,7 +560,9 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["collectionDay"].waitForExistence(timeout: 5))
         app.buttons["Not Now"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["collectionDay"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(button(beginning: "Collection: Nails").exists, "only its place at the top is given up")
+        let nails = button(beginning: "Collection: Nails")
+        for _ in 0..<3 where !nails.exists { app.swipeUp() }
+        XCTAssertTrue(nails.exists, "only its place at the top is given up")
     }
 
     /// Off until it's turned on. At noon, an appointment tomorrow has its reminder tonight.
@@ -642,15 +647,35 @@ final class ShareMeUITests: XCTestCase {
         card.tap()
         let yuna = button(beginning: "Yuna, want it")
         XCTAssertTrue(yuna.waitForExistence(timeout: 5))
-        yuna.tap()
+        app.buttons["Have It: Yuna"].tap()
         XCTAssertTrue(button(beginning: "Yuna, Have").waitForExistence(timeout: 3))
         app.buttons["Collection Options"].tap()
         app.buttons["Delete Collection"].tap()
-        let confirm = app.buttons.matching(identifier: "Delete Collection").firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
-        confirm.tap()
         XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
         XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+        app.buttons["undoDelete"].tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+    }
+
+    func testCardsOpenAndAreTickedApart() {
+        launch("-seedSampleData", "-sampleCollections")
+        let collection = button(beginning: "Collection: K-pop")
+        reveal(collection)
+        collection.tap()
+        let yuna = button(beginning: "Yuna, want it")
+        XCTAssertTrue(yuna.waitForExistence(timeout: 5))
+        yuna.tap()
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 5), "a card opens")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(yuna.waitForExistence(timeout: 5), "and isn't ticked by it")
+
+        // Everything at once, and back again.
+        app.buttons["Collection Options"].tap()
+        button(beginning: "Mark All as").tap()
+        XCTAssertTrue(button(beginning: "Yuna, Have").waitForExistence(timeout: 3))
+        app.buttons["undoDelete"].tap()
+        XCTAssertTrue(yuna.waitForExistence(timeout: 3))
+        XCTAssertTrue(button(beginning: "Haru, Have").exists, "the ones ticked before stay")
     }
 
     // MARK: Coming back to saves

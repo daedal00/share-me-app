@@ -117,6 +117,10 @@ extension CollectionView: Identifiable {
 }
 
 extension DoneWord {
+    /// Having something, or being done with it, is said of a save within one collection: packed for one trip isn't packed for
+    /// the next. Having been somewhere or read something is true wherever it's kept.
+    public var isPerCollection: Bool { self == .have || self == .done }
+
     /// On the button.
     public var action: String {
         switch self {
@@ -175,12 +179,19 @@ public enum CollectionText {
         }
     }
 
-    /// What someone sends to a friend or a trading group, beside a picture that shows all of it.
-    public static func wantList(name: String, wanted: [(name: String, detail: String?)], unnamed: Int = 0) -> String {
-        if wanted.isEmpty { return unnamed == 1 ? "\(name), still looking for this one" : "\(name), still looking for these \(unnamed)" }
-        let lines = wanted.map { want in "• " + [want.name, want.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ") }
-        let more = unnamed > 0 ? ["• \(unnamed) more, in the picture"] : []
-        return ([name + ", still looking for:"] + lines + more).joined(separator: "\n")
+    /// What someone sends to a friend or a trading group, beside a picture that shows the first `pictured` of them.
+    /// - Parameter wanted: their names, nil for those without one.
+    public static func wantList(name: String, wanted: [String?], pictured: Int) -> String {
+        let names = wanted.compactMap { $0 }, unnamed = wanted.count - names.count
+        let shown = wanted.prefix(pictured).count { $0 == nil }, hidden = unnamed - shown
+        if names.isEmpty {
+            if hidden > 0 { return "\(name), still looking for \(unnamed). The first \(shown) are in the picture." }
+            return unnamed == 1 ? "\(name), still looking for this one" : "\(name), still looking for these \(unnamed)"
+        }
+        var lines = ["\(name), still looking for:"] + names.map { "• \($0)" }
+        if shown > 0 { lines.append("• \(shown) more, in the picture") }
+        if hidden > 0 { lines.append("• \(hidden) more, not in the picture") }
+        return lines.joined(separator: "\n")
     }
 
     /// "Nails with Dani", unless the name says so already.
@@ -191,6 +202,53 @@ public enum CollectionText {
 }
 
 // MARK: - Dates
+
+/// A day as it's written on a calendar, perhaps with a time. It stays the same day and time wherever someone goes, which a
+/// `Date` doesn't: midnight in New York is still the evening before in Los Angeles.
+public struct WrittenDate: Equatable, Sendable {
+    public let year: Int, month: Int, day: Int
+    /// Since midnight. Nil when only the day matters.
+    public let minutes: Int?
+
+    public init(_ date: Date, hasTime: Bool, calendar: Calendar = .current) {
+        let parts = Self.gregorian(calendar).dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        (year, month, day) = (parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        minutes = hasTime ? (parts.hour ?? 0) * 60 + (parts.minute ?? 0) : nil
+    }
+
+    /// Reads what `text` wrote.
+    public init?(_ text: String) {
+        let parts = text.split(whereSeparator: { "-T:".contains($0) }).map { Int($0) }
+        guard parts.count == 3 || parts.count == 5, let year = parts[0], let month = parts[1], let day = parts[2], (1...12).contains(month), (1...31).contains(day) else { return nil }
+        (self.year, self.month, self.day) = (year, month, day)
+        guard parts.count == 5 else {
+            minutes = nil
+            return
+        }
+        guard let hour = parts[3], let minute = parts[4], (0..<24).contains(hour), (0..<60).contains(minute) else { return nil }
+        minutes = hour * 60 + minute
+    }
+
+    /// "2026-12-26" or "2026-12-26T15:30".
+    public var text: String {
+        func padded(_ number: Int, _ length: Int = 2) -> String { String(repeating: "0", count: max(0, length - String(number).count)) + String(number) }
+        let day = [padded(year, 4), padded(month), padded(self.day)].joined(separator: "-")
+        return minutes.map { "\(day)T\(padded($0 / 60)):\(padded($0 % 60))" } ?? day
+    }
+
+    /// The moment that is here. Without a time, the start of the day.
+    public func date(in calendar: Calendar = .current) -> Date? {
+        let parts = DateComponents(year: year, month: month, day: day, hour: (minutes ?? 0) / 60, minute: (minutes ?? 0) % 60)
+        return Self.gregorian(calendar).date(from: parts)
+    }
+
+    /// The phone may be set to another calendar, where the years have other numbers.
+    private static func gregorian(_ calendar: Calendar) -> Calendar {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        return gregorian
+    }
+}
 
 /// When a collection is for: an appointment, a party, the day someone leaves.
 public enum CollectionDay {
@@ -212,13 +270,25 @@ public enum CollectionDay {
     /// gone by, the morning of the day, or an hour ahead of something early. Nil if there's no good moment left.
     /// - Parameter alertCameToday: one a day is enough, so then it can't be today.
     public static func reminder(for date: Date, hasTime: Bool, alertCameToday: Bool = false, now: Date, calendar: Calendar = .current) -> Date? {
+        let hourAhead = hasTime ? date.addingTimeInterval(-3_600) : nil
+        return moments(for: date, hasTime: hasTime, calendar: calendar).first { moment in
+            moment > now && moment <= hourAhead ?? .distantFuture && !(alertCameToday && calendar.isDate(moment, inSameDayAs: now))
+        }
+    }
+
+    private static func moments(for date: Date, hasTime: Bool, calendar: Calendar) -> [Date] {
         let day = calendar.startOfDay(for: date)
         let evening = calendar.date(byAdding: .day, value: -1, to: day).flatMap { calendar.date(bySettingHour: 18, minute: 0, second: 0, of: $0) }
         let morning = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day)
-        let hourAhead = hasTime ? date.addingTimeInterval(-3_600) : nil
-        return [evening, morning, hourAhead].compactMap { $0 }.first { moment in
-            moment > now && moment <= hourAhead ?? .distantFuture && !(alertCameToday && calendar.isDate(moment, inSameDayAs: now))
-        }
+        return [evening, morning, hasTime ? date.addingTimeInterval(-3_600) : nil].compactMap { $0 }
+    }
+
+    /// The same reminder after someone has traveled: six in the evening is another moment there. One that came already
+    /// stays as it is, so it never comes twice. Nil if it's too late for one by the clock there.
+    /// - Parameter date: the collection's date, by the clock there.
+    public static func reminder(_ moment: Date, movedFor date: Date, hasTime: Bool, alertCameToday: Bool = false, now: Date, calendar: Calendar = .current) -> Date? {
+        guard moment > now, !moments(for: date, hasTime: hasTime, calendar: calendar).contains(moment) else { return moment }
+        return reminder(for: date, hasTime: hasTime, alertCameToday: alertCameToday, now: now, calendar: calendar)
     }
 
     /// "Tomorrow, 3 PM · 10 looks", as it reads when the reminder comes.

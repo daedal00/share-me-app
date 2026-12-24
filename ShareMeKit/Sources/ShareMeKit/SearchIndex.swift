@@ -191,8 +191,20 @@ public struct SearchIndex: Sendable {
                 if dated[slot] < 0.6 { hasAll[slot] = false }
             }
         }
-        guard let best = scores.max(), best > 0 else { return [] }
-        let shown = scores.indices.filter { scores[$0] > 0 && (hasAll[$0] || scores[$0] >= best * Self.enough) }
+        var best = scores.max() ?? 0
+        var isShown = scores.map { $0 > 0 && $0 >= best * Self.enough }
+        for slot in scores.indices where hasAll[slot] && scores[slot] > 0 { isShown[slot] = true }
+        // "April trip": a save that names the month has one of the words, even if it has none of the others. That only
+        // ever adds saves to those found without it.
+        let naming = when?.isNamed == true ? slots.indices.filter { isWanted[$0] && (dated?[$0] ?? 0) > 1 } : []
+        if !naming.isEmpty {
+            let weight = log(1 + size / Float(naming.count + 1))
+            for slot in naming { scores[slot] += weight }
+            best = scores.max() ?? 0
+            for slot in naming where scores[slot] >= best * Self.enough { isShown[slot] = true }
+        }
+        guard best > 0 else { return [] }
+        let shown = scores.indices.filter { isShown[$0] }
         let order = Dictionary(uniqueKeysWithValues: shown.map { ($0, scores[$0] / best + 0.06 / (1 + ages[$0] / 60)) })
         return shown.sorted { (order[$0]!, slots[$0].id.uuidString) > (order[$1]!, slots[$1].id.uuidString) }.map { slots[$0].id }
     }

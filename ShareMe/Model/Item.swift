@@ -32,6 +32,9 @@ final class Item {
     /// "Cooked", "Been there", "Bought", "Done" depending on category. Change it with `markDone`.
     var isDone: Bool = false
     var doneAt: Date?
+    /// The ids of collections where it was ticked off, or not to be, whatever `isDone` says. Others follow `isDone`.
+    var doneIn: [String] = []
+    var notDoneIn: [String] = []
     var statusRaw: String = "pending"
     /// When its link was last read. Nil means everything here comes from the shared text.
     var readAt: Date?
@@ -130,6 +133,43 @@ final class Item {
         doneAt = done ? .now : nil
     }
 
+    /// Whether it's ticked off in a collection.
+    func isDone(in collection: ItemCollection) -> Bool {
+        let id = collection.id.uuidString
+        return doneIn.contains(id) || (isDone && !notDoneIn.contains(id))
+    }
+
+    /// Ticks it off in a collection. Whether that says something about it elsewhere depends on the word: see `DoneWord.isPerCollection`.
+    func markDone(_ done: Bool, in collection: ItemCollection) {
+        forgetTicks(in: collection)
+        if !collection.style.doneWord.isPerCollection {
+            markDone(done)
+        } else if done {
+            doneIn.append(collection.id.uuidString)
+        } else if isDone {
+            notDoneIn.append(collection.id.uuidString)
+        }
+    }
+
+    func forgetTicks(in collection: ItemCollection) {
+        let id = collection.id.uuidString
+        if doneIn.contains(id) { doneIn.removeAll { $0 == id } }
+        if notDoneIn.contains(id) { notDoneIn.removeAll { $0 == id } }
+    }
+
+    /// Done with, for all Home cares.
+    var isDoneAnywhere: Bool { isDone || !doneIn.isEmpty }
+
+    /// Everything that says whether it's done, to go back to.
+    struct Ticks {
+        fileprivate let isDone: Bool, doneAt: Date?, doneIn: [String], notDoneIn: [String]
+    }
+
+    var ticks: Ticks {
+        get { Ticks(isDone: isDone, doneAt: doneAt, doneIn: doneIn, notDoneIn: notDoneIn) }
+        set { (isDone, doneAt, doneIn, notDoneIn) = (newValue.isDone, newValue.doneAt, newValue.doneIn, newValue.notDoneIn) }
+    }
+
     func rename(to name: String) {
         guard name != title else { return }
         title = name
@@ -144,7 +184,10 @@ final class Item {
         collections = (collections ?? []) + [collection]
     }
 
-    func takeOut(of collection: ItemCollection) { collections?.removeAll { $0.id == collection.id } }
+    func takeOut(of collection: ItemCollection) {
+        forgetTicks(in: collection)
+        collections?.removeAll { $0.id == collection.id }
+    }
 
     /// Saves a recipe the person wrote. An empty one gives the recipe back to the app to fill in.
     func saveRecipe(_ recipe: RecipeDetails) {

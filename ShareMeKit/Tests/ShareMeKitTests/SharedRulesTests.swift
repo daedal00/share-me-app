@@ -1,7 +1,7 @@
 import XCTest
 @testable import ShareMeKit
 
-/// The eleven rules from the security review, in its order. Here the server is hostile: it hands over whatever a test wants.
+/// Eleven rules that hold whatever the server does. Here it's hostile: it hands over whatever a test wants.
 final class SharedRulesTests: XCTestCase {
     private var ana: SharedAccess!, ben: SharedAccess!, cara: SharedAccess!
     private var phone: SharedCollection! // Ben's

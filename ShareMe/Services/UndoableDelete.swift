@@ -1,13 +1,22 @@
 import SwiftUI
 import SwiftData
 
-/// Hides an item at once, and deletes it for real only after there's been time to change your mind.
+/// Hides an item or a collection at once, and deletes it for real only after there's been time to change your mind.
+/// Ticking off a whole collection can be taken back in the same way. Only the latest of these can.
 @MainActor
 @Observable
 final class UndoableDelete {
-    private(set) var pending: Item?
-    /// The same item, for code that must leave it alone until it's been decided.
+    private enum Step {
+        case item(Item)
+        case collection(ItemCollection)
+        /// Done already. `undo` puts it back.
+        case change(text: String, undo: () -> Void)
+    }
+
+    private var step: Step?
+    /// What's being deleted, for code that must leave it alone until it's been decided.
     private(set) static var pendingID: UUID?
+    private(set) static var pendingCollectionID: UUID?
     private var timer: Task<Void, Never>?
     private let saver: LibrarySaver
 
@@ -15,10 +24,39 @@ final class UndoableDelete {
         self.saver = saver
     }
 
+    var pending: Item? { if case .item(let item) = step { item } else { nil } }
+    var pendingCollection: ItemCollection? { if case .collection(let collection) = step { collection } else { nil } }
+
+    /// What happened, as long as it can be undone.
+    var text: String? {
+        switch step {
+        case .item(let item): return "Deleted “\(item.title)”"
+        case .collection(let collection): return "Deleted “\(collection.name)”. Your saves are still here."
+        case .change(let text, _): return text
+        case nil: return nil
+        }
+    }
+
     func delete(_ item: Item, in context: ModelContext) {
+        begin(.item(item), in: context)
+    }
+
+    /// Everything in it stays in the library.
+    func delete(_ collection: ItemCollection, in context: ModelContext) {
+        begin(.collection(collection), in: context)
+        // Its reminder mustn't come in the meantime.
+        CollectionAlerts.refresh(in: context)
+    }
+
+    /// For something that was just changed.
+    func offer(_ text: String, in context: ModelContext, undo: @escaping () -> Void) {
+        begin(.change(text: text, undo: undo), in: context)
+    }
+
+    private func begin(_ new: Step, in context: ModelContext) {
         commit(in: context)
-        withAnimation(.snappy) { pending = item }
-        Self.pendingID = item.id
+        withAnimation(.snappy) { step = new }
+        (Self.pendingID, Self.pendingCollectionID) = (pending?.id, pendingCollection?.id)
         timer = Task {
             try? await Task.sleep(for: .seconds(8))
             if !Task.isCancelled { commit(in: context) }
@@ -26,17 +64,28 @@ final class UndoableDelete {
     }
 
     func undo() {
-        timer?.cancel()
-        Self.pendingID = nil
-        withAnimation(.snappy) { pending = nil }
+        guard let undone = end() else { return }
+        switch undone {
+        case .item: break
+        case .collection(let collection): if let context = collection.modelContext { CollectionAlerts.refresh(in: context) }
+        case .change(_, let undo): withAnimation(.snappy) { undo() }
+        }
     }
 
     func commit(in context: ModelContext) {
+        switch end() {
+        case .item(let item): Self.erase([item], in: context, saver: saver)
+        case .collection(let collection): erase(collection, in: context)
+        case .change, nil: break
+        }
+    }
+
+    private func end() -> Step? {
         timer?.cancel()
-        guard let item = pending else { return }
-        Self.pendingID = nil
-        withAnimation(.snappy) { pending = nil }
-        Self.erase([item], in: context, saver: saver)
+        guard let ended = step else { return nil }
+        (Self.pendingID, Self.pendingCollectionID) = (nil, nil)
+        withAnimation(.snappy) { step = nil }
+        return ended
     }
 
     /// Deletes items along with their pictures and any reminders, which go last: if saving fails, the items may come back.
@@ -46,5 +95,13 @@ final class UndoableDelete {
         guard saver.save(context) else { return }
         for id in ids { Reminders.forget(id) }
         Task { for id in ids { await ImageStore.shared.remove(id) } }
+    }
+
+    private func erase(_ collection: ItemCollection, in context: ModelContext) {
+        guard !collection.isDeleted, collection.modelContext != nil else { return }
+        let id = collection.id
+        for item in collection.items ?? [] { item.forgetTicks(in: collection) }
+        context.delete(collection)
+        if saver.save(context) { CollectionAlerts.forget(id, in: context) }
     }
 }

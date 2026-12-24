@@ -10,23 +10,20 @@ struct WantList: Transferable, Sendable {
         let picture: URL?
         /// Nil if nobody has named it.
         let name: String?
-        let detail: String?
     }
 
     let name: String
     let wants: [Want]
 
+    /// Notes stay out of it: "max $20" isn't for whoever is selling.
     @MainActor
     init(_ collection: ItemCollection, saves: [Item]) {
         name = collection.name
-        wants = saves.filter { !$0.isDone }.map { Want(id: $0.id, picture: $0.imageURL, name: $0.isUnnamed ? nil : $0.title, detail: $0.note) }
+        wants = saves.filter { !$0.isDone(in: collection) }.map { Want(id: $0.id, picture: $0.imageURL, name: $0.isUnnamed ? nil : $0.title) }
     }
 
     /// Goes along with the picture where there's room for words.
-    var text: String {
-        let named = wants.compactMap { want in want.name.map { (name: $0, detail: want.detail) } }
-        return CollectionText.wantList(name: name, wanted: named, unnamed: wants.count - named.count)
-    }
+    var text: String { CollectionText.wantList(name: name, wanted: wants.map(\.name), pictured: Self.most) }
 
     static var transferRepresentation: some TransferRepresentation {
         DataRepresentation(exportedContentType: .jpeg) { (list: WantList) in try await list.drawn() }
@@ -100,7 +97,6 @@ private struct WantListPicture: View {
             .frame(width: 108, height: 150)
             .clipShape(.rect(cornerRadius: 10, style: .continuous))
             if let name = want.name { Text(name).font(.system(size: 14, weight: .semibold)).lineLimit(2) }
-            if let detail = want.detail?.nonEmpty { Text(detail).font(.system(size: 12)).foregroundStyle(Color(hex: 0x5C5C63)).lineLimit(2) }
         }
         .frame(width: 108, alignment: .topLeading)
     }

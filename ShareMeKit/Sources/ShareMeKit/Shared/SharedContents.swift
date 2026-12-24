@@ -31,7 +31,7 @@ public struct SharedRemovedSave: Equatable, Identifiable, Sendable {
 /// What to show: what the server accepted, with this person's own later changes on top.
 extension SharedCollection {
     struct Contents {
-        var name: String?
+        var name, view, doneWord: String?
         var saves: [SharedID: SharedSave] = [:]
         var removed: Set<SharedID> = []
         var myName: String?
@@ -42,7 +42,7 @@ extension SharedCollection {
         var done: [(SharedID, Bool, SharedID, Date?)] = []
         for entry in entries.values {
             switch entry.record {
-            case .info(let name): contents.name = name
+            case .info(let name, let view, let doneWord): (contents.name, contents.view, contents.doneWord) = (name, view, doneWord)
             case .member: break
             case .save(let id, let content): contents.saves[id] = SharedSave(id: id, addedBy: entry.author, content: content, number: entry.number)
             case .done(let id, let isDone, let at): done.append((id, isDone, entry.author, at))
@@ -59,7 +59,7 @@ extension SharedCollection {
         let me = access.me.id
         for change in journal.filter({ $0.number ?? 0 > cursor }) + outbox {
             switch change.record {
-            case .info(let name): contents.name = name
+            case .info(let name, let view, let doneWord): (contents.name, contents.view, contents.doneWord) = (name, view, doneWord)
             case .member(let name, _): contents.myName = name
             case .save(let id, let content):
                 guard !contents.removed.contains(id) else { continue }
@@ -76,9 +76,24 @@ extension SharedCollection {
 
     public func name(for access: SharedAccess) -> String { contents(for: access).name ?? SharedLimit.collectionName("") }
 
+    /// The name of a view that this version may not have.
+    public func view(for access: SharedAccess) -> String? { contents(for: access).view }
+    public func doneWord(for access: SharedAccess) -> String? { contents(for: access).doneWord }
+
+    /// For a new name, view or word. Whatever isn't given stays as it is, also when this version doesn't know it.
+    public func info(for access: SharedAccess, name: String? = nil, view: String? = nil, doneWord: String? = nil) -> SharedRecord {
+        let now = contents(for: access)
+        return .info(name: name ?? now.name ?? "", view: view ?? now.view, doneWord: doneWord ?? now.doneWord)
+    }
+
     /// In the server's order, which is the same on every phone.
     public func saves(for access: SharedAccess) -> [SharedSave] {
         contents(for: access).saves.values.sorted { ($0.number, $0.id.text) < ($1.number, $1.id.text) }
+    }
+
+    /// The picture to load for a save, if any. Its address comes from whoever added it.
+    public func picture(for save: SharedSave, _ access: SharedAccess) -> URL? {
+        save.addedBy == access.me.id || showsPictures ? save.content.imageURL : nil
     }
 
     /// Saves of the same post together, because two people may both have added it. Removing one means removing them all.

@@ -190,7 +190,7 @@ final class SharedCryptoTests: XCTestCase {
 
     func testNames() throws {
         func name(_ text: String) throws -> String {
-            guard case .info(let name) = try sealed(.info(name: text)).open(in: collection, keys: keys) else { return "" }
+            guard case .info(let name, _, _) = try sealed(.info(name: text)).open(in: collection, keys: keys) else { return "" }
             return name
         }
         XCTAssertEqual(try name("  Dinners\nfor us "), "Dinners for us")

@@ -27,7 +27,7 @@ extension ItemCollection {
         }
     }
 
-    func summary(of saves: [Item]) -> String { CollectionText.summary(style, count: saves.count, done: saves.filter(\.isDone).count) }
+    func summary(of saves: [Item]) -> String { CollectionText.summary(style, count: saves.count, done: saves.count { $0.isDone(in: self) }) }
 
     var title: String { CollectionText.title(name: name, companion: companion) }
 
@@ -49,7 +49,6 @@ struct CollectionPage: View {
     let opening: CollectionOpening
     /// The back button's color, which has to suit what's behind it.
     @Binding var backTint: Color?
-    let onDelete: () -> Void
 
     @State private var screen = Viewport()
     @State private var heroIsPast = false
@@ -62,13 +61,11 @@ struct CollectionPage: View {
     @State private var hasShownLooks = false
     @State private var renaming = false
     @State private var draft = ""
-    @State private var confirmingDelete = false
 
-    init(collection: ItemCollection, library: [Item], opening: CollectionOpening, backTint: Binding<Color?>, onDelete: @escaping () -> Void) {
+    init(collection: ItemCollection, library: [Item], opening: CollectionOpening, backTint: Binding<Color?>) {
         self.collection = collection
         self.library = library
         self.opening = opening
-        self.onDelete = onDelete
         _backTint = backTint
         _isStarting = State(initialValue: opening == .starting)
     }
@@ -94,7 +91,7 @@ struct CollectionPage: View {
 
     private var content: some View {
         let saves = collection.saves(without: undoableDelete.pending?.id)
-        let stops = style.view == .map ? Stop.all(in: saves) : []
+        let stops = style.view == .map ? Stop.all(in: saves, of: collection) : []
         let hasMap = stops.contains { $0.coordinate != nil }
         let barLook = heroIsPast ? nil : hasMap ? mapLook : HeroLook.paper(style.view.paper)
         return page(saves, stops, hasMap: hasMap)
@@ -127,11 +124,6 @@ struct CollectionPage: View {
                     let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !name.isEmpty { collection.name = name }
                 }
-            }
-            .confirmationDialog("Delete “\(collection.name)”?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                Button("Delete Collection", role: .destructive, action: onDelete)
-            } message: {
-                Text("Everything in it stays in your library.")
             }
             .sensoryFeedback(.success, trigger: isAdding) { was, isRunning in was && !isRunning }
     }
@@ -228,7 +220,7 @@ struct CollectionPage: View {
         } else if let outcome = adding?.outcome {
             let isGood = outcome.isComplete
             Label {
-                Text(outcome.added == outcome.count && style.view == .haveWant ? "\(outcome.message). Tap the ones you have." : outcome.message)
+                Text(outcome.added == outcome.count && style.view == .haveWant ? "\(outcome.message). Tick the ones you have." : outcome.message)
             } icon: {
                 Image(systemName: isGood ? "checkmark" : "exclamationmark.circle").fontWeight(.semibold).foregroundStyle(isGood ? Color.done : .accentText)
             }
@@ -251,8 +243,8 @@ struct CollectionPage: View {
 
     private func bottom(_ saves: [Item], _ stops: [Stop]) -> some View {
         VStack(spacing: 0) {
-            if let pending = undoableDelete.pending {
-                UndoBanner(title: pending.title) { undoableDelete.undo() }
+            if let text = undoableDelete.text {
+                UndoBanner(text: text) { undoableDelete.undo() }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             ActionBar {
@@ -276,7 +268,7 @@ struct CollectionPage: View {
                 }
             }
         }
-        .animation(reduceMotion ? Feel.calm : .snappy, value: undoableDelete.pending?.id)
+        .animation(reduceMotion ? Feel.calm : .snappy, value: undoableDelete.text)
     }
 
     private var besideMain: ActionButtonStyle { ActionButtonStyle(kind: .quiet, fills: false) }
@@ -290,7 +282,7 @@ struct CollectionPage: View {
                 .accessibilityIdentifier("showFullScreen")
             addMenu(besideMain)
         case .haveWant:
-            if saves.allSatisfy(\.isDone) {
+            if saves.allSatisfy({ $0.isDone(in: collection) }) {
                 addMenu(.main)
             } else {
                 let list = WantList(collection, saves: saves)
@@ -300,11 +292,11 @@ struct CollectionPage: View {
                 addMenu(besideMain)
             }
         case .map:
-            if let next = stops.first(where: { $0.coordinate != nil && !$0.item.isDone }), let number = next.number {
+            if let next = stops.first(where: { $0.coordinate != nil && !$0.isDone }), let number = next.number {
                 Button { next.place?.openInMaps(named: next.item.title, openURL) } label: { ActionLabel("Directions to \(number)", symbol: "location.fill") }
                     .buttonStyle(.main)
                     .accessibilityHint(next.name)
-                Button(style.doneWord.action) { withAnimation(reduceMotion ? Feel.calm : .snappy) { next.item.markDone(true) } }
+                Button(style.doneWord.action) { withAnimation(reduceMotion ? Feel.calm : .snappy) { next.item.markDone(true, in: collection) } }
                     .buttonStyle(besideMain)
                     .accessibilityHint(next.name)
             } else {
@@ -357,7 +349,7 @@ struct CollectionPage: View {
             Label("Show As", systemImage: "square.grid.2x2")
         }
         .pickerStyle(.menu)
-        if style.view == .haveWant, collection.items?.contains(where: { !$0.isDone }) == true {
+        if style.view == .haveWant, collection.items?.contains(where: { !$0.isDone(in: collection) }) == true {
             Button(action: haveAll) { Label("Mark All as \(style.doneWord.label)", systemImage: "checkmark.circle") }
         }
         if style.view == .map, collection.items?.filter({ $0.digest.details.place?.latitude != nil }).count ?? 0 > 1 {
@@ -375,7 +367,8 @@ struct CollectionPage: View {
             Label("Rename", systemImage: "pencil")
         }
         Divider()
-        Button(role: .destructive) { confirmingDelete = true } label: { Label("Delete Collection", systemImage: "trash") }
+        // LibraryView closes its page.
+        Button(role: .destructive) { undoableDelete.delete(collection, in: context) } label: { Label("Delete Collection", systemImage: "trash") }
     }
 
     // MARK: Actions
@@ -387,8 +380,12 @@ struct CollectionPage: View {
 
     /// Quicker than one at a time, when all of them were just added.
     private func haveAll() {
-        withAnimation(reduceMotion ? Feel.calm : .snappy) {
-            for item in collection.saves(without: undoableDelete.pending?.id) where !item.isDone { item.markDone(true) }
+        let wanted = collection.saves(without: undoableDelete.pending?.id).filter { !$0.isDone(in: collection) }
+        let before = wanted.map { (item: $0, ticks: $0.ticks) }
+        withAnimation(reduceMotion ? Feel.calm : .snappy) { for item in wanted { item.markDone(true, in: collection) } }
+        undoableDelete.offer("Marked \(wanted.count) as \(style.doneWord.label)", in: context) { [collection] in
+            // Not one that was changed again since.
+            for (item, ticks) in before where !item.isDeleted && item.modelContext != nil && item.isDone(in: collection) { item.ticks = ticks }
         }
     }
 

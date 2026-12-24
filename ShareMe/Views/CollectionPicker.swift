@@ -6,9 +6,12 @@ import ShareMeKit
 struct CollectionPicker: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    @Query(sort: \ItemCollection.createdAt, order: .reverse) private var collections: [ItemCollection]
+    @Environment(UndoableDelete.self) private var undoableDelete
+    @Query(sort: \ItemCollection.createdAt, order: .reverse) private var allCollections: [ItemCollection]
     let item: Item
     @State private var newName = ""
+
+    private var collections: [ItemCollection] { allCollections.filter { $0.id != undoableDelete.pendingCollection?.id } }
 
     var body: some View {
         NavigationStack {
@@ -87,11 +90,11 @@ struct CollectionPicker: View {
 /// The name of the collection being shown, with the things you can do to it.
 struct CollectionHeader: View {
     @Environment(\.modelContext) private var context
+    @Environment(UndoableDelete.self) private var undoableDelete
     let collection: ItemCollection
     var onDelete: () -> Void
     @State private var renaming = false
     @State private var draft = ""
-    @State private var confirmingDelete = false
 
     var body: some View {
         HStack {
@@ -104,7 +107,12 @@ struct CollectionHeader: View {
                 } label: {
                     Label("Rename", systemImage: "pencil")
                 }
-                Button(role: .destructive) { confirmingDelete = true } label: { Label("Delete Collection", systemImage: "trash") }
+                Button(role: .destructive) {
+                    onDelete()
+                    undoableDelete.delete(collection, in: context)
+                } label: {
+                    Label("Delete Collection", systemImage: "trash")
+                }
             } label: {
                 ToolCircle(symbol: "ellipsis")
             }
@@ -117,14 +125,6 @@ struct CollectionHeader: View {
                 let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !name.isEmpty { collection.name = name }
             }
-        }
-        .confirmationDialog("Delete “\(collection.name)”?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete Collection", role: .destructive) {
-                onDelete()
-                context.delete(collection)
-            }
-        } message: {
-            Text("Everything in it stays in your library.")
         }
     }
 }

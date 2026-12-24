@@ -11,6 +11,8 @@ enum FieldLimit {
     static let price = 40
     static let address = 4_000
     static let listItems = 200
+    static let places = 50
+    static let facts = 12
 }
 
 extension LinkMetadata {

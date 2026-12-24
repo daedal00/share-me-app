@@ -94,8 +94,8 @@ struct SearchView: View {
         }
         .scrollDismissesKeyboard(.immediately)
         .safeAreaInset(edge: .bottom) {
-            if let pending = undoableDelete.pending {
-                UndoBanner(title: pending.title) { undoableDelete.undo() }
+            if let text = undoableDelete.text {
+                UndoBanner(text: text) { undoableDelete.undo() }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
