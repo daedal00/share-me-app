@@ -31,6 +31,12 @@ struct ShareMeApp: App {
         UNUserNotificationCenter.current().delegate = router
         Reminders.setUpCategories()
         router.context = try? library.get().mainContext
+        #if DEBUG
+        // Stands in for a tap on a reminder, which a test can't wait for.
+        if AppConfig.hasArgument("-tapReminder"), let all = try? router.context?.fetch(FetchDescriptor<ItemCollection>()) {
+            router.collectionToOpen = all.first { $0.date != nil && $0.style.view == .map }?.id
+        }
+        #endif
         _router = State(initialValue: router)
         let store = ProStore()
         let deepReader = DeepReader(store: store)
@@ -118,24 +124,24 @@ struct RootView: View {
                 processor.drain(into: context)
                 Task { await collectFromInstagram() }
                 DailyAlerts.clearDelivered()
-                DailyAlerts.refresh(in: context)
+                CollectionAlerts.refresh(in: context)
                 Task {
                     await Features.shared.refresh()
-                    DailyAlerts.refresh(in: context)
+                    CollectionAlerts.refresh(in: context)
                     await suggestions.refresh()
                 }
             case .inactive:
                 // The app can be closed from here without going to the background first.
                 processor.pause()
                 saver.save(context)
-                DailyAlerts.refresh(in: context)
+                CollectionAlerts.refresh(in: context)
             case .background:
                 processor.pause()
                 undoableDelete.commit(in: context)
                 saver.save(context)
                 // One may have come while the app was open.
                 DailyAlerts.clearDelivered()
-                DailyAlerts.refresh(in: context)
+                CollectionAlerts.refresh(in: context)
                 Reminders.iOSAsked = false
                 Task { await Reminders.refreshWeekly(in: context) }
             default: break

@@ -560,6 +560,81 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(button(beginning: "Collection: Nails").exists, "only its place at the top is given up")
     }
 
+    /// Off until it's turned on. At noon, an appointment tomorrow has its reminder tonight.
+    func testCollectionReminder() {
+        launch("-seedSampleData", "-sampleCollections", "-clock", "12:00")
+        let card = button(beginning: "Collection: Nails")
+        reveal(card)
+        card.tap()
+        let date = app.buttons["collectionDate"]
+        XCTAssertTrue(date.waitForExistence(timeout: 5))
+        date.tap()
+        let remind = app.switches["remindMe"]
+        XCTAssertTrue(remind.waitForExistence(timeout: 5))
+        XCTAssertEqual(remind.value as? String, "0")
+        XCTAssertTrue(remind.label.contains("Today"), remind.label)
+        XCTAssertTrue(text(containing: "There’s no alert").exists)
+        sleep(1)
+        // Its words don't switch it, only the switch at the end does.
+        remind.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertTrue(text(containing: "you get one alert").waitForExistence(timeout: 3))
+        snapshot("107-collection-reminder")
+        app.buttons["saveDate"].tap()
+        XCTAssertTrue(date.waitForExistence(timeout: 5))
+        date.tap()
+        XCTAssertTrue(remind.waitForExistence(timeout: 5))
+        XCTAssertEqual(remind.value as? String, "1")
+        button(beginning: "No date").tap()
+        XCTAssertTrue(remind.waitForNonExistence(timeout: 3))
+    }
+
+    private func text(containing words: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
+    func testReminderOpensItsCollection() {
+        launch("-seedSampleData", "-sampleCollections", "-tapReminder")
+        XCTAssertTrue(app.buttons["searchCollection"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["searchCollection"].label, "Search Highway 1")
+    }
+
+    func testAddingWhatIsAlreadySaved() {
+        launch("-seedSampleData")
+        let start = app.buttons["startCollection"]
+        reveal(start)
+        start.tap()
+        let name = app.textFields["collectionNameField"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
+        name.typeText("Dinner ideas")
+        app.buttons["startThisCollection"].tap()
+        let choose = app.buttons["chooseSaves"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 5))
+        choose.tap()
+
+        let add = app.buttons["addChosenSaves"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertFalse(add.isEnabled)
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("orzo")
+        let orzo = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'orzo'")).firstMatch
+        XCTAssertTrue(orzo.waitForExistence(timeout: 5))
+        orzo.tap()
+        XCTAssertTrue(orzo.isSelected)
+        XCTAssertEqual(add.label, "Add 1 Save")
+        sleep(1)
+        snapshot("108-choose-saves")
+        add.tap()
+
+        // The first one is in, so it asks for a date, as it does after pictures.
+        let skip = app.buttons["skipDate"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 10))
+        skip.tap()
+        XCTAssertTrue(orzo.waitForExistence(timeout: 5))
+        XCTAssertFalse(choose.exists)
+    }
+
     func testCollectionCanBeDeletedFromItsPage() {
         launch("-seedSampleData", "-sampleCollections")
         let card = button(beginning: "Collection: K-pop")

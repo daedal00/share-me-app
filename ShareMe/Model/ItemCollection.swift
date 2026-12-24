@@ -16,6 +16,8 @@ final class ItemCollection {
     var date: Date?
     /// Off when only the day matters. The date is then the start of that day.
     var dateHasTime: Bool = false
+    /// When its reminder comes, or came. Nil unless they asked for one.
+    var remindAt: Date?
     /// Who it's with, or for, in the person's own words.
     var companion: String?
     /// Set by "Not Now": keeps it from leading Home until then.
@@ -33,10 +35,11 @@ final class ItemCollection {
         set { (viewRaw, doneWordRaw) = (newValue.view.rawValue, newValue.doneWord.rawValue) }
     }
 
-    /// A new date can lead Home again, even after "Not Now".
-    func setDate(_ date: Date?, hasTime: Bool = false) {
+    /// A new date can lead Home again, even after "Not Now". Its reminder is a new one too.
+    func setDate(_ date: Date?, hasTime: Bool = false, remindAt: Date? = nil) {
         self.date = date.map { hasTime ? $0 : Calendar.current.startOfDay(for: $0) }
         dateHasTime = date != nil && hasTime
+        self.remindAt = date == nil ? nil : remindAt
         restingUntil = nil
     }
 }

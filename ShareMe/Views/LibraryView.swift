@@ -109,6 +109,7 @@ struct LibraryView: View {
         }
         .tint(backTint ?? Color.accentText)
         .onChange(of: router.itemToOpen, initial: true) { _, destination in open(destination) }
+        .onChange(of: router.collectionToOpen, initial: true) { _, id in openCollection(id) }
         .onChange(of: router.catchUpOn, initial: true) { _, named in
             guard let named else { return }
             router.catchUpOn = nil
@@ -135,7 +136,7 @@ struct LibraryView: View {
         case .cooking(let item): ItemDetailView(item: item, isCooking: true, backTint: $backTint)
         case .planning(let item): ItemDetailView(item: item, isPlanning: true, backTint: $backTint)
         case .collection(let collection, let opening):
-            CollectionPage(collection: collection, opening: opening, backTint: $backTint) { delete(collection) }
+            CollectionPage(collection: collection, library: items, opening: opening, backTint: $backTint) { delete(collection) }
         case .search(let collection): SearchView(items: items, collection: collection, collections: hasInterests ? collections : []).onAppear { backTint = nil }
         }
     }
@@ -268,12 +269,13 @@ struct LibraryView: View {
 
     /// Leaves its page first, because a page can't show what's gone.
     private func delete(_ collection: ItemCollection) {
-        path.removeAll { $0.collection?.id == collection.id }
+        let id = collection.id
+        path.removeAll { $0.collection?.id == id }
         Task {
             try? await Task.sleep(for: .seconds(0.6))
             guard !collection.isDeleted, collection.modelContext != nil else { return }
             withAnimation(.snappy) { context.delete(collection) }
-            saver.save(context)
+            if saver.save(context) { CollectionAlerts.forget(id, in: context) }
         }
     }
 
@@ -296,13 +298,25 @@ struct LibraryView: View {
         catchingUp = CatchUpBatch(items: batch)
     }
 
+    private func closeSheets() {
+        (showingAdd, showingSettings, showingGroceries, showingInstagram) = (false, false, false, false)
+        (organizing, catchingUp, showingAIQuestion, showingDailyPick, paywall, startingCollection) = (nil, nil, false, false, nil, false)
+    }
+
+    private func openCollection(_ id: UUID?) {
+        guard let id else { return }
+        router.collectionToOpen = nil
+        guard hasInterests, let collection = collections.first(where: { $0.id == id }) else { return }
+        closeSheets()
+        path = [.collection(collection, .page)]
+    }
+
     /// Opens the item a reminder was about, on top of whatever was showing.
     private func open(_ destination: NotificationRouter.Destination?) {
         guard let destination else { return }
         router.itemToOpen = nil
         guard let item = items.first(where: { $0.id == destination.item }) else { return }
-        (showingAdd, showingSettings, showingGroceries, showingInstagram) = (false, false, false, false)
-        (organizing, catchingUp, showingAIQuestion, showingDailyPick, paywall, startingCollection) = (nil, nil, false, false, nil, false)
+        closeSheets()
         path = [destination.action == .planIt ? .planning(item) : .item(item)]
         // Nil late at night, when it's a recipe to look at and no longer tonight's dinner.
         if destination.action == .makeItTonight, !item.isDone, let date = PlanOption.tonight.date(now: AppConfig.now) {
