@@ -196,6 +196,8 @@ final class Item {
     }
 
     func rename(to name: String) {
+        // A name goes to others, and an invite can be pasted into any field.
+        let name = SharedInvite.withoutSecrets(name)
         guard name != title else { return }
         title = name
         titleIsEdited = true

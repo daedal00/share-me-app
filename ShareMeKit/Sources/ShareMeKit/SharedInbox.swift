@@ -45,6 +45,7 @@ extension InboxEntry {
     public var withoutInviteSecret: InboxEntry {
         var entry = self
         (entry.input, entry.note) = (input.withoutInviteSecret, note.map { SharedInvite.withoutSecrets($0) })
+        entry.name = name.map { SharedInvite.withoutSecrets($0) }
         return entry
     }
 

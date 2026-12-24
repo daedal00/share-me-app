@@ -182,6 +182,14 @@ final class SharedCopiesTests: XCTestCase {
         XCTAssertEqual(picture.nameToEdit, "Door")
     }
 
+    func testRenamingWithAnInviteKeepsNoSecret() throws {
+        let link = try XCTUnwrap(SharedInvite().link(on: XCTUnwrap(URL(string: "https://share.example")))), secret = try XCTUnwrap(link.fragment)
+        let item = Item(title: "Soup")
+        item.rename(to: "Ours \(link.absoluteString)")
+        XCTAssertTrue(item.title.hasPrefix("Ours "), item.title)
+        XCTAssertFalse(item.title.contains(secret), item.title)
+    }
+
     #if DEBUG
     /// The screens are tried with these, so one has to have words that wait for a yes.
     func testTheSampleHasOneToDecideAbout() throws {

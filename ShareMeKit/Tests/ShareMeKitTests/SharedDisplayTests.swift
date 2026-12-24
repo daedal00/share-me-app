@@ -414,6 +414,14 @@ final class SharedOfferTests: XCTestCase {
         XCTAssertEqual(SharedWords.sent(old), ["Only the name, link and picture of 1 save, because the text may be your own.", "And that you added it."])
     }
 
+    /// The share sheet's name field is one more place where an invite can be pasted.
+    func testAnInvitePastedAsAName() throws {
+        let link = try XCTUnwrap(SharedInvite().link(on: site)), secret = try XCTUnwrap(link.fragment)
+        let name = try XCTUnwrap(InboxEntry(input: ShareInput(text: "Yarn"), name: "Ours \(link.absoluteString)").withoutInviteSecret.name)
+        XCTAssertTrue(name.hasPrefix("Ours "), name)
+        XCTAssertFalse(name.contains(secret), name)
+    }
+
     /// The inbox keeps where words come from, and older files don't say.
     func testTheInboxKeepsWhereWordsComeFrom() throws {
         let entry = InboxEntry(input: ShareInput(text: "Words https://example.com/a", origin: .picture).normalized().withoutInviteSecret,
