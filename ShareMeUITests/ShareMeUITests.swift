@@ -725,6 +725,7 @@ final class ShareMeUITests: XCTestCase {
         let share = app.buttons["shareAndInvite"], name = app.textFields["sharedNameField"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         XCTAssertFalse(share.isEnabled, "nobody is asked to go without a name")
+        XCTAssertTrue(name.isHittable, "what the button waits for is in sight")
         let done = app.switches["shareDone"].firstMatch
         revealInItem(done)
         XCTAssertEqual(done.value as? String, "0", "what's ticked off stays private until they say so")

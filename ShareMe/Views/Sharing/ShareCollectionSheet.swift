@@ -33,11 +33,12 @@ struct ShareCollectionSheet: View {
             VStack(alignment: .leading, spacing: 0) {
                 NameText(text: "Share “\(collection.name)”", size: 46, line: 42, tracking: -1, maxLines: 4, minimumScale: 0.6)
                 Text("You start a shared copy and invite people to it. Your own collection stays as it is.").foregroundStyle(Color.inkSecondary).padding(.top, 10)
+                // First, because the button below waits for it.
+                SharedNameField(name: $name).padding(.top, Metrics.sectionGap)
                 PageSection("What they’ll see") { seen(offer) }
                 PageSection("What stays with you") {
                     Text(AddToSharedSheet.staysHere)
                 }
-                SharedNameField(name: $name).padding(.top, Metrics.sectionGap)
                 if let problem { ProblemLabel(problem).padding(.top, 16) }
             }
             .foregroundStyle(Color.ink)
