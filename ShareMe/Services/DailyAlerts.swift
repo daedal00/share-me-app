@@ -121,7 +121,8 @@ private struct Library {
 
     func plan(offered: [DailyPick.Offer]) -> [DailyPick.Choice] {
         DailyPick.plan(from: candidates, leavingOut: leftOut, at: AppConfig.dailyPickTime, offered: offered,
-                       hasWeekly: AppConfig.weeklyReminder && Features.isOn(.weeklyReminder), weeklyCameToday: Reminders.weeklyCameToday, now: AppConfig.now)
+                       hasWeekly: AppConfig.weeklyReminder && Features.isOn(.weeklyReminder), weeklyCameToday: Reminders.weeklyCameToday,
+                       reminders: AppConfig.remindersDue, now: AppConfig.now)
     }
 
     func words(for choice: DailyPick.Choice) -> DailyPick.Words? {

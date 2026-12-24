@@ -44,6 +44,8 @@ struct CollectionPage: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let collection: ItemCollection
+    /// Everything saved, to add from.
+    let library: [Item]
     let opening: CollectionOpening
     /// The back button's color, which has to suit what's behind it.
     @Binding var backTint: Color?
@@ -62,8 +64,9 @@ struct CollectionPage: View {
     @State private var draft = ""
     @State private var confirmingDelete = false
 
-    init(collection: ItemCollection, opening: CollectionOpening, backTint: Binding<Color?>, onDelete: @escaping () -> Void) {
+    init(collection: ItemCollection, library: [Item], opening: CollectionOpening, backTint: Binding<Color?>, onDelete: @escaping () -> Void) {
         self.collection = collection
+        self.library = library
         self.opening = opening
         self.onDelete = onDelete
         _backTint = backTint
@@ -82,6 +85,12 @@ struct CollectionPage: View {
     private var style: CollectionStyle { collection.style }
     private var adding: PictureImport.Status? { imports.status(of: collection) }
     private var isAdding: Bool { adding?.isRunning == true }
+
+    /// There's something saved that isn't in here yet.
+    private var hasMoreSaves: Bool {
+        let inside = Set((collection.items ?? []).map(\.id))
+        return library.contains { !inside.contains($0.id) }
+    }
 
     private var content: some View {
         let saves = collection.saves(without: undoableDelete.pending?.id)
@@ -104,7 +113,7 @@ struct CollectionPage: View {
                 }
             }
             .onDisappear { imports.forget(collection.id) }
-            .modifier(CollectionPresentations(collection: collection, sheet: $sheet, look: $look, addingLink: $addingLink))
+            .modifier(CollectionPresentations(collection: collection, library: library, sheet: $sheet, look: $look, addingLink: $addingLink, onAddSaves: add))
             .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: 30, selectionBehavior: .ordered, matching: .images)
             .onChange(of: photos) { _, chosen in
                 guard !chosen.isEmpty else { return }
@@ -150,6 +159,12 @@ struct CollectionPage: View {
                     added
                     CollectionDateRow(collection: collection) { sheet = .date(isAsking: false) }
                     if saves.isEmpty {
+                        if hasMoreSaves {
+                            Button { sheet = .saves } label: { OptionLabel(text: "Choose From Your Saves", symbol: "square.stack") }
+                                .buttonStyle(.option)
+                                .accessibilityIdentifier("chooseSaves")
+                                .padding(.bottom, 14)
+                        }
                         EmptySlots(view: style.view, onAdd: addPictures)
                     } else {
                         self.saves(saves, stops)
@@ -312,6 +327,9 @@ struct CollectionPage: View {
     private var addOptions: some View {
         Button(action: addPictures) { Label("From Your Photos", systemImage: "photo.on.rectangle") }
         Button { addingLink = true } label: { Label("A Link or Note", systemImage: "link") }
+        if hasMoreSaves {
+            Button { sheet = .saves } label: { Label("From Your Saves", systemImage: "square.stack") }
+        }
     }
 
     // MARK: Toolbar
@@ -388,12 +406,23 @@ struct CollectionPage: View {
     private func add<Source>(_ sources: [Source], load: @escaping (Source) async -> Data?) {
         Task {
             await imports.add(sources, to: collection, with: processor, in: context, load: load)
-            guard isStarting, !collection.isDeleted, collection.modelContext != nil, adding?.outcome.added ?? 0 > 0 else { return }
-            isStarting = false
-            // Long enough to see that they arrived.
-            try? await Task.sleep(for: .seconds(1.2))
-            if collection.date == nil, sheet == nil, look == nil { sheet = .date(isAsking: true) }
+            if imports.status(of: collection)?.outcome.added ?? 0 > 0 { await finishStarting() }
         }
+    }
+
+    private func add(_ saves: [Item]) {
+        withAnimation(reduceMotion ? Feel.calm : .snappy) { for save in saves where !save.isDeleted { save.file(in: collection) } }
+        Task { await finishStarting() }
+    }
+
+    /// The first ones are in, so it asks for a date.
+    private func finishStarting() async {
+        guard isStarting else { return }
+        isStarting = false
+        // Long enough to see that they arrived.
+        try? await Task.sleep(for: .seconds(1.2))
+        guard !collection.isDeleted, collection.modelContext != nil else { return }
+        if collection.date == nil, sheet == nil, look == nil { sheet = .date(isAsking: true) }
     }
 }
 
@@ -409,6 +438,7 @@ enum CollectionSheet: Identifiable, Equatable {
     case place(Item)
     case map
     case order
+    case saves
 
     var id: String {
         switch self {
@@ -416,6 +446,7 @@ enum CollectionSheet: Identifiable, Equatable {
         case .place(let item): return item.id.uuidString
         case .map: return "map"
         case .order: return "order"
+        case .saves: return "saves"
         }
     }
 
@@ -430,9 +461,11 @@ struct LookStart: Identifiable {
 private struct CollectionPresentations: ViewModifier {
     @Environment(UndoableDelete.self) private var undoableDelete
     let collection: ItemCollection
+    let library: [Item]
     @Binding var sheet: CollectionSheet?
     @Binding var look: LookStart?
     @Binding var addingLink: Bool
+    let onAddSaves: ([Item]) -> Void
 
     func body(content: Content) -> some View {
         content
@@ -442,6 +475,7 @@ private struct CollectionPresentations: ViewModifier {
                 case .place(let item): PlacePrompt(item: item)
                 case .map: StopsMapSheet(collection: collection)
                 case .order: StopOrderSheet(collection: collection)
+                case .saves: SavePicker(collection: collection, library: library, onAdd: onAddSaves)
                 }
             }
             .sheet(isPresented: $addingLink) { AddLinkSheet(collection: collection) }
@@ -531,6 +565,9 @@ struct CollectionDateRow: View {
                     }
                     .multilineTextAlignment(.leading)
                     Spacer(minLength: 8)
+                    if let remindAt = collection.remindAt, remindAt > AppConfig.now {
+                        Image(systemName: "bell.fill").font(.system(size: 15)).foregroundStyle(Color.inkSecondary).padding(.trailing, 10).accessibilityLabel("Reminder on")
+                    }
                     Chevron()
                 }
                 .foregroundStyle(Color.ink)

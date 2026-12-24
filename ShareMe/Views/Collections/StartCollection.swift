@@ -78,6 +78,7 @@ struct CollectionDateSheet: View {
         case tomorrow, weekend, other, none
     }
 
+    @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     let collection: ItemCollection
@@ -85,6 +86,8 @@ struct CollectionDateSheet: View {
     @State private var choice: Choice
     @State private var day: Date
     @State private var hasTime: Bool
+    @State private var wantsReminder: Bool
+    @State private var notificationsAreOff = false
     @State private var companion: String
     @State private var size: PresentationDetent
     @FocusState private var focused: Bool
@@ -100,11 +103,12 @@ struct CollectionDateSheet: View {
         // Three in the afternoon, until they say otherwise.
         _day = State(initialValue: (hasTime ? collection.date : nil) ?? Calendar.current.date(bySettingHour: 15, minute: 0, second: 0, of: collection.date ?? tomorrow) ?? now)
         _hasTime = State(initialValue: hasTime)
+        _wantsReminder = State(initialValue: collection.remindAt != nil)
         _companion = State(initialValue: collection.companion ?? CollectionStyle.companion(in: collection.name) ?? "")
         _size = State(initialValue: isOther ? .large : Self.short)
     }
 
-    private static let short = PresentationDetent.fraction(0.68)
+    private static let short = PresentationDetent.fraction(0.78)
     private var isTrip: Bool { collection.style.view == .map }
 
     var body: some View {
@@ -118,7 +122,10 @@ struct CollectionDateSheet: View {
                         .tint(Color.brand)
                         .padding(.top, 8)
                 }
-                if choice != .none { time.padding(.top, 14) }
+                if choice != .none {
+                    time.padding(.top, 14)
+                    reminderSwitch.padding(.top, 6)
+                }
                 Text(isTrip ? "Who are you going with?" : "Who’s it for, or with?").font(.display(.title3)).foregroundStyle(Color.ink).padding(.top, 24)
                 TextField("Only me", text: $companion, prompt: .hint("Only me"))
                     .focused($focused)
@@ -131,7 +138,7 @@ struct CollectionDateSheet: View {
                 Button(choice == .none ? "Done" : "Save the Date", action: save).buttonStyle(.main).padding(.top, 20).accessibilityIdentifier("saveDate")
                 Button(isAsking ? "Skip" : "Cancel") { dismiss() }.buttonStyle(WordButtonStyle(color: .ink)).padding(.top, 6).accessibilityIdentifier("skipDate")
                 if choice != .none {
-                    Text("It goes first in \(AppInfo.name) when the day is near. There’s no alert.").font(.footnote).foregroundStyle(Color.inkSecondary).padding(.top, 8)
+                    Text(explanation).font(.footnote).foregroundStyle(Color.inkSecondary).padding(.top, 8)
                 }
             }
             .padding(.horizontal, Metrics.margin)
@@ -147,6 +154,7 @@ struct CollectionDateSheet: View {
         .presentationBackground(Color.page)
         .animation(.snappy, value: choice)
         .sensoryFeedback(.selection, trigger: choice)
+        .task { if wantsReminder, await Reminders.areRefused() { (wantsReminder, notificationsAreOff) = (false, true) } }
     }
 
     private var tiles: some View {
@@ -187,19 +195,57 @@ struct CollectionDateSheet: View {
         .frame(minHeight: 44)
     }
 
-    private func save() {
+    /// Off until they turn it on, which is also when iOS asks for permission.
+    @ViewBuilder
+    private var reminderSwitch: some View {
+        if let reminder, reminder > AppConfig.now {
+            Toggle(isOn: Binding { wantsReminder } set: { remind($0) }) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Remind me")
+                    Text(CollectionDay.phrase(reminder, hasTime: true, now: AppConfig.now)).font(.subheadline).foregroundStyle(Color.inkSecondary)
+                }
+            }
+            .switchStyle()
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("remindMe")
+        }
+    }
+
+    private var explanation: String {
+        if notificationsAreOff { return "Notifications are off for \(AppInfo.name). You can turn them on in the Settings app." }
+        let first = "It goes first in \(AppInfo.name) when the day is near"
+        guard wantsReminder, let reminder else { return "\(first). There’s no alert." }
+        return reminder > AppConfig.now ? "\(first), and you get one alert." : "\(first). Your reminder already came."
+    }
+
+    private func remind(_ on: Bool) {
+        (wantsReminder, notificationsAreOff) = (on, false)
+        guard on else { return }
+        Task { if await !Reminders.allowed() { (wantsReminder, notificationsAreOff) = (false, true) } }
+    }
+
+    /// The date as it would be saved.
+    private var chosenDate: Date? {
         let calendar = Calendar.current
-        let chosen: Date?
+        let chosen: Date
         switch choice {
-        case .tomorrow: chosen = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: AppConfig.now))
+        case .tomorrow: chosen = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: AppConfig.now)) ?? AppConfig.now
         case .weekend: chosen = CollectionDay.weekend(after: AppConfig.now)
         case .other: chosen = day
-        case .none: chosen = nil
+        case .none: return nil
         }
+        guard hasTime else { return calendar.startOfDay(for: chosen) }
         let clock = calendar.dateComponents([.hour, .minute], from: day)
-        collection.setDate(chosen.map { calendar.date(bySettingHour: clock.hour ?? 0, minute: clock.minute ?? 0, second: 0, of: $0) ?? $0 }, hasTime: hasTime)
+        return calendar.date(bySettingHour: clock.hour ?? 0, minute: clock.minute ?? 0, second: 0, of: chosen) ?? chosen
+    }
+
+    private var reminder: Date? { chosenDate.flatMap { collection.reminder(for: $0, hasTime: hasTime) } }
+
+    private func save() {
+        collection.setDate(chosenDate, hasTime: hasTime, remindAt: wantsReminder ? reminder : nil)
         let name = companion.trimmingCharacters(in: .whitespacesAndNewlines)
         collection.companion = name.isEmpty ? nil : name
+        CollectionAlerts.refresh(in: context)
         dismiss()
     }
 }

@@ -127,6 +127,12 @@ enum AppConfig {
         set { perInstall.set(newValue, forKey: "weeklyDue") }
     }
 
+    /// When collections have a reminder, and had one today. The Daily Pick leaves those days alone.
+    static var remindersDue: [Date] {
+        get { perInstall.array(forKey: "remindersDue") as? [Date] ?? [] }
+        set { perInstall.set(newValue, forKey: "remindersDue") }
+    }
+
     // MARK: Interests
 
     /// What people said they save, in the order the library should show it.

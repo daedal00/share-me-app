@@ -126,6 +126,7 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(collection.style, CollectionStyle(.list, .done))
         XCTAssertNil(collection.viewRaw)
         XCTAssertNil(collection.date)
+        XCTAssertNil(collection.remindAt)
         XCTAssertFalse(collection.dateHasTime)
         XCTAssertNil(collection.companion)
         XCTAssertEqual(collection.stopOrder, [])
@@ -140,7 +141,7 @@ final class LibraryStoreTests: XCTestCase {
         do {
             let container = try LibraryStore.open(at: url)
             let collection = ShareMe.ItemCollection(name: "Nails", style: CollectionStyle(.looks, .tried))
-            collection.setDate(date, hasTime: true)
+            collection.setDate(date, hasTime: true, remindAt: date.addingTimeInterval(-3_600))
             collection.companion = "Dani"
             collection.stopOrder = ["b", "a"]
             container.mainContext.insert(collection)
@@ -151,11 +152,13 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(collection.style, CollectionStyle(.looks, .tried))
         XCTAssertEqual(collection.date, date)
         XCTAssertTrue(collection.dateHasTime)
+        XCTAssertEqual(collection.remindAt, date.addingTimeInterval(-3_600))
         XCTAssertEqual(collection.companion, "Dani")
         XCTAssertEqual(collection.stopOrder, ["b", "a"])
         collection.setDate(date)
         XCTAssertEqual(collection.date, Calendar.current.startOfDay(for: date))
         XCTAssertFalse(collection.dateHasTime)
+        XCTAssertNil(collection.remindAt, "it was for the other date")
     }
 
     private func makeDevelopmentLibrary(at url: URL) throws {
@@ -220,7 +223,7 @@ final class LibraryStoreTests: XCTestCase {
         ])
         XCTAssertEqual(fields("GroceryEntry"), ["createdAt", "id", "isChecked", "recipeID", "recipeTitle", "text"])
         XCTAssertEqual(fields("ItemCollection"), [
-            "companion", "createdAt", "date", "dateHasTime", "doneWordRaw", "id", "items", "name", "restingUntil", "stopOrder", "viewRaw",
+            "companion", "createdAt", "date", "dateHasTime", "doneWordRaw", "id", "items", "name", "remindAt", "restingUntil", "stopOrder", "viewRaw",
         ])
     }
 }

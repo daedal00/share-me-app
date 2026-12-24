@@ -208,6 +208,24 @@ public enum CollectionDay {
         return day > now ? day : calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
     }
 
+    /// When to remind someone who asked for it: the evening before, while there's still time to get ready. If that's
+    /// gone by, the morning of the day, or an hour ahead of something early. Nil if there's no good moment left.
+    /// - Parameter alertCameToday: one a day is enough, so then it can't be today.
+    public static func reminder(for date: Date, hasTime: Bool, alertCameToday: Bool = false, now: Date, calendar: Calendar = .current) -> Date? {
+        let day = calendar.startOfDay(for: date)
+        let evening = calendar.date(byAdding: .day, value: -1, to: day).flatMap { calendar.date(bySettingHour: 18, minute: 0, second: 0, of: $0) }
+        let morning = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day)
+        let hourAhead = hasTime ? date.addingTimeInterval(-3_600) : nil
+        return [evening, morning, hourAhead].compactMap { $0 }.first { moment in
+            moment > now && moment <= hourAhead ?? .distantFuture && !(alertCameToday && calendar.isDate(moment, inSameDayAs: now))
+        }
+    }
+
+    /// "Tomorrow, 3 PM · 10 looks", as it reads when the reminder comes.
+    public static func reminderText(for date: Date, hasTime: Bool, at moment: Date, summary: String?, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        [phrase(date, hasTime: hasTime, now: moment, calendar: calendar, locale: locale), summary].compactMap { $0 }.joined(separator: " · ")
+    }
+
     /// "Tomorrow, 3 PM", "Saturday", "June 12".
     public static func phrase(_ date: Date, hasTime: Bool, now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
         func text(_ template: String) -> String {
