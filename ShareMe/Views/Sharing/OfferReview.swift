@@ -136,6 +136,7 @@ private struct LinkCheck: View {
 
 private func about(_ part: SharedOffer.Part) -> String {
     if part.isWhole { return "They get everything below. Some of it may be your own words, so read it first." }
+    if part.hasDoubtfulLink { return "This page may be only for you, so only a name and the link go. Turn it on to see what else could." }
     let what = part.hasLink ? "Some of the text may be your own, so only the name, link and picture go." : "This comes from your own picture or text, so only the name goes."
     return what + " Turn it on to see what else could."
 }

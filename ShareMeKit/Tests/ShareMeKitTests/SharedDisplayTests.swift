@@ -806,6 +806,41 @@ final class SharedWordsTests: XCTestCase {
         XCTAssertTrue(SharedWords.leaving(mine).hasSuffix(" The others hear of it when sharing is back."))
     }
 
+    /// The screen before sharing has to say exactly what goes.
+    func testALinkThatMayBeTheirOwnSaysOnlyANameAndTheLinkGo() {
+        func offer(_ count: Int) -> SharedOffer {
+            SharedOffer((0..<count).map { _ in
+                let item = ParsedItem(category: .idea, title: "Room 412", platform: .web, sourceURL: URL(string: "https://a.example/reset/abc"), origin: .page)
+                return SharedOffer.Save(id: UUID(), item: item, hasOwnName: false, hasOwnPicture: false, isDone: false)
+            })
+        }
+        XCTAssertEqual(SharedWords.sent(offer(1)), ["Only a name and the link of 1 save, because the page may be only for you.", "And that you added it."])
+        XCTAssertEqual(SharedWords.sent(offer(2)).first, "Only a name and the link of 2 saves, because the pages may be only for you.")
+    }
+
+    func testALinkToCheckStillSaysWhenOwnWordsGo() throws {
+        let id = UUID(), item = ParsedItem(category: .idea, title: "A", summary: "Ask for Mia", platform: .web, sourceURL: URL(string: "https://a.example/reset/abc"), origin: .page)
+        let save = SharedOffer.Save(id: id, item: item, hasOwnName: true, hasOwnPicture: false, isDone: false)
+        XCTAssertEqual(SharedWords.hint(try XCTUnwrap(SharedOffer([save]).parts.first), hasOwnPicture: false), "Check the link")
+        XCTAssertEqual(SharedWords.hint(try XCTUnwrap(SharedOffer([save], whole: [id]).parts.first), hasOwnPicture: false), "With your own words · Check the link")
+    }
+
+    func testAnOwnerIsToldHowLongToWaitForSomeoneNew() {
+        func text(_ strangers: Int, isMine: Bool = true) -> String? { display(.working, isMine: isMine, strangers: strangers).notice(isOnline: true)?.text }
+        XCTAssertEqual(text(1)?.hasSuffix("Then you’ll see their name. If you don’t see it within a day, you can remove them."), true, text(1) ?? "")
+        XCTAssertEqual(text(2)?.hasSuffix("Then you’ll see their names. If you don’t see them within a day, you can remove them."), true, text(2) ?? "")
+        XCTAssertEqual(text(1, isMine: false)?.contains("within a day"), false, "only an owner can remove anyone")
+    }
+
+    func testAnInviteThatCanNeverWorkIsNotTriedAgain() {
+        for failure in [SharedFailure.used, .taken, .ended, .notFound, .removed, .left] { XCTAssertTrue(SharedWords.isDeadInvite(failure), failure.rawValue) }
+        for failure in [SharedFailure.offline, .busy, .paused, .waiting, .slowDown, .later, .off, .full, .failed, .unreachable] { XCTAssertFalse(SharedWords.isDeadInvite(failure), failure.rawValue) }
+        XCTAssertFalse(SharedWords.isDeadInvite(SharedError.notReady))
+        XCTAssertFalse(SharedWords.isDeadInvite(SharedError.needsUpdate))
+        XCTAssertTrue(SharedWords.isDeadInvite(SharedError.unreadable), "it can’t be read")
+        XCTAssertEqual(SharedWords.problem(SharedFailure.tooMany, while: .inviting), "Too many invites are still open. Cancel them, or wait until they run out.")
+    }
+
     private let me = SharedDisplay.Person(name: "Ana", isMe: true, isOwner: true), ben = SharedDisplay.Person(name: "Ben"), cara = SharedDisplay.Person(name: "Cara")
 
     private func display(_ state: SharedDisplay.State, isMine: Bool = true, strangers: Int = 0) -> SharedDisplay {

@@ -74,6 +74,7 @@ extension SharedDisplay {
         guard late > 0 else {
             return SharedNotice(title: count == 1 ? "Someone just joined" : "\(count) people just joined",
                                 text: "Wait for them to open \(app) on their \(count == 1 ? "iPhone" : "iPhones"). Then you’ll see \(count == 1 ? "their name" : "their names")."
+                                    + (isMine ? " If you don’t see \(count == 1 ? "it" : "them") within a day, you can remove them." : "")
                                     + (state == .problem(.strangersHoldUpKeys) ? " You can invite people again after that." : ""))
         }
         return SharedNotice(title: late == 1 ? "Someone hasn’t said who they are" : "\(late) people haven’t said who they are",
@@ -114,10 +115,11 @@ public enum SharedWords {
     /// What goes, in short. The person can open each save to see all of it.
     public static func sent(_ offer: SharedOffer) -> [String] {
         func saves(_ count: Int) -> String { count == 1 ? "1 save" : "\(count) saves" }
-        let names = offer.onlyNames, links = offer.onlyLinks, agreed = offer.parts.filter { $0.hasMore && $0.isWhole }.count, posts = offer.parts.count - names - links - agreed
+        let names = offer.onlyNames, links = offer.onlyLinks, doubtful = offer.onlyDoubtfulLinks, agreed = offer.parts.filter { $0.hasMore && $0.isWhole }.count, posts = offer.parts.count - names - links - doubtful - agreed
         var lines: [String] = []
         if posts > 0 { lines.append("The name, link, picture and details of \(saves(posts)), with a short text from the caption.") }
         if links > 0 { lines.append("Only the name, link and picture of \(saves(links)), because the text may be your own.") }
+        if doubtful > 0 { lines.append("Only a name and the link of \(saves(doubtful)), because the \(doubtful == 1 ? "page" : "pages") may be only for you.") }
         if names > 0 { lines.append("Only the name of \(saves(names)) from your own pictures or texts.") }
         if agreed > 0 { lines.append("Everything on \(saves(agreed)) with your own words, as you chose.") }
         if !lines.isEmpty { lines.append("And that you added \(offer.parts.count == 1 ? "it" : "them").") }
@@ -168,7 +170,7 @@ public enum SharedWords {
 
     /// What a save's row says about what goes, before it's opened.
     public static func hint(_ part: SharedOffer.Part, hasOwnPicture: Bool) -> String {
-        if part.hasDoubtfulLink { return "Check the link" }
+        if part.hasDoubtfulLink { return part.isWhole && part.hasMore ? "With your own words · Check the link" : "Check the link" }
         if part.isWhole { return part.hasMore ? "With your own words" : "See what goes" }
         let what = part.hasLink ? "Without the text" : hasOwnPicture ? "Only the name goes, not the picture" : "Only the name goes"
         return part.hasMore ? what + " · Tap to choose" : what
@@ -226,6 +228,12 @@ public enum SharedWords {
         }
     }
 
+    /// Whether trying the same invite again can't help: used, ended or unreadable.
+    public static func isDeadInvite(_ error: any Error) -> Bool {
+        if let failure = error as? SharedFailure { return [.used, .taken, .ended, .notFound, .removed, .left].contains(failure) }
+        return error as? SharedError == .unreadable
+    }
+
     private static let general = "That didn’t work. Try again in a moment."
 
     private static func problem(_ failure: SharedFailure, _ task: Task) -> String {
@@ -241,7 +249,7 @@ public enum SharedWords {
         case .notFound, .removed, .left: return isInvite ? "This invite doesn’t work any more. Ask for a new one." : "This can’t be reached right now. Try again later."
         case .alreadyIn: return "You’re already in this collection."
         case .ownInvite: return "This is your own invite. Send it to someone else."
-        case .tooMany: return "Too many invites are still open. Cancel them under People, or wait until they run out."
+        case .tooMany: return "Too many invites are still open. Cancel them\(task == .inviting ? "" : " under People"), or wait until they run out."
         case .tooManyStarted: return "You’ve started as many as you can this month. Try again next month."
         case .changed: return "Someone joined or left in the meantime. Look at who’s here, then try again."
         case .needsNewCollection: return "Start a new collection to go on sharing."

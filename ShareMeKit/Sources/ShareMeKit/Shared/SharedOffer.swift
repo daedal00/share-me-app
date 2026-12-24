@@ -94,7 +94,9 @@ public struct SharedOffer: Equatable, Sendable {
 
     /// Those that only send their name, and those that send their link without the person's own words.
     public var onlyNames: Int { parts.filter { !$0.isWhole && !$0.hasLink }.count }
-    public var onlyLinks: Int { parts.filter { !$0.isWhole && $0.hasLink }.count }
+    public var onlyLinks: Int { parts.filter { !$0.isWhole && $0.hasLink && !$0.hasDoubtfulLink }.count }
+    /// Those whose page may be only for the person, so the site's name or theirs goes with the link, and nothing else.
+    public var onlyDoubtfulLinks: Int { parts.filter { !$0.isWhole && $0.hasDoubtfulLink }.count }
 }
 
 extension SharedContent {
