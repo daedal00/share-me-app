@@ -29,16 +29,19 @@ struct HomeContents {
         self.items = items
         today = Features.isOn(.picks) ? Today(items: items, now: now) : Today()
 
-        var kinds: [ItemCategory: Int] = [:], filed: [UUID: Int] = [:], favorites = 0, used = 0
+        var kinds: [ItemCategory: Int] = [:], filed: [UUID: Int] = [:], favorites = 0, unnamed = 0, used = 0
         for item in items {
             kinds[item.category, default: 0] += 1
             if item.isFavorite { favorites += 1 }
+            if item.needsName { unnamed += 1 }
             if item.isDoneAnywhere { used += 1 }
             if item.plannedFor != nil { used += 1 }
             if !collections.isEmpty { for collection in item.collections ?? [] { filed[collection.id, default: 0] += 1 } }
         }
         var tabs = [Tab(filter: .all, title: "All", count: items.count)]
         if favorites > 0 { tabs.append(Tab(filter: .favorites, title: "Favorites", symbol: "star.fill", count: favorites)) }
+        // Near the front, where it's seen: search can't find these.
+        if unnamed > 0 { tabs.append(Tab(filter: .unnamed, title: "No name yet", count: unnamed)) }
         // What people name themselves comes before what was sorted for them.
         tabs += collections.map { Tab(filter: .collection($0.id), title: $0.name, count: filed[$0.id] ?? 0) }
         for category in AppConfig.categoryOrder {
@@ -73,6 +76,7 @@ struct HomeContents {
         switch filter {
         case .all: shown = items
         case .favorites: shown = items.filter(\.isFavorite)
+        case .unnamed: shown = items.filter(\.needsName)
         case .category(let category): shown = items.filter { $0.category == category }
         case .collection(let id): shown = items.filter { $0.collections?.contains { $0.id == id } == true }
         }
@@ -81,7 +85,7 @@ struct HomeContents {
             // Hundreds brought in at once come after what was saved here. Alone, they are the library.
             let others = shown.filter { !$0.isSetAside }
             if !others.isEmpty, others.count < shown.count { (shown, aside) = (others, shown.filter { $0.isSetAside }) }
-        case .favorites, .collection: break
+        case .favorites, .unnamed, .collection: break
         }
         let sections = LibraryLayout.sections(shown, columns: columns, now: now, date: { $0.createdAt }, leads: { $0.imageURLString != nil })
         return aside.isEmpty ? sections : sections + [LibraryLayout.aside(aside, titled: "From Instagram", columns: columns)]

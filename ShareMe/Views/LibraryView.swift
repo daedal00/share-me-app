@@ -5,6 +5,8 @@ import ShareMeKit
 enum LibraryFilter: Hashable {
     case all
     case favorites
+    /// What nothing says anything about, and nobody has named.
+    case unnamed
     case category(ItemCategory)
     case collection(UUID)
 }
@@ -221,6 +223,8 @@ struct LibraryView: View {
                     saves(home).padding(.top, 20)
                 }
             }
+            // The last one got a name, and its tab is gone.
+            .onChange(of: home.tabs.contains { $0.filter == .unnamed }) { _, any in if !any, filter == .unnamed { filter = .all } }
             .padding(.bottom, 24)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { [movement] _ in movement.last = .now }
         }
@@ -231,6 +235,12 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: 12) {
             if let openCollection {
                 CollectionHeader(collection: openCollection) { filter = .all }.padding(.horizontal, Metrics.margin)
+            }
+            if filter == .unnamed {
+                Button { bringing = .names } label: { OptionLabel(text: "Name a Few", symbol: "pencil") }
+                    .buttonStyle(.option)
+                    .padding(.horizontal, Metrics.margin)
+                    .accessibilityIdentifier("nameAFewUnnamed")
             }
             rows(home)
         }

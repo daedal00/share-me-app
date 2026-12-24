@@ -32,4 +32,19 @@ final class NameAFewTests: XCTestCase {
         XCTAssertEqual(NameAFewView.waiting(in: library.context, without: shared.id).map(\.id), [imported.id], "just deleted")
         XCTAssertEqual(NameAFewView.waiting(in: library.context, only: [imported.id]).map(\.id), [imported.id])
     }
+
+    private func tab() throws -> HomeContents.Tab? {
+        HomeContents(all: try library.items(), without: nil, collections: [], now: .now).tabs.first { $0.title == "No name yet" }
+    }
+
+    func testHomeHasATabWithACountWhileThereAreSuchSaves() throws {
+        let one = addLink("one"), two = addLink("two")
+        addLink("named").rename(to: "Chrome nails")
+        XCTAssertEqual(try tab()?.count, 2)
+        let shown = HomeContents.sections(try library.items(), in: .unnamed, columns: 2, now: .now).flatMap(\.rows).flatMap(\.items)
+        XCTAssertEqual(Set(shown.map(\.id)), [one.id, two.id])
+        one.rename(to: "Red nails")
+        two.rename(to: "Ramen place")
+        XCTAssertNil(try tab())
+    }
 }

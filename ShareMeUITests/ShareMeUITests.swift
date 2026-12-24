@@ -177,6 +177,26 @@ final class ShareMeUITests: XCTestCase {
         snapshot("113-name-it-\(mode)")
     }
 
+    /// Thirty links with nothing to go by have a tab of their own, and can be named a few at a time.
+    func testTheTabForSavesWithoutAName() {
+        launch("-sampleLinks")
+        let tab = button(beginning: "No name yet")
+        reveal(tab)
+        XCTAssertEqual(tab.label, "No name yet, 30")
+        tab.tap()
+        let few = app.buttons["nameAFewUnnamed"]
+        reveal(few)
+        sleep(1)
+        snapshot("120-no-name-yet")
+        few.tap()
+        let field = app.textFields["nameField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Zebra nails\n")
+        app.navigationBars["2 of 8"].buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["No name yet, 29"].waitForExistence(timeout: 5))
+    }
+
     func testDarkModeLibrary() {
         launch(seeded: true, dark: true)
         XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
