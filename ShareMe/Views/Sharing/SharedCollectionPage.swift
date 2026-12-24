@@ -422,12 +422,13 @@ private struct LeaveQuestion: ViewModifier {
     let onLeave: (_ keepingCopy: Bool) -> Void
 
     func body(content: Content) -> some View {
-        content.confirmationDialog(shared.isMine ? "Stop sharing “\(shared.name)”?" : "Leave “\(shared.name)”?", isPresented: $isAsking, titleVisibility: .visible) {
+        // Not a confirmation dialog: that one cuts off long words and large text, and shows no Cancel.
+        content.alert(shared.isMine ? "Stop sharing “\(shared.name)”?" : "Leave “\(shared.name)”?", isPresented: $isAsking) {
             Button(shared.isMine ? "Save a Copy and Stop" : "Save a Copy and Leave") { onLeave(true) }
             Button(shared.isMine ? "Stop Sharing" : "Leave", role: .destructive) { onLeave(false) }
+            Button("Cancel", role: .cancel) {}
         } message: {
-            Text((shared.isMine ? "It ends for everyone. They keep what they’ve already seen, and nothing in your library changes."
-                 : "You won’t see anything new. What you added stays with the others.") + (shared.isPaused ? " The others hear of it when sharing is back." : ""))
+            Text(SharedWords.leaving(shared))
         }
     }
 }

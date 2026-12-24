@@ -164,6 +164,14 @@ public enum SharedWords {
         return "Join “\(name)” in \(AppInfo.name): \(how)\n\(link.absoluteString)"
     }
 
+    // MARK: Leaving
+
+    /// Asked before someone leaves, or stops sharing: what goes from their phone, and what stays with the others.
+    public static func leaving(_ shared: SharedDisplay) -> String {
+        (shared.isMine ? "It ends for everyone and goes from this iPhone, with what others added. Save a copy to keep it. Others keep what they’ve already seen."
+         : "It goes from this iPhone. Save a copy to keep it. What you added stays with the others.") + (shared.isPaused ? " The others hear of it when sharing is back." : "")
+    }
+
     // MARK: Removing
 
     public struct Removal: Equatable, Sendable {

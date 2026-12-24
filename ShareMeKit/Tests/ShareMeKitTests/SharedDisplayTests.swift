@@ -722,6 +722,14 @@ final class SharedReportTests: XCTestCase {
 }
 
 final class SharedWordsTests: XCTestCase {
+    func testLeavingSaysWhatGoesFromThisPhone() {
+        var mine = display(.working)
+        XCTAssertEqual(SharedWords.leaving(mine), "It ends for everyone and goes from this iPhone, with what others added. Save a copy to keep it. Others keep what they’ve already seen.")
+        XCTAssertEqual(SharedWords.leaving(display(.working, isMine: false)), "It goes from this iPhone. Save a copy to keep it. What you added stays with the others.")
+        mine.isPaused = true
+        XCTAssertTrue(SharedWords.leaving(mine).hasSuffix(" The others hear of it when sharing is back."))
+    }
+
     private let me = SharedDisplay.Person(name: "Ana", isMe: true, isOwner: true), ben = SharedDisplay.Person(name: "Ben"), cara = SharedDisplay.Person(name: "Cara")
 
     private func display(_ state: SharedDisplay.State, isMine: Bool = true, strangers: Int = 0) -> SharedDisplay {

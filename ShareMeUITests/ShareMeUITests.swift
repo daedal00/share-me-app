@@ -779,6 +779,7 @@ final class ShareMeUITests: XCTestCase {
         app.buttons["Leave"].tap()
         let keep = app.buttons["Save a Copy and Leave"].firstMatch
         XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.buttons["Cancel"].exists)
         keep.tap()
         // One copy, however often it's saved.
         let copy = button(beginning: "Place: The café with the blue tiles")
