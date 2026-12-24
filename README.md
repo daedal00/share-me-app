@@ -60,7 +60,9 @@ A name or recipe someone typed is theirs: Read Again, Move To and Deep Read leav
 
 Search looks at everything known about a save: title, caption, note, who posted it, place, store, collections, when it was saved ("last month", "hace dos semanas", "지난주") and what the phone saw in its picture. It forgives typos, joins word forms, and knows a few hundred everyday words in English, Spanish and Korean (`SearchConcepts`). `SearchIndex` does the ranking and has no iOS code, so its tests run on Linux.
 
-The tests have 300 made-up saves and 100 searches. On the 40 written after search was finished, before anything was changed for them, 31 had the right save in the first three; matching the typed text letter for letter found 1. Whoever wrote search also wrote the tests, nobody has checked the Spanish and Korean, and what the pictures show is a guess at what Vision would say. Expect less from real libraries.
+A save that has every word typed is always shown, however well others fit, and one in a collection is only compared with the rest of it when searching from there. A month is looked for both in when something was saved and in what it says. Pictures saved before search could look into them are read one at a time while the app is open, not in Low Power Mode, on a hot phone or below 30% battery.
+
+The tests have made-up saves and searches. Three sets of 40 were each run once before anything was changed for them, and had the right save in the first three for 31, 32 and 36. The 32 is from a separate review, whose author hadn't seen the words search knows; the others are by whoever wrote search. Matching the typed text letter for letter found 1 in each of those two. Nobody has checked the Spanish and Korean, and what the pictures show is a guess at what Vision would say. Expect less from real libraries.
 
 ## What is read from a link, and how
 

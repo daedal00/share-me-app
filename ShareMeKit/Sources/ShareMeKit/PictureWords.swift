@@ -58,3 +58,14 @@ public struct PictureWords: Codable, Hashable, Sendable {
         }
     }
 }
+
+/// How fast pictures saved before search could look into them are read while the app is open. All of them take the same
+/// energy however it's spread, so what matters is not to heat the phone or use up the last of the battery.
+public enum PictureReadingPace {
+    /// Seconds to rest between two pictures. Nil to wait for a better moment. `battery` is from 0 to 1, or less than 0 if unknown.
+    public static func rest(isCharging: Bool, battery: Double, isSavingPower: Bool, isHot: Bool) -> Double? {
+        if isHot || isSavingPower { return nil }
+        if isCharging { return 0.1 }
+        return battery >= 0 && battery < 0.3 ? nil : 1
+    }
+}

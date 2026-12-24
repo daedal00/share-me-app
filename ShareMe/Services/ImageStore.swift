@@ -154,8 +154,15 @@ actor ImageStore {
 
     // MARK: Words for search
 
-    /// What has already been read from these items' pictures.
-    func words(for ids: [UUID]) -> [UUID: PictureWords] {
+    /// Items with a picture here that hasn't been read yet.
+    nonisolated func unread() -> [UUID] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let read = Set(names.filter { $0.hasSuffix(".words") }.map { $0.dropLast(6) })
+        return names.filter { $0.hasSuffix(".jpg") }.map { $0.dropLast(4) }.filter { !read.contains($0) }.compactMap { UUID(uuidString: String($0)) }
+    }
+
+    /// What has already been read from these items' pictures. Not on the actor: with a big library it would hold up covers.
+    nonisolated func words(for ids: [UUID]) -> [UUID: PictureWords] {
         var words: [UUID: PictureWords] = [:]
         for id in ids {
             guard let data = try? Data(contentsOf: file(id, "words")) else { continue }

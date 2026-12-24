@@ -8,6 +8,8 @@ struct SearchConcepts {
     /// By the stem of a term's first word.
     private var phrases: [String: [(stems: [String], id: Int)]] = [:]
     private var korean: [String: [Int]] = [:]
+    /// People's names, only as a whole word: 하니까 is "because", not Hanni.
+    private var people: [String: [Int]] = [:]
     /// To find what a word with a typo was meant to be.
     private var spelled: [(letters: [UInt16], mask: UInt64, id: Int)] = []
     /// "Clothes" for a dress.
@@ -15,7 +17,7 @@ struct SearchConcepts {
 
     private init() {
         var numbers: [String: Int] = [:]
-        for (number, line) in Self.same.enumerated() {
+        for (number, line) in (Self.same + Self.groups.map(\.names)).enumerated() {
             for term in line.split(separator: ",").map({ TextTools.trimmed(String($0)) }) {
                 if numbers[term] == nil { numbers[term] = number }
                 let words = SearchWords.split(term)
@@ -29,6 +31,18 @@ struct SearchConcepts {
                 phrases[stems[0], default: []].append((stems, number))
             }
         }
+        var next = Self.same.count + Self.groups.count
+        for (offset, group) in Self.groups.enumerated() {
+            for member in group.members.split(separator: ",") {
+                for name in member.split(separator: "/").map({ TextTools.trimmed(String($0)) }) {
+                    people[name, default: []].append(next)
+                    let letters = SearchWords.letters(name)
+                    spelled.append((letters, SearchWords.mask(letters), next))
+                }
+                broader[next] = [Self.same.count + offset]
+                next += 1
+            }
+        }
         for (wide, narrow) in Self.kinds {
             guard let wide = numbers[wide] else { continue }
             for name in narrow.split(separator: ",").map({ TextTools.trimmed(String($0)) }) { if let id = numbers[name] { broader[id, default: []].append(wide) } }
@@ -40,6 +54,7 @@ struct SearchConcepts {
         var result = [[Int]](repeating: [], count: words.count)
         for start in words.indices {
             if Words.isKorean(words[start]) { result[start] += koreanMeanings(of: words[start]) }
+            result[start] += person(words[start])
             for phrase in phrases[stems[start]] ?? [] {
                 let end = start + phrase.stems.count
                 guard end <= words.count, phrase.stems.count == 1 || stems[start..<end].elementsEqual(phrase.stems) else { continue }
@@ -58,6 +73,20 @@ struct SearchConcepts {
             if korean[start] != nil, korean[end] != nil { return [start, end] }
         }
         return nil
+    }
+
+    private func person(_ word: String) -> [Int] {
+        if let ids = people[word] { return ids }
+        guard Words.isKorean(word) else { return [] }
+        let stem = Words.withoutParticle(word)
+        if let ids = people[stem] { return ids }
+        // With the family name, 전정국, or the group's, 뉴진스하니.
+        if stem.count == 3, let first = stem.first, Self.familyNames.contains(first), let ids = people[String(stem.dropFirst())] { return ids }
+        guard stem.count >= 4 else { return [] }
+        for length in 2...(stem.count - 2) where korean[String(stem.prefix(length))] != nil {
+            if let ids = people[String(stem.dropFirst(length))] { return ids }
+        }
+        return []
     }
 
     func kinds(of id: Int) -> [Int] { broader[id] ?? [] }
@@ -189,7 +218,7 @@ struct SearchConcepts {
     pizza, pizzeria, pizzería, 피자
     shop, store, boutique, tienda, 가게, 매장, 상점, 소품샵, 편집샵
     market, flea market, mercado, mercadillo, 시장
-    vintage, second hand, thrift, thrifted, segunda mano, 빈티지, 중고
+    vintage, second hand, secondhand, thrift, thrifted, segunda mano, 빈티지, 중고
     hotel, hostel, cabin, airbnb, cabaña, 호텔, 숙소, 펜션
     museum, museo, gallery, 박물관, 미술관
     park, parque, 공원
@@ -278,6 +307,25 @@ struct SearchConcepts {
     muji, 무인양품
     daiso, 다이소
     amazon, 아마존
+
+    mom, mum, mother, mamá, madre, 엄마, 어머니
+    dad, father, papá, padre, 아빠, 아버지
+    dance, dancing, choreography, choreo, baile, bailar, coreografía, 댄스, 춤, 안무
+    laundry, washer, dryer, washing machine, lavadora, lavandería, 세탁기, 빨래, 건조기
+    taco, taqueria, 타코
+    hanbok, 한복
+
+    january, jan, enero, 1월
+    february, feb, febrero, 2월
+    march, marzo, 3월
+    april, apr, abril, 4월
+    june, junio, 6월
+    july, jul, julio, 7월
+    august, aug, agosto, 8월
+    september, sept, sep, septiembre, 9월
+    october, oct, octubre, 10월
+    november, nov, noviembre, 11월
+    december, dec, diciembre, 12월
     instagram, insta, 인스타, 인스타그램
     tiktok, tik tok, 틱톡
     youtube, yt, 유튜브
@@ -297,5 +345,31 @@ struct SearchConcepts {
         ("trip", "road trip"), ("plant", "succulent, flower"),
         ("workout", "running, yoga, dumbbell, legs, climbing"),
         ("japan", "tokyo"), ("korea", "seoul, busan, jeju"), ("spain", "barcelona"), ("italy", "rome"), ("france", "paris"),
+    ]
+
+    private static let familyNames: Set<Character> = Set("김이박최정강조윤장임한오서신권황안송전홍유고문양손배백허남심노하곽성차주우구민류나진지")
+
+    /// K-pop groups with what fans call them for short, and members who are known by one name in both scripts. Names that
+    /// are also everyday words, such as Rosé, Han or 가을, are left out, and so is anyone this list's author wasn't sure of.
+    private static let groups: [(names: String, members: String)] = [
+        ("bts, bangtan, bangtan sonyeondan, 방탄, 방탄소년단", "jungkook/정국, jimin/지민, taehyung/태형, yoongi/윤기, seokjin/석진, namjoon/남준, hoseok/호석, jhope/제이홉"),
+        ("blackpink, 블랙핑크, 블핑", "jisoo/지수, jennie/제니, lisa/리사"),
+        ("seventeen, svt, 세븐틴", "mingyu/민규, wonwoo/원우, hoshi/호시, jeonghan/정한, joshua/조슈아, woozi/우지, vernon/버논, seungkwan/승관, scoups/에스쿱스"),
+        ("stray kids, straykids, skz, 스트레이키즈, 스트레이 키즈, 스키즈", "felix/필릭스, hyunjin/현진, changbin/창빈, seungmin/승민, bangchan/방찬"),
+        ("txt, tomorrow x together, 투모로우바이투게더, 투바투", "yeonjun/연준, soobin/수빈, beomgyu/범규, taehyun/태현, hueningkai/휴닝카이"),
+        ("enhypen, 엔하이픈", "jungwon/정원, heeseung/희승, sunghoon/성훈, sunoo/선우"),
+        ("newjeans, new jeans, 뉴진스", "minji/민지, hanni/하니, danielle/다니엘, haerin/해린, hyein/혜인"),
+        ("ive, 아이브", "wonyoung/원영, yujin/유진, leeseo/이서"),
+        ("aespa, 에스파", "karina/카리나, winter/윈터, giselle/지젤, ningning/닝닝"),
+        ("le sserafim, lesserafim, lsf, 르세라핌", "kazuha/카즈하, chaewon/채원, yunjin/윤진, eunchae/은채, sakura/사쿠라"),
+        ("gidle, g idle, g i dle, g dle, 여자아이들, 여자 아이들", "miyeon/미연, minnie/민니, soyeon/소연, yuqi/우기, shuhua/슈화"),
+        ("twice, 트와이스", "nayeon/나연, jeongyeon/정연, momo/모모, sana/사나, jihyo/지효, dahyun/다현, chaeyoung/채영, tzuyu/쯔위"),
+        ("nct, 엔시티, nct dream, nct 127, 엔시티 드림", "jaemin/재민, jeno/제노, haechan/해찬, renjun/런쥔, taeyong/태용, jaehyun/재현, doyoung/도영"),
+        ("exo, 엑소", "baekhyun/백현, chanyeol/찬열, sehun/세훈"), ("red velvet, 레드벨벳, 레벨", "irene/아이린, seulgi/슬기, yeri/예리"),
+        ("ateez, 에이티즈", "hongjoong/홍중, seonghwa/성화, wooyoung/우영, mingi/민기"), ("itzy", "yeji/예지, ryujin/류진, chaeryeong/채령, yuna/유나"),
+        ("riize, 라이즈", "wonbin/원빈, sungchan/성찬"), ("illit, 아일릿", "wonhee/원희, minju/민주"), ("zerobaseone, zb1, 제로베이스원, 제베원", "zhanghao/장하오, hanbin/한빈"),
+        ("nmixx, 엔믹스", "haewon/해원, sullyoon/설윤"), ("babymonster, 베이비몬스터, 베몬", ""), ("the boyz, theboyz, 더보이즈", ""), ("boynextdoor, bnd, 보이넥스트도어", ""),
+        ("stayc, 스테이씨", ""), ("mamamoo, 마마무", ""), ("bigbang, big bang, 빅뱅", ""), ("shinee, 샤이니", ""), ("got7, 갓세븐", ""), ("monsta x, 몬스타엑스", ""),
+        ("day6, 데이식스", ""), ("tws, 투어스", ""), ("girls generation, snsd, 소녀시대", ""), ("iu, 아이유", ""),
     ]
 }

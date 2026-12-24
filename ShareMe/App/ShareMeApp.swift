@@ -104,6 +104,10 @@ struct RootView: View {
             await collectFromInstagram()
             if AppConfig.hasArgument("-importSampleScreenshot") { await SampleData.importScreenshot(with: processor, into: context) }
         }
+        // Stops when the app is left, and goes on where it was the next time.
+        .task(id: scenePhase == .active) {
+            if scenePhase == .active, !AppConfig.isUITesting { await LibrarySearch.shared.readOldPictures() }
+        }
         .sheet(item: $sharePreview) { model in
             ShareSheetView(model: model)
         }

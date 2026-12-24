@@ -182,6 +182,59 @@ final class SearchTests: XCTestCase {
         Search("who", "madridcome market", "s4"),
     ]
 
+    /// A third set, written after the first review of search was known in outline, and run once before anything was
+    /// changed for it. Then 36 of 40 were in the first three (90%), and 34 of those were first. Same author and library
+    /// again, so it says less than the reviewer's own searches in `SearchReviewTests`.
+    static let fresh: [Search] = [
+        Search("half", "gloss after balayage", "h1"),
+        Search("half", "boulder gym beginner night", "w7"),
+        Search("half", "that lamp that looks like a mushroom", "d2"),
+        Search("half", "pizza cash only", "c4"),
+        Search("half", "what to bring to a concert", "k6"),
+        Search("half", "oats for breakfast", "r9"),
+        Search("half", "salmon with broccoli tray bake", "r8"),
+        Search("half", "tram old town lisbon", "t5"),
+        Search("half", "handmade coffee dripper", "s3"),
+        Search("half", "tips for hanging frames", "d6"),
+        Search("typo", "photocrad binder", "k3"),
+        Search("typo", "limewsh bedroom", "d1"),
+        Search("typo", "bracelona squid", "c2"),
+        Search("typo", "cardigen", "o9"),
+        Search("typo", "kyto temples", "t8"),
+        Search("typo", "bluetooh headphone", "s5"),
+        Search("typo", "김치복음밥", "r3"),
+        Search("form", "sleeving photocards", "k3"),
+        Search("form", "stretch for desk workers", "w6"),
+        Search("form", "thrifting brooklyn", "s2"),
+        Search("form", "roasted tomatoes balcony", "p5"),
+        Search("form", "cooking noodles with butter", "r2"),
+        Search("language", "blazer negro oficina", "o5"),
+        Search("language", "lightstick battery", "k4"),
+        Search("language", "winter coat short people", "o3"),
+        Search("language", "뉴욕 피자", "c4"),
+        Search("language", "크리스마스 네일", "n4"),
+        Search("language", "libro para papá", "b5"),
+        Search("language", "sofá verde", "d5"),
+        Search("language", "aespa winter", "k2"),
+        Search("picture", "picture of a pink flower", "p6"),
+        Search("picture", "yellow building", "d8"),
+        Search("picture", "purple concert", "k6"),
+        Search("picture", "orange lamp", "d2"),
+        Search("where", "uniqlo pants", "o1"),
+        Search("where", "things to do in madrid", "c5", "s4"),
+        Search("where", "san francisco bakery", "c9"),
+        Search("when", "recipes from october", "r3", "r6"),
+        Search("when", "skirt in august", "o6"),
+        Search("who", "bakerbea oats", "r9"),
+    ]
+
+    func testFreshSearches() {
+        let (score, problems) = Self.score(Self.fresh, Self.new)
+        XCTAssertEqual(Self.fresh.count, 40)
+        XCTAssertEqual(Self.score(Self.fresh, Self.old).score, Score(first: 1, topThree: 1, anywhere: 1, count: 40))
+        XCTAssertGreaterThanOrEqual(score.topThree, 36, "\(score)\n" + problems.joined(separator: "\n"))
+    }
+
     func testUnseenSearches() {
         let (score, problems) = Self.score(Self.unseen, Self.new)
         XCTAssertEqual(Self.unseen.count, 40)
@@ -258,7 +311,7 @@ final class SearchTests: XCTestCase {
     func testNothingThatUsedToBeFoundIsLost() {
         var lost: [String] = []
         for save in SearchLibrary.saves {
-            for word in [save.title, save.author, save.parts.last ?? "", save.note].flatMap(SearchWords.split) where word.count > 2 && !SearchWords.empty.contains(word) {
+            for word in [save.title, save.author, save.parts.last ?? "", save.note, save.caption, save.collection].flatMap(SearchWords.split) where word.count > 2 && !SearchWords.empty.contains(word) {
                 if !Self.new(word).contains(save.key) { lost.append("\(save.key) \(word)") }
             }
         }
@@ -316,6 +369,18 @@ final class SearchTests: XCTestCase {
     func testOnlyADateListsWhatWasSavedThen() {
         let found = Self.new("last week")
         XCTAssertEqual(Set(found), Set(SearchLibrary.saves.filter { (3...9).contains($0.daysAgo) }.map(\.key)))
+    }
+
+    func testPicturesAreReadWhenThePhoneCanSpareIt() {
+        func rest(charging: Bool = false, battery: Double = 0.8, saving: Bool = false, hot: Bool = false) -> Double? {
+            PictureReadingPace.rest(isCharging: charging, battery: battery, isSavingPower: saving, isHot: hot)
+        }
+        XCTAssertEqual(rest(), 1)
+        XCTAssertEqual(rest(battery: -1), 1, "unknown, as in the simulator")
+        XCTAssertNil(rest(battery: 0.2))
+        XCTAssertEqual(rest(charging: true, battery: 0.2), 0.1)
+        XCTAssertNil(rest(charging: true, hot: true))
+        XCTAssertNil(rest(saving: true))
     }
 
     func testColorNames() {

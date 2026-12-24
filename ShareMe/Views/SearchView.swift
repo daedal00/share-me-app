@@ -18,9 +18,13 @@ struct SearchView: View {
     private var query: String { text.trimmingCharacters(in: .whitespaces) }
 
     private var results: [Item] {
-        // From a collection, that's what's in it until something is typed.
-        if query.isEmpty { return collection == nil ? items : items.filter(isInside) }
-        return LibrarySearch.shared.results(for: query, in: items)
+        guard collection != nil else { return LibrarySearch.shared.results(for: query, in: items) }
+        // From a collection, that's what's in it until something is typed. Then it's searched on its own, so a better
+        // match elsewhere can't push out what's here.
+        let inside = items.filter(isInside)
+        if query.isEmpty { return inside }
+        let ids = Set(inside.map(\.id))
+        return LibrarySearch.shared.results(for: query, in: inside) + LibrarySearch.shared.results(for: query, in: items.filter { !ids.contains($0.id) })
     }
 
     /// Found by name, to go straight to one.
