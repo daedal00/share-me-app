@@ -1527,18 +1527,27 @@ final class ShareMeUITests: XCTestCase {
         app.buttons["Share With Others"].tap()
         XCTAssertTrue(app.buttons["shareAndInvite"].waitForExistence(timeout: 5))
         shoot("81-share")
-        app.buttons["seeAllOffered"].tap()
+        let all = app.buttons["seeAllOffered"]
+        revealInItem(all)
+        all.tap()
         XCTAssertTrue(app.navigationBars["What They’ll See"].waitForExistence(timeout: 5))
         shoot("108-all-offered")
-        app.buttons.matching(identifier: "offeredSave").firstMatch.tap()
-        XCTAssertTrue(app.switches["shareDetails"].firstMatch.waitForExistence(timeout: 5))
+        // The first is the one with words from a picture.
+        let first = app.buttons.matching(identifier: "offeredSave").firstMatch, details = app.switches["shareDetails"].firstMatch
+        XCTAssertTrue(first.label.hasPrefix("A picture") && first.label.contains("Only the name goes"), first.label)
+        first.tap()
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        let words = app.staticTexts["Daisies on a sheer base. Ask for Mia, Friday at 3."]
+        XCTAssertFalse(words.exists)
         shoot("109-one-offered")
-        app.switches["shareDetails"].firstMatch.switches.firstMatch.tap()
+        details.switches.firstMatch.tap()
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
         shoot("110-one-offered-whole")
-        for _ in 0..<2 {
-            app.navigationBars["What They’ll See"].buttons.element(boundBy: 0).tap()
-            sleep(1)
-        }
+        // Back to the list, and then to the sheet.
+        app.navigationBars["What They’ll See"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(details.waitForNonExistence(timeout: 5))
+        sleep(1)
+        app.navigationBars["What They’ll See"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.buttons["shareAndInvite"].waitForExistence(timeout: 5))
         app.swipeUp()
         shoot("82-share-below")

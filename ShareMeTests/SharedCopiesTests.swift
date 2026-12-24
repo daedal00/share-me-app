@@ -182,6 +182,19 @@ final class SharedCopiesTests: XCTestCase {
         XCTAssertEqual(picture.nameToEdit, "Door")
     }
 
+    #if DEBUG
+    /// The screens are tried with these, so one has to have words that wait for a yes.
+    func testTheSampleHasOneToDecideAbout() throws {
+        let library = try TestLibrary()
+        SampleData.insertCollections(into: library.context)
+        let nails = try XCTUnwrap(library.context.fetch(FetchDescriptor<ItemCollection>()).first { $0.name == "Nails" })
+        let saves = SharedCopies.saves(nails.items ?? []), offer = SharedOffer(saves)
+        XCTAssertEqual(offer.parts.count, 10)
+        XCTAssertEqual(offer.inOrderOfCare.filter(\.hasMore).map(\.content.title), ["A picture"])
+        XCTAssertEqual(SharedOffer(saves, whole: Set(saves.map(\.id))).inOrderOfCare.first?.content.summary, "Daisies on a sheer base. Ask for Mia, Friday at 3.")
+    }
+    #endif
+
     /// Someone shares the invite they got with this app. It's a key, so it isn't kept.
     func testAnInviteIsNotSaved() throws {
         let library = try TestLibrary()
