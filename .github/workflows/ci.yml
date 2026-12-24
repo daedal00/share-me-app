@@ -110,8 +110,10 @@ jobs:
           xcrun simctl launch "${{ steps.sim.outputs.udid }}" com.apple.Preferences
           PARTS=$(python3 ci/ui_test_parts.py ${{ matrix.part }})
           [ -n "$PARTS" ]
+          # A test that hangs fails after ten minutes and says where it stood, instead of using up the job's hour.
           xcodebuild test-without-building $PARTS -project ShareMe.xcodeproj -scheme ShareMe \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log | grep -E "error|Test Case|passed|failed|\*\*" || true
           grep -q "TEST EXECUTE SUCCEEDED" test.log
       # What goes to the App Store is built differently: optimised, for a real iPhone, without the debug code and pictures.
