@@ -85,6 +85,7 @@ struct RootView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
     @Environment(InboxProcessor.self) private var processor
+    @Environment(PictureImport.self) private var imports
     @Environment(UndoableDelete.self) private var undoableDelete
     @Environment(LibrarySaver.self) private var saver
     @Environment(InstagramInbox.self) private var instagram
@@ -143,6 +144,7 @@ struct RootView: View {
                 processor.resume()
                 processor.drain(into: context)
                 Task { await collectFromInstagram() }
+                Task { await imports.readAgain(with: processor, in: context) }
                 DailyAlerts.clearDelivered()
                 CollectionAlerts.refresh(in: context)
                 Task {

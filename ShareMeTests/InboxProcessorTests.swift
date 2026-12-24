@@ -436,6 +436,24 @@ final class InboxProcessorTests: XCTestCase {
         }
     }
 
+    /// Reading gives up when it takes too long, which says nothing about the picture.
+    func testPictureWhoseReadingGaveUpIsReadLater() async throws {
+        let library = try TestLibrary()
+        let nails = ItemCollection(name: "Nails")
+        library.context.insert(nails)
+        var answers: [String?] = [nil, "Almond, milky pink"]
+        let adding = PictureImport(defaults: try emptyDefaults()) { _ in answers.removeFirst() }
+        await adding.add([Sample.photo()], to: nails, with: library.processor, in: library.context) { $0 }
+        for _ in 0..<200 where answers.count == 2 { try? await Task.sleep(for: .milliseconds(10)) }
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.rawText, "")
+
+        await adding.readAgain(with: library.processor, in: library.context)
+        await library.settle()
+        XCTAssertTrue(item.rawText.contains("Almond, milky pink"))
+        await ImageStore.shared.remove(item.id)
+    }
+
     func testAddingWaitsWhileThePhoneIsLocked() async throws {
         let library = try TestLibrary()
         let nails = ItemCollection(name: "Nails")

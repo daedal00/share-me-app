@@ -274,6 +274,19 @@ final class ShareModelTests: XCTestCase {
         XCTAssertEqual(pictureFiles, 2)
     }
 
+    // MARK: Readings that take too long
+
+    /// An app that's suspended runs nothing, its timer included. That time isn't the reading's fault.
+    func testTimeSpentSuspendedDoesNotCount() async {
+        ReadingClock.queue.suspend()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1) { ReadingClock.queue.resume() }
+        let answer = await FirstAnswer<String>.within(0.5, orElse: {}) {
+            Thread.sleep(forTimeInterval: 1.2)
+            return "read"
+        }
+        XCTAssertEqual(answer, "read")
+    }
+
     /// Much the way Photos hands one over.
     func testPictureFromAnotherAppIsRead() async throws {
         let model = model

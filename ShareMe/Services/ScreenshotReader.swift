@@ -4,24 +4,34 @@ import ShareMeKit
 
 /// Reads the text in a screenshot, on the phone. Shared by the app and the share extension.
 enum ScreenshotReader {
-    /// Nil if there's no text, or if reading it takes longer than `limit` seconds. Usually it takes one or two, but the
-    /// first time the system loads what it needs, which can stall. Nobody should wait for that: the picture is saved already.
+    /// Nil if there's no text, or if `reading` had none to give.
     static func text(in data: Data, limit: TimeInterval = 20) async -> String? {
+        await reading(in: data, limit: limit).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// The text, or an empty string if there is none. Nil if reading it took longer than `limit` seconds or couldn't
+    /// run: then it's worth another time. Usually it takes one or two, but the first time the system loads what it
+    /// needs, which can stall. Nobody should wait for that: the picture is saved already.
+    static func reading(in data: Data, limit: TimeInterval = 20) async -> String? {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
         return await FirstAnswer<String>.within(limit, orElse: { request.cancel() }) {
             // Small enough for a share sheet's memory, and still easy to read.
-            guard let image = PictureLoader.thumbnail(of: data, maximumPixels: 2400) else { return nil }
+            guard let image = PictureLoader.thumbnail(of: data, maximumPixels: 2400) else { return "" }
             guard (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil else { return nil }
             // Vision's origin is bottom-left, so higher on screen means a larger y.
             let lines = (request.results ?? [])
                 .sorted { $0.boundingBox.midY > $1.boundingBox.midY }
                 .compactMap { $0.topCandidates(1).first?.string }
-            let caption = ScreenshotText.caption(from: lines)
-            return caption.isEmpty ? nil : caption
+            return ScreenshotText.caption(from: lines)
         }
     }
+}
+
+/// Where time limits are counted.
+enum ReadingClock {
+    static let queue = DispatchQueue(label: "reading-clock")
 }
 
 /// Work that blocks its thread and can't be relied on to end, such as a system service that has to load first.
@@ -31,26 +41,45 @@ final class FirstAnswer<Value>: @unchecked Sendable {
 
     private init(_ continuation: CheckedContinuation<Value?, Never>) { self.continuation = continuation }
 
-    /// What `work` returns, or nil after `limit` seconds. `giveUp` runs only then. Whatever `work` says later is ignored.
+    /// What `work` returns, or nil after `limit` seconds of running. `giveUp` runs only then. Whatever `work` says later
+    /// is ignored.
     static func within(_ limit: TimeInterval, qos: DispatchQoS.QoSClass = .userInitiated, orElse giveUp: @escaping () -> Void,
                        _ work: @escaping () -> Value?) async -> Value? {
         await withCheckedContinuation { continuation in
             let answer = FirstAnswer(continuation)
             DispatchQueue.global(qos: qos).async { answer.give(work()) }
-            DispatchQueue.global(qos: qos).asyncAfter(deadline: .now() + limit) {
-                if answer.give(nil) { giveUp() }
+            answer.count(ticks, of: limit / Double(ticks), orElse: giveUp)
+        }
+    }
+
+    private static var ticks: Int { 20 }
+
+    /// The limit is counted in ticks, not read off the clock: while an app is suspended none fires, so that time isn't
+    /// the work's.
+    private func count(_ left: Int, of length: TimeInterval, orElse giveUp: @escaping () -> Void) {
+        ReadingClock.queue.asyncAfter(deadline: .now() + length) {
+            if left > 1 {
+                if !self.isAnswered { self.count(left - 1, of: length, orElse: giveUp) }
+            } else {
+                self.give(nil, first: giveUp)
             }
         }
     }
 
-    /// False if there was an answer before.
-    @discardableResult
-    private func give(_ value: Value?) -> Bool {
+    private var isAnswered: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return continuation == nil
+    }
+
+    /// Nothing happens if there was an answer before. `first` runs before whoever is waiting goes on.
+    private func give(_ value: Value?, first: () -> Void = {}) {
         lock.lock()
         let waiting = continuation
         continuation = nil
         lock.unlock()
-        waiting?.resume(returning: value)
-        return waiting != nil
+        guard let waiting else { return }
+        first()
+        waiting.resume(returning: value)
     }
 }
