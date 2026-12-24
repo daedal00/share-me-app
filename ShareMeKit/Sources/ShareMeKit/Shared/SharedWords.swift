@@ -164,6 +164,16 @@ public enum SharedWords {
         return "Join “\(name)” in \(AppInfo.name): \(how)\n\(link.absoluteString)"
     }
 
+    // MARK: Sharing
+
+    /// What a save's row says about what goes, before it's opened.
+    public static func hint(_ part: SharedOffer.Part, hasOwnPicture: Bool) -> String {
+        if part.hasDoubtfulLink { return "Check the link" }
+        if part.isWhole { return part.hasMore ? "With your own words" : "See what goes" }
+        let what = part.hasLink ? "Without the text" : hasOwnPicture ? "Only the name goes, not the picture" : "Only the name goes"
+        return part.hasMore ? what + " · Tap to choose" : what
+    }
+
     // MARK: Leaving
 
     /// Asked before someone leaves, or stops sharing: what goes from their phone, and what stays with the others.

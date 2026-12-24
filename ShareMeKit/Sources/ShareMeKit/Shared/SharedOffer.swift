@@ -6,7 +6,9 @@ public struct SharedOffer: Equatable, Sendable {
     public struct Save: Identifiable, Sendable {
         public let id: UUID
         let item: ParsedItem
-        let hasOwnName, hasOwnPicture, isDone: Bool
+        let hasOwnName, isDone: Bool
+        /// Its picture is theirs, and stays here.
+        public let hasOwnPicture: Bool
 
         /// - Parameters:
         ///   - hasOwnName: the person named it. Any other name may have been read from their picture or their text.

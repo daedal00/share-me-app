@@ -722,6 +722,22 @@ final class SharedReportTests: XCTestCase {
 }
 
 final class SharedWordsTests: XCTestCase {
+    /// What a row says before it's opened.
+    func testARowSaysWhetherOwnWordsGo() throws {
+        func hint(_ url: String? = nil, picture: Bool = false, summary: String? = nil, whole: Bool = false) throws -> String {
+            let id = UUID(), item = ParsedItem(category: .idea, title: "A", summary: summary, platform: .web, sourceURL: url.flatMap(URL.init(string:)), origin: url == nil ? nil : .page)
+            let save = SharedOffer.Save(id: id, item: item, hasOwnName: true, hasOwnPicture: picture, isDone: false)
+            return SharedWords.hint(try XCTUnwrap(SharedOffer([save], whole: whole ? [id] : []).parts.first), hasOwnPicture: save.hasOwnPicture)
+        }
+        XCTAssertEqual(try hint(picture: true), "Only the name goes, not the picture")
+        XCTAssertEqual(try hint(picture: true, summary: "Ask for Mia"), "Only the name goes, not the picture · Tap to choose")
+        XCTAssertEqual(try hint(picture: true, summary: "Ask for Mia", whole: true), "With your own words")
+        XCTAssertEqual(try hint(summary: "Words"), "Only the name goes · Tap to choose")
+        XCTAssertEqual(try hint(), "Only the name goes")
+        XCTAssertEqual(try hint("https://a.example/x"), "See what goes")
+        XCTAssertEqual(try hint("https://a.example/reset/abc"), "Check the link")
+    }
+
     func testLeavingSaysWhatGoesFromThisPhone() {
         var mine = display(.working)
         XCTAssertEqual(SharedWords.leaving(mine), "It ends for everyone and goes from this iPhone, with what others added. Save a copy to keep it. Others keep what they’ve already seen.")
