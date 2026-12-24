@@ -54,11 +54,20 @@ final class CollectingTests: XCTestCase {
     }
 
     func testWantList() {
-        XCTAssertEqual(CollectionText.wantList(name: "Photocards", wanted: [("Yuna", "Sunrise"), ("Sion", nil), ("Mina", "")]),
-                       "Photocards, still looking for:\n• Yuna, Sunrise\n• Sion\n• Mina")
-        XCTAssertEqual(CollectionText.wantList(name: "Photocards", wanted: [("Yuna", nil)], unnamed: 2), "Photocards, still looking for:\n• Yuna\n• 2 more, in the picture")
-        XCTAssertEqual(CollectionText.wantList(name: "Photocards", wanted: [], unnamed: 3), "Photocards, still looking for these 3")
-        XCTAssertEqual(CollectionText.wantList(name: "Photocards", wanted: [], unnamed: 1), "Photocards, still looking for this one")
+        func text(_ wanted: [String?], pictured: Int = 30) -> String { CollectionText.wantList(name: "Photocards", wanted: wanted, pictured: pictured) }
+        XCTAssertEqual(text(["Yuna", "Sion"]), "Photocards, still looking for:\n• Yuna\n• Sion")
+        XCTAssertEqual(text([nil, "Yuna", nil]), "Photocards, still looking for:\n• Yuna\n• 2 more, in the picture")
+        XCTAssertEqual(text([nil, nil, nil]), "Photocards, still looking for these 3")
+        XCTAssertEqual(text([nil]), "Photocards, still looking for this one")
+    }
+
+    /// The picture only has room for so many.
+    func testWantListOnlyPromisesWhatIsInThePicture() {
+        func text(_ wanted: [String?]) -> String { CollectionText.wantList(name: "Photocards", wanted: wanted, pictured: 30) }
+        let unnamed = [String?](repeating: nil, count: 38)
+        XCTAssertEqual(text(unnamed), "Photocards, still looking for 38. The first 30 are in the picture.")
+        XCTAssertEqual(text(["Yuna"] + unnamed), "Photocards, still looking for:\n• Yuna\n• 29 more, in the picture\n• 9 more, not in the picture")
+        XCTAssertEqual(text([String?](repeating: "Yuna", count: 30) + [nil]).components(separatedBy: "\n").last, "• 1 more, not in the picture")
     }
 
     // MARK: Dates

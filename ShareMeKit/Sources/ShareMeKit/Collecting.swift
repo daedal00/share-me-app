@@ -175,12 +175,19 @@ public enum CollectionText {
         }
     }
 
-    /// What someone sends to a friend or a trading group, beside a picture that shows all of it.
-    public static func wantList(name: String, wanted: [(name: String, detail: String?)], unnamed: Int = 0) -> String {
-        if wanted.isEmpty { return unnamed == 1 ? "\(name), still looking for this one" : "\(name), still looking for these \(unnamed)" }
-        let lines = wanted.map { want in "• " + [want.name, want.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ") }
-        let more = unnamed > 0 ? ["• \(unnamed) more, in the picture"] : []
-        return ([name + ", still looking for:"] + lines + more).joined(separator: "\n")
+    /// What someone sends to a friend or a trading group, beside a picture that shows the first `pictured` of them.
+    /// - Parameter wanted: their names, nil for those without one.
+    public static func wantList(name: String, wanted: [String?], pictured: Int) -> String {
+        let names = wanted.compactMap { $0 }, unnamed = wanted.count - names.count
+        let shown = wanted.prefix(pictured).count { $0 == nil }, hidden = unnamed - shown
+        if names.isEmpty {
+            if hidden > 0 { return "\(name), still looking for \(unnamed). The first \(shown) are in the picture." }
+            return unnamed == 1 ? "\(name), still looking for this one" : "\(name), still looking for these \(unnamed)"
+        }
+        var lines = ["\(name), still looking for:"] + names.map { "• \($0)" }
+        if shown > 0 { lines.append("• \(shown) more, in the picture") }
+        if hidden > 0 { lines.append("• \(hidden) more, not in the picture") }
+        return lines.joined(separator: "\n")
     }
 
     /// "Nails with Dani", unless the name says so already.
