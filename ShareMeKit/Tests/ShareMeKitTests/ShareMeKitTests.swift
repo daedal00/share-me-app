@@ -416,6 +416,27 @@ final class InboxTests: XCTestCase {
         XCTAssertNil(try inbox.picture(for: changed))
     }
 
+    /// Without an App Group, only the process that wrote a file could read it, so nothing may look saved.
+    func testInboxWithoutAnAppGroupTakesNothing() {
+        let inbox = SharedInbox.forAppGroup(nil)
+        let entry = InboxEntry(input: ShareInput(text: "Lemon bars"))
+        XCTAssertThrowsError(try inbox.save(entry))
+        inbox.remove(entry.id)
+    }
+
+    func testSharesLeftInAProcessesOwnFolderStillArrive() throws {
+        let own = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let entry = InboxEntry(input: ShareInput(), hasPicture: true)
+        try SharedInbox(directory: own).save(entry, picture: Data("picture".utf8))
+
+        XCTAssertEqual(SharedInbox.open(shared: nil, own: own).entries(), [entry], "without the group, it's still read")
+        let shared = SharedInbox.open(shared: inbox.directory, own: own)
+        XCTAssertFalse(shared.isMissing)
+        XCTAssertEqual(shared.entries(), [entry])
+        XCTAssertEqual(try shared.picture(for: entry), Data("picture".utf8))
+        XCTAssertEqual(SharedInbox(directory: own).entries(), [])
+    }
+
     func testEntryFromAnOlderVersionHasNoPicture() throws {
         let entry = InboxEntry(input: ShareInput(text: "Lemon bars"))
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(entry)) as? [String: Any])

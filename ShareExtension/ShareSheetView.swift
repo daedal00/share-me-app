@@ -22,11 +22,9 @@ struct ShareSheetView: View {
         NavigationStack {
             Group {
                 if model.phase == .failed {
-                    ContentUnavailableView("Nothing to Save", systemImage: "exclamationmark.triangle",
-                                           description: Text("\(AppInfo.name) couldn’t find a link, text or a picture it can open in what was shared."))
-                        .navigationTitle(AppInfo.name)
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.cancel() } } }
+                    problem("Nothing to Save", "\(AppInfo.name) couldn’t find a link, text or a picture it can open in what was shared.")
+                } else if case .unsaved(let reason) = model.phase {
+                    problem("Couldn’t Save", why(reason), canTryAgain: reason != .noInbox)
                 } else {
                     sheet
                 }
@@ -49,6 +47,29 @@ struct ShareSheetView: View {
                 if loaded == nil { failed = url }
             }
         }
+    }
+
+    private func why(_ reason: ShareModel.Unsaved) -> String {
+        switch reason {
+        case .noInbox: return "\(AppInfo.name) can’t receive shares right now. Open \(AppInfo.name) and add it there instead."
+        case .full: return "Your iPhone is full. Free up some space, then try again."
+        case .other: return "\(AppInfo.name) couldn’t write it to your iPhone. Unlock your iPhone if it’s locked, then try again."
+        }
+    }
+
+    private func problem(_ title: String, _ message: String, canTryAgain: Bool = false) -> some View {
+        ContentUnavailableView {
+            Label(title, systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(message)
+        } actions: {
+            if canTryAgain {
+                Button("Try Again") { Task { await model.tryAgain() } }.buttonStyle(ActionButtonStyle(kind: .main, fills: false))
+            }
+        }
+            .navigationTitle(AppInfo.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.cancel() } } }
     }
 
     private var sheet: some View {
@@ -77,7 +98,8 @@ struct ShareSheetView: View {
         .modifier(ClearBar(scheme: look.scheme))
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button { model.cancel() } label: { BarWord(word: "Cancel", look: look) }
+                // Once it's stored, this removes it, and says so.
+                Button { model.cancel() } label: { BarWord(word: model.phase == .saved ? "Don’t Save" : "Cancel", look: look) }
             }
         }
     }
@@ -86,15 +108,25 @@ struct ShareSheetView: View {
     private func words(_ look: HeroLook) -> some View {
         if let item = model.preview, let glance = model.glance {
             VStack(alignment: .leading, spacing: 6) {
-                Label("Saved", systemImage: "checkmark")
+                Label(savedLine, systemImage: "checkmark")
                     .font(.callout.weight(.semibold))
                     .symbolEffect(.bounce, value: model.phase)
+                if model.missedPictures > 0 {
+                    Text(model.missedPictures == 1 ? "Share the missing one again." : "Share the missing ones again.")
+                        .font(.callout.weight(.medium))
+                }
                 NameText(text: glance.name, size: 50, line: 46, ink: UIColor(hex: look.inkHex), spoken: item.title)
                 if let line = secondLine(item, glance) { Text(line).font(.callout.weight(.medium)).padding(.top, 4) }
             }
         } else {
             Text("Saving…").font(.callout.weight(.semibold))
         }
+    }
+
+    private var savedLine: String {
+        let saved = model.savedPictures, missed = model.missedPictures
+        if missed > 0 { return "\(saved) of \(saved + missed) pictures saved" }
+        return saved > 1 ? "\(saved) pictures saved" : "Saved"
     }
 
     private func secondLine(_ item: ParsedItem, _ glance: Glance) -> String? {

@@ -101,6 +101,7 @@ final class ShareMeUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.textFields["whatIsIt"].exists, "it has a name")
+        XCTAssertTrue(app.buttons["Don’t Save"].exists, "it’s stored, and this takes it back")
         snapshot("30-share-sheet")
         let place = app.buttons["Place"]
         place.tap()
@@ -108,6 +109,71 @@ final class ShareMeUITests: XCTestCase {
         wait(for: [selected], timeout: 3)
         XCTAssertFalse(app.buttons["Idea"].isSelected)
         snapshot("31-share-sheet-recategorized")
+    }
+
+    private static let largestText = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+
+    /// A build that lost its App Group says so: when the app opens, and in the share sheet, which never says "Saved".
+    func testWithoutAnAppGroupNothingLooksSaved() {
+        for (mode, size) in [("light", [String]()), ("large", Self.largestText)] {
+            app.launchArguments = ["-uiTesting", "-noAppGroup"] + size
+            app.launch()
+            XCTAssertTrue(app.alerts["Can’t Get Shares"].waitForExistence(timeout: 5))
+            sleep(1)
+            snapshot("120-sharing-broken-\(mode)")
+
+            app.launchArguments = ["-uiTesting", "-noAppGroup", "-previewShareSheet", "-onlyALink"] + size
+            app.launch()
+            XCTAssertTrue(app.staticTexts["Couldn’t Save"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.staticTexts["Saved"].exists)
+            sleep(1)
+            snapshot("121-share-no-group-\(mode)")
+        }
+    }
+
+    /// A save that fails says why, never that there was nothing to save.
+    func testAFailedShareSaysWhyAndOffersAnotherTry() {
+        for (mode, size) in [("light", [String]()), ("large", Self.largestText)] {
+            for (argument, shot) in [("-shareFails", "122-share-unwritable"), ("-phoneFull", "123-share-phone-full")] {
+                app.launchArguments = ["-uiTesting", "-previewShareSheet", argument] + size
+                app.launch()
+                XCTAssertTrue(app.staticTexts["Couldn’t Save"].waitForExistence(timeout: 5))
+                XCTAssertFalse(app.staticTexts["Nothing to Save"].exists)
+                let again = app.buttons["Try Again"]
+                XCTAssertTrue(again.waitForExistence(timeout: 3))
+                sleep(1)
+                snapshot("\(shot)-\(mode)")
+                for _ in 0..<3 where !again.isHittable { app.swipeUp() }
+                XCTAssertTrue(again.isHittable)
+                if argument == "-shareFails" {
+                    again.tap()
+                    XCTAssertTrue(app.staticTexts["Couldn’t Save"].waitForExistence(timeout: 5), "it still can’t be written")
+                }
+            }
+        }
+    }
+
+    /// Each picture is a save of its own, and the sheet says how many there are.
+    func testSharingSeveralPictures() {
+        for (mode, size) in [("light", [String]()), ("large", Self.largestText)] {
+            for (argument, shot, line, count) in [("-sharePictures", "124-share-pictures", "3 pictures saved", 3),
+                                                  ("-onePictureFails", "125-share-one-missed", "2 of 3 pictures saved", 2)] {
+                app.launchArguments = ["-uiTesting", "-previewShareSheet", argument] + size
+                app.launch()
+                XCTAssertTrue(app.staticTexts[line].waitForExistence(timeout: 10))
+                XCTAssertFalse(app.textFields["whatIsIt"].exists, "one name wouldn’t fit them all")
+                sleep(1)
+                snapshot("\(shot)-\(mode)")
+                guard size.isEmpty else { continue }
+                app.buttons["Done"].firstMatch.tap()
+                XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+                let cards = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Picture'"))
+                XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 10))
+                sleep(1)
+                snapshot("\(shot)-library")
+                XCTAssertGreaterThanOrEqual(cards.count, count)
+            }
+        }
     }
 
     private func shareOnlyALink(_ arguments: String...) -> XCUIElement {

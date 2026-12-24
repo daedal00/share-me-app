@@ -43,7 +43,26 @@ final class ShareModel {
     enum Phase: Equatable {
         case reading
         case saved
+        /// There was nothing here to save.
         case failed
+        /// There was, and it couldn't be saved.
+        case unsaved(Unsaved)
+    }
+
+    enum Unsaved: Equatable {
+        /// There's no App Group. Trying again won't help.
+        case noInbox
+        case full, other
+
+        init(_ error: Error) {
+            var next: NSError? = error as NSError
+            while let error = next {
+                if error.domain == NSCocoaErrorDomain, error.code == NSFileWriteOutOfSpaceError { self = .full; return }
+                if error.domain == NSPOSIXErrorDomain, error.code == Int(ENOSPC) { self = .full; return }
+                next = error.userInfo[NSUnderlyingErrorKey] as? NSError
+            }
+            self = error is SharedInbox.Missing ? .noInbox : .other
+        }
     }
 
     var phase: Phase = .reading
@@ -60,7 +79,11 @@ final class ShareModel {
     /// What they call it, if they were asked.
     var name = ""
     /// Nothing that was shared says what it is, so there's a question for it. It goes nowhere while there's an answer in it.
-    var asksName: Bool { hasLooked && (glance?.isUnnamed == true || !name.isEmpty) }
+    /// One name for several pictures would be wrong for most of them.
+    var asksName: Bool { others.isEmpty && hasLooked && (glance?.isUnnamed == true || !name.isEmpty) }
+    /// How many of the shared pictures are saved, each by itself, and how many couldn't be.
+    private(set) var savedPictures = 0
+    private(set) var missedPictures = 0
     var userChangedCategory = false
 
     var onFinish: () -> Void = {}
@@ -69,7 +92,13 @@ final class ShareModel {
     /// The post is safe, but the name, note and category aren't stored.
     var changesFailed = false
 
+    /// What was shared, kept for another try.
+    private var items: [NSExtensionItem] = []
+    /// What the sheet shows.
     private var entry: InboxEntry?
+    /// The other pictures that were shared with it.
+    private var others: [InboxEntry] = []
+    private var all: [InboxEntry] { [entry].compactMap { $0 } + others }
     /// What the page said, once it has been read.
     private var reading: Reading?
     /// Done or Cancel was tapped. The page may still be on its way, and must not change anything any more.
@@ -88,53 +117,86 @@ final class ShareModel {
     }
 
     func start(with items: [NSExtensionItem]) async {
+        self.items = items
         let shared = await Self.readInput(from: items)
         // When there's a link, the picture is just its preview.
         guard shared.input.url == nil else { return await save(shared.input) }
-        // On their own: keep the first, and read the text in them.
+        // Each is a save of its own. They're all stored before any is read: reading takes a while and a lot of memory.
         let isAlone = (shared.input.text ?? "").isEmpty
-        var texts: [String] = []
-        for provider in shared.pictures.prefix(isAlone ? 4 : 1) {
-            guard let data = await Self.imageData(from: provider) else { continue }
-            if entry == nil, let picture = await Task.detached(priority: .userInitiated, operation: { PictureLoader.ownCopy(of: data) }).value {
-                guard !isFinished else { return }
-                // Reading takes a while and a lot of memory. Whatever happens then, the picture is safe.
-                guard store(shared.input, picture: picture) else {
-                    phase = .failed
-                    return
+        var stored: [(provider: NSItemProvider, id: UUID)] = []
+        var missed = 0
+        /// Why a picture couldn't be saved.
+        var lost: Error?
+        for provider in shared.pictures.prefix(4) {
+            do {
+                let data = try await Self.imageData(from: provider)
+                guard let picture = await Task.detached(priority: .userInitiated, operation: { PictureLoader.ownCopy(of: data) }).value else {
+                    missed += 1
+                    continue
                 }
+                guard !isFinished else { return }
+                let new = try put(shared.input, in: nil, picture: picture)
+                if entry == nil { entry = new } else { others.append(new) }
+                stored.append((provider, new.id))
+            } catch {
+                missed += 1
+                lost = error
             }
-            if isAlone, let found = await readText(data), !texts.contains(found) { texts.append(found) }
             guard !isFinished else { return }
         }
+        if entry == nil, let lost {
+            phase = .unsaved(Unsaved(lost))
+            return
+        }
+        savedPictures = stored.count
+        missedPictures = missed
+        // Stored is saved: Done works while their text is still being read.
+        if entry != nil {
+            sort()
+            phase = .saved
+        }
+        var text: String?
+        for (provider, id) in isAlone ? stored : [] {
+            guard let data = try? await Self.imageData(from: provider) else { continue }
+            let found = await readText(data)
+            guard !isFinished else { return }
+            guard let found else { continue }
+            // The first is changed below, with the rest of what the sheet does.
+            if id == entry?.id { text = found } else if let index = others.firstIndex(where: { $0.id == id }) {
+                others[index] = (try? put(ShareInput(text: found, origin: .picture).normalized(), in: others[index])) ?? others[index]
+            }
+        }
         // The text in a screenshot can have a link too.
-        await save(texts.isEmpty ? shared.input : ShareInput(text: texts.joined(separator: "\n"), origin: .picture).normalized())
+        await save(text.map { ShareInput(text: $0, origin: .picture).normalized() } ?? shared.input)
     }
 
-    /// Puts what's shared in the inbox, or changes what's there already. False if it isn't there.
-    private func store(_ input: ShareInput, picture: Data?) -> Bool {
-        let isThere = entry != nil
-        var entry = entry ?? InboxEntry(input: input, hasPicture: picture != nil)
+    /// Puts `input` in the inbox, in an entry that's there already or in a new one. Throws if a new one can't be
+    /// stored. One that's there and can't be changed now is stored again with Done.
+    private func put(_ input: ShareInput, in old: InboxEntry?, picture: Data? = nil) throws -> InboxEntry {
+        var entry = old ?? InboxEntry(input: input, hasPicture: picture != nil)
         entry.input = input
         // A link brings its own.
-        let losesPicture = isThere && entry.hasPicture && input.url != nil
+        let losesPicture = old?.hasPicture == true && input.url != nil
         if losesPicture { entry.hasPicture = false }
         do {
             try inbox.save(entry, picture: picture)
             if losesPicture { inbox.removePicture(of: entry.id) }
         } catch {
-            guard isThere else { return false }
+            guard old != nil else { throw error }
         }
-        self.entry = entry // stored again with Done, if it couldn't be now
-        return true
+        return entry
     }
 
     /// `picture` is a small copy of one that was shared by itself.
     func save(_ input: ShareInput, picture: Data? = nil) async {
         guard !isFinished else { return }
         // 1. Save the raw share immediately: nothing is lost even if parsing is slow or fails.
-        guard input.url != nil || !(input.text ?? "").isEmpty || picture != nil || entry != nil, store(input, picture: picture) else {
+        guard input.url != nil || !(input.text ?? "").isEmpty || picture != nil || entry != nil else {
             phase = .failed
+            return
+        }
+        do { entry = try put(input, in: entry, picture: picture) } catch {
+            phase = .unsaved(Unsaved(error))
             return
         }
 
@@ -172,6 +234,13 @@ final class ShareModel {
         self.entry?.parsed = reading?.isFinal == true ? parsed : nil
     }
 
+    /// Only for a save that failed, so nothing is there twice.
+    func tryAgain() async {
+        guard case .unsaved = phase else { return }
+        phase = .reading
+        await start(with: items)
+    }
+
     func select(_ category: ItemCategory) {
         userChangedCategory = true
         self.category = category
@@ -179,8 +248,8 @@ final class ShareModel {
     }
 
     func done() {
-        if var entry {
-            let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        for var entry in all {
             entry.note = trimmed.isEmpty ? nil : trimmed
             entry.name = SaveName.typed(name)
             entry.categoryOverride = userChangedCategory ? category : nil
@@ -195,7 +264,7 @@ final class ShareModel {
 
     func cancel() {
         isFinished = true
-        if let entry { inbox.remove(entry.id) }
+        for entry in all { inbox.remove(entry.id) }
         onCancel()
     }
 
@@ -228,10 +297,13 @@ final class ShareModel {
 
     /// Mapped, not loaded: a photo can be larger than the memory a share sheet gets. The system deletes the file
     /// afterwards, but what's mapped stays readable until it's let go.
-    private static func imageData(from provider: NSItemProvider) async -> Data? {
-        await withCheckedContinuation { continuation in
-            _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { file, _ in
-                continuation.resume(returning: file.flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) })
+    private static func imageData(from provider: NSItemProvider) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { file, error in
+                continuation.resume(with: Result {
+                    guard let file else { throw error ?? CocoaError(.fileReadUnknown) }
+                    return try Data(contentsOf: file, options: .alwaysMapped)
+                })
             }
         }
     }

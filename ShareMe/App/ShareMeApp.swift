@@ -100,6 +100,7 @@ struct RootView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
     @Environment(InboxProcessor.self) private var processor
+    @Environment(PictureImport.self) private var imports
     @Environment(UndoableDelete.self) private var undoableDelete
     @Environment(LibrarySaver.self) private var saver
     @Environment(SavesImport.self) private var savesImport
@@ -108,6 +109,8 @@ struct RootView: View {
     @Environment(NotificationRouter.self) private var router
     @Environment(Sharing.self) private var sharing
     @State private var sharePreview: ShareModel? = SharePreview.fromLaunchArguments()
+    // The share sheet's preview says it itself.
+    @State private var sharingIsBroken = AppConfig.inbox.isMissing && !AppConfig.hasArgument("-previewShareSheet")
     @State private var onboarding = AppConfig.isUITesting ? AppConfig.hasArgument("-showOnboarding") : !AppConfig.onboardingDone
 
     var body: some View {
@@ -148,6 +151,11 @@ struct RootView: View {
             ShareSheetView(model: model)
         }
         .modifier(InvitesOnTop(onboarding: $onboarding))
+        .alert("Can’t Get Shares", isPresented: $sharingIsBroken) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("\(AppInfo.name) can’t receive what you share from other apps. Add links and pictures here instead, and check for an update.")
+        }
         .alert("Couldn’t Save", isPresented: Binding(get: { saver.showsProblem }, set: { saver.showsProblem = $0 })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -161,6 +169,9 @@ struct RootView: View {
                 processor.drain(into: context)
                 Task { await collectFromInstagram() }
                 Task { await savesImport.resume(in: context) }
+                PictureReader.stalls.startOver()
+                ScreenshotReader.stalls.startOver()
+                Task { await imports.readAgain(with: processor, in: context) }
                 DailyAlerts.clearDelivered()
                 CollectionAlerts.refresh(in: context)
                 Task {
@@ -226,7 +237,18 @@ enum SharePreview {
             Task { await model.save(ShareInput(url: URL(string: "https://www.instagram.com/reel/C5three/"))) }
             return model
         }
-        let model = ShareModel()
+        #if DEBUG
+        if AppConfig.hasArgument("-shareFails") { return failing() }
+        if AppConfig.hasArgument("-sharePictures") { return sharing(["cherries", "coast", "cookies"]) }
+        if AppConfig.hasArgument("-onePictureFails") { return sharing(["cherries", nil, "cookies"]) }
+        #endif
+        let model = ShareModel(inbox: AppConfig.inbox)
+        // A full phone can't be arranged, so this only shows what it says.
+        if AppConfig.hasArgument("-phoneFull") {
+            model.phase = .unsaved(.full)
+            model.onCancel = {}
+            return model
+        }
         model.preview = SampleData.items.first { $0.category == .idea }
         if AppConfig.hasArgument("-showcase") { model.preview?.imageURL = URL(string: "sample:nails") }
         model.category = model.preview?.category
@@ -236,6 +258,34 @@ enum SharePreview {
         model.onCancel = {}
         return model
     }
+
+    #if DEBUG
+    /// Sample pictures, handed over as another app does. Nil is one that can't be opened.
+    @MainActor
+    private static func sharing(_ names: [String?]) -> ShareModel {
+        let model = ShareModel(inbox: AppConfig.inbox, pipeline: ExtractionPipeline(fetcher: nil)) { _ in nil }
+        let item = NSExtensionItem()
+        item.attachments = names.map { name in
+            let file = name.flatMap { Bundle.main.url(forResource: "Sample-\($0)", withExtension: "jpg") }
+            let data = file.flatMap { try? Data(contentsOf: $0) } ?? Data("not a picture".utf8)
+            return NSItemProvider(item: data as NSData, typeIdentifier: "public.jpeg")
+        }
+        Task { await model.start(with: [item]) }
+        return model
+    }
+
+    /// The inbox's folder is a file, so saving really fails.
+    @MainActor
+    private static func failing() -> ShareModel {
+        let blocked = FileManager.default.temporaryDirectory.appendingPathComponent("blocked-inbox")
+        try? Data().write(to: blocked)
+        let model = ShareModel(inbox: SharedInbox(directory: blocked), pipeline: ExtractionPipeline(fetcher: nil))
+        let text = NSExtensionItem()
+        text.attachments = [NSItemProvider(item: "Lemon bars" as NSString, typeIdentifier: "public.plain-text")]
+        Task { await model.start(with: [text]) }
+        return model
+    }
+    #endif
 }
 
 extension ShareModel: Identifiable {

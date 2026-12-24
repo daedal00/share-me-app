@@ -32,11 +32,16 @@ final class PictureImport {
     private(set) var interrupted: [UUID: Int]
     private var statuses: [UUID: Status] = [:]
     @ObservationIgnored private var last: Task<Void, Never>?
+    /// Added pictures whose reading gave up, to be tried again.
+    @ObservationIgnored private var unread: [(item: Item, picture: Data)] = []
+    @ObservationIgnored private let read: (Data) async -> String?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let lock: PhoneLock
     private static let key = "unfinishedPictures"
 
-    init(defaults: UserDefaults = AppConfig.perInstall, lock: PhoneLock = PhoneLock()) {
+    init(defaults: UserDefaults = AppConfig.perInstall, lock: PhoneLock = PhoneLock(),
+         read: @escaping (Data) async -> String? = { await ScreenshotReader.reading(in: $0) }) {
+        self.read = read
         self.defaults = defaults
         self.lock = lock
         let left = defaults.dictionary(forKey: Self.key) as? [String: Int] ?? [:]
@@ -100,11 +105,23 @@ final class PictureImport {
         }
         // Reading takes longest, and every picture is safe by now.
         Task {
-            for (item, picture) in new {
-                guard let text = await ScreenshotReader.text(in: picture), !item.isDeleted, item.modelContext != nil else { continue }
-                processor.addCaption(text, to: item, in: context)
-            }
+            await readText(of: new, with: processor, in: context)
             time.end()
+        }
+    }
+
+    /// The ones whose reading gave up, once more. Called when the app comes back.
+    func readAgain(with processor: InboxProcessor, in context: ModelContext) async {
+        let again = unread
+        unread = []
+        await readText(of: again, with: processor, in: context)
+    }
+
+    private func readText(of pictures: [(item: Item, picture: Data)], with processor: InboxProcessor, in context: ModelContext) async {
+        for (item, picture) in pictures {
+            let text = await read(picture)
+            guard !item.isDeleted, item.modelContext != nil else { continue }
+            if let text { processor.addCaption(text, to: item, in: context) } else { unread.append((item, picture)) }
         }
     }
 

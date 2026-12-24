@@ -10,7 +10,17 @@ enum AppConfig {
         appGroupIdentifier.flatMap(UserDefaults.init(suiteName:)) ?? .standard
     }
 
-    static var inbox: SharedInbox { .forAppGroup(appGroupIdentifier) }
+    static var inbox: SharedInbox {
+        #if DEBUG
+        // Tests take in what's in their inbox into a throwaway library, so theirs isn't one a real share can be in.
+        // `-noAppGroup` shows what a real build does without one.
+        if isUITesting {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("inbox-in-tests", isDirectory: true)
+            return hasArgument("-noAppGroup") ? .forAppGroup(nil, own: folder) : SharedInbox(directory: folder)
+        }
+        #endif
+        return .forAppGroup(appGroupIdentifier)
+    }
 
     /// Nothing is kept between launches, and nobody is asked anything.
     static var isUITesting: Bool { hasArgument("-uiTesting") || isHostingUnitTests }

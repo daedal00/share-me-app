@@ -1,4 +1,3 @@
-import os
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -132,19 +131,17 @@ enum PictureReader {
     private static let mostThings = 15
 
     private typealias Reading = (words: PictureWords, isComplete: Bool)
-    /// How often Vision never answered since launch. Each time leaves a thread behind, so after a few it's left alone.
-    private static let stalls = OSAllocatedUnfairLock(initialState: 0)
-    private static let mostStalls = 3
+    static let stalls = Stalls()
 
     /// `isComplete` is false if Vision couldn't run, which happens in the simulator, or didn't answer within `limit` seconds,
     /// which can happen the first time the system loads it. Then it's worth another try later.
     static func read(_ image: CGImage, limit: TimeInterval = 30) async -> (words: PictureWords, isComplete: Bool) {
-        guard stalls.withLock({ $0 < mostStalls }) else { return (PictureWords(), false) }
+        guard stalls.mayTry else { return (PictureWords(), false) }
         let things = VNClassifyImageRequest(), text = VNRecognizeTextRequest()
         text.recognitionLevel = .accurate
         text.automaticallyDetectsLanguage = true
         let reading = await FirstAnswer<Reading>.within(limit, qos: .utility, orElse: {
-            stalls.withLock { $0 += 1 }
+            stalls.stalled()
             things.cancel()
             text.cancel()
         }) {
@@ -157,6 +154,7 @@ enum PictureReader {
             let lines = (text.results ?? []).compactMap { $0.topCandidates(1).first }.filter { $0.confidence >= 0.4 }.map(\.string)
             return (PictureWords(things: labels, colors: colors(of: image), text: lines.joined(separator: "\n")), sawThings && sawText)
         }
+        if reading?.isComplete == true { stalls.startOver() }
         return reading ?? (PictureWords(), false)
     }
 

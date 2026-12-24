@@ -165,6 +165,15 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(try library.items().count, 1)
     }
 
+    /// The app that hosts these tests takes in its inbox into a throwaway library, so a real share must not be there.
+    func testTestsHaveAnInboxOfTheirOwn() throws {
+        let real = SharedInbox(directory: SharedInbox.ownFolder)
+        let waiting = InboxEntry(input: ShareInput(text: "Call the plumber"))
+        try real.save(waiting)
+        defer { real.remove(waiting.id) }
+        XCTAssertFalse(AppConfig.inbox.entries().contains(waiting))
+    }
+
     /// A short link only turns out to be a post that's already here once it has been followed.
     func testMergingAShortLinkLosesNothing() async throws {
         let library = try TestLibrary()
@@ -183,6 +192,27 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertTrue(item.rawText.contains("Try this with limes"))
         XCTAssertEqual(item.category, .idea)
         XCTAssertFalse(library.context.hasChanges)
+    }
+
+    /// Naming it in the share sheet is no reason to keep a second save of the same post. Neither name is lost.
+    func testNamedShortLinkToASavedPostBecomesOneSave() async throws {
+        let post = URL(string: "https://www.tiktok.com/@ana/video/123")!, short = URL(string: "https://vm.tiktok.com/ZTabc/")!
+        for olderName in [nil, "Sunday bars"] {
+            let library = try TestLibrary()
+            library.web.page = LinkMetadata(url: post, description: "Lemon bars")
+            library.processor.add(ShareInput(url: post), into: library.context)
+            await library.settle()
+            let first = try library.onlyItem()
+            if let olderName { first.rename(to: olderName) }
+
+            try library.inbox.save(InboxEntry(input: ShareInput(url: short), name: "For Ana"))
+            library.processor.drain(into: library.context)
+            await library.settle()
+            let item = try library.onlyItem()
+            XCTAssertEqual(item.id, first.id)
+            XCTAssertEqual(item.title, olderName ?? "For Ana")
+            XCTAssertEqual(item.note, olderName == nil ? nil : "For Ana")
+        }
     }
 
     func testShortLinkSomeoneMarkedIsNotMergedAway() async throws {
@@ -413,6 +443,24 @@ final class InboxProcessorTests: XCTestCase {
             XCTAssertTrue(isThere)
             await ImageStore.shared.remove(item.id)
         }
+    }
+
+    /// Reading gives up when it takes too long, which says nothing about the picture.
+    func testPictureWhoseReadingGaveUpIsReadLater() async throws {
+        let library = try TestLibrary()
+        let nails = ItemCollection(name: "Nails")
+        library.context.insert(nails)
+        var answers: [String?] = [nil, "Almond, milky pink"]
+        let adding = PictureImport(defaults: try emptyDefaults()) { _ in answers.removeFirst() }
+        await adding.add([Sample.photo()], to: nails, with: library.processor, in: library.context) { $0 }
+        for _ in 0..<200 where answers.count == 2 { try? await Task.sleep(for: .milliseconds(10)) }
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.rawText, "")
+
+        await adding.readAgain(with: library.processor, in: library.context)
+        await library.settle()
+        XCTAssertTrue(item.rawText.contains("Almond, milky pink"))
+        await ImageStore.shared.remove(item.id)
     }
 
     func testAddingWaitsWhileThePhoneIsLocked() async throws {
