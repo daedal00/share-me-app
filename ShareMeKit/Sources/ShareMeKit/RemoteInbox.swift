@@ -12,6 +12,7 @@ public struct RemoteInbox: Decodable, Sendable {
         let url: String?
         let text: String?
         let note: String?
+        let reelId: String?
     }
 
     private enum CodingKeys: String, CodingKey { case username, connected, entries }
@@ -28,7 +29,7 @@ public struct RemoteInbox: Decodable, Sendable {
             // and we still know where it came from.
             return InboxEntry(id: post.id, createdAt: post.createdAt, input: input,
                               note: post.note.map { TextTools.tidied($0, maximumBytes: FieldLimit.caption) },
-                              platform: input.url == nil ? .instagram : nil)
+                              platform: input.url == nil ? .instagram : nil, reelID: post.reelId)
         }
     }
 

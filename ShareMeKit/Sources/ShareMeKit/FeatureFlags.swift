@@ -7,6 +7,7 @@ public enum Feature: String, CaseIterable, Sendable {
     case planning
     case catchUp
     case weeklyReminder
+    case dailyPick
     case playPosts
     case moreLikeThis
     case collections
@@ -43,6 +44,7 @@ public enum Feature: String, CaseIterable, Sendable {
         case .planning: return "Plan It"
         case .catchUp: return "Catch Up"
         case .weeklyReminder: return "Weekly Reminder"
+        case .dailyPick: return "Daily Pick"
         case .playPosts: return "Play Posts in the App"
         case .moreLikeThis: return "More Like This"
         case .collections: return "Collections"

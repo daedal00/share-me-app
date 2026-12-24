@@ -24,15 +24,17 @@ struct ItemDetailView: View {
     @State private var finishedCooking = false
     @State private var planIsSilent = false
     @State private var pickingTime = false
+    @State private var isPlanning: Bool
     @FocusState private var noteFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private static let steps = "steps"
 
-    init(item: Item, isCooking: Bool = false, backTint: Binding<Color?>) {
+    init(item: Item, isCooking: Bool = false, isPlanning: Bool = false, backTint: Binding<Color?>) {
         self.item = item
         _isCooking = State(initialValue: isCooking)
+        _isPlanning = State(initialValue: isPlanning)
         _backTint = backTint
     }
 
@@ -57,9 +59,14 @@ struct ItemDetailView: View {
                     if !noteFocused { actionBar(proxy) }
                 }
                 .task {
-                    guard isCooking else { return }
+                    guard isCooking || isPlanning else { return }
                     // Once the page has slid in.
                     try? await Task.sleep(for: .seconds(0.5))
+                    if isPlanning {
+                        isPlanning = false
+                        pickingTime = canPlan
+                        return
+                    }
                     withAnimation(.smooth) { proxy.scrollTo(Self.steps, anchor: belowBar) }
                 }
         }
@@ -123,6 +130,13 @@ struct ItemDetailView: View {
                     DeepReadCard(item: item)
                     noteSection
                     if !item.rawText.isEmpty { captionSection }
+                    if item.lacksLink, !item.isLinkOnly {
+                        Text("Instagram didn’t give us a link to this post, so it can’t be opened from here. It’s still in your chat with \(AppInfo.name) on Instagram.")
+                            .font(.footnote)
+                            .foregroundStyle(Color.inkSecondary)
+                            .padding(.top, 20)
+                            .accessibilityIdentifier("noLink")
+                    }
                 }
                 .padding(.horizontal, Metrics.margin)
                 if Features.isOn(.moreLikeThis) { MoreLikeThis(item: item) }

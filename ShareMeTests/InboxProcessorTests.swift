@@ -76,6 +76,28 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(item.note, "for Ana")
     }
 
+    func testReelSentWithoutItsLinkIsKeptAndRecognizedLater() async throws {
+        let library = try TestLibrary()
+        try library.inbox.save(InboxEntry(input: ShareInput(), platform: .instagram, reelID: "17900000000000001"))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.title, "Reel from Instagram")
+        XCTAssertTrue(item.isLinkOnly)
+        XCTAssertTrue(item.lacksLink)
+        XCTAssertNil(item.sourceURL, "a link can’t be made from the number")
+
+        let link = URL(string: "https://www.instagram.com/reel/C4orzo/")!
+        try library.inbox.save(InboxEntry(input: ShareInput(url: link, text: "Lemon orzo"), reelID: "17900000000000001"))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let same = try library.onlyItem()
+        XCTAssertEqual(same.id, item.id)
+        XCTAssertEqual(same.sourceURL, link)
+        XCTAssertFalse(same.lacksLink)
+        XCTAssertEqual(same.rawText, "Lemon orzo")
+    }
+
     func testShareSheetFinishingAfterTheImportStillCounts() async throws {
         let library = try TestLibrary()
         library.web.page = Sample.recipePage

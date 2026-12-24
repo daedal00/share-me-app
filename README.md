@@ -67,7 +67,7 @@ A name or recipe someone typed is theirs: Read Again, Move To and Deep Read leav
 | Short links (`vm.tiktok.com`, `tiktok.com/t/…`, `instagram.com/share/…`) | Followed to the post they lead to, which is what gets saved, without the part that says who shared it |
 | Text that came with the share, a pasted caption, a screenshot | On the phone |
 | A picture shared by itself, or chosen in the app | A small copy (1600 pixels at most) stays on the phone until its save is deleted, without where or when it was taken. The app sends it nowhere |
-| Instagram messages | The link and title Meta sends to the server |
+| Instagram messages | The link, title and reel number Meta sends to the server. Sometimes it sends the address of the video file in place of the link: that isn't kept or opened, the number can't be turned into a link, and the app says there isn't one |
 
 Every page request, from the app and the server, is made as `Olmi/1.0`. The server never requests Instagram pages: it reads only the text the phone sends with those posts. There are no logins, saved cookies, unofficial endpoints or proxies, and a refusal isn't retried under another name.
 
@@ -101,7 +101,7 @@ Parts of the app can be shown or hidden without an App Store release. Set `SHARE
 SHAREME_FEATURES="catchUp=off,suggestions=on"
 ```
 
-The names are `picks`, `planning`, `catchUp`, `weeklyReminder`, `playPosts`, `moreLikeThis`, `collections`, `editDetails`, `groceries`, `instagram`, `deepRead`, `pro`, `welcomeOffer`, `suggestions` and `interests`. A misspelled name stops the server from starting.
+The names are `picks`, `planning`, `catchUp`, `weeklyReminder`, `dailyPick`, `playPosts`, `moreLikeThis`, `collections`, `editDetails`, `groceries`, `instagram`, `deepRead`, `pro`, `welcomeOffer`, `suggestions` and `interests`. A misspelled name stops the server from starting.
 
 | | App Store and TestFlight builds | Development builds |
 |---|---|---|
