@@ -14,6 +14,7 @@ struct InviteSheet: View {
     @State private var isMaking = false
     @State private var isSending = false
     @State private var isSent = false
+    /// It was copied, not sent.
     @State private var hasCopied = false
 
     var body: some View {
@@ -52,7 +53,7 @@ struct InviteSheet: View {
     @ViewBuilder
     private func contents(_ shared: SharedDisplay) -> some View {
         if isSent {
-            Text("Your invite is on its way. The next person needs one of their own.").foregroundStyle(Color.inkSecondary).accessibilityIdentifier("inviteSent")
+            Text("Your invite is \(hasCopied ? "copied. Send it to one person" : "on its way"). The next person needs one of their own.").foregroundStyle(Color.inkSecondary).accessibilityIdentifier("inviteSent")
         } else if let invite {
             Text(SharedWords.lasts(until: invite.expires)).foregroundStyle(Color.inkSecondary).accessibilityIdentifier("inviteLasts")
             PageSection("What they’ll read") { InviteCard(name: shared.name, owner: shared.people.first(where: \.isMe)?.name ?? "") }
@@ -83,14 +84,14 @@ struct InviteSheet: View {
             Button { isSending = true } label: { ActionLabel("Send Invite", symbol: "square.and.arrow.up") }
                 .buttonStyle(.main)
                 .accessibilityIdentifier("sendInvite")
-            Button(hasCopied ? "Copied" : "Copy") {
+            Button("Copy") {
                 invite.copy(name: shared.name)
                 hasCopied = true
-                // It's out of our hands now, so the next one has to be new.
-                sharing.sent(id)
+                // It's out of our hands now, so it isn't offered again.
+                wasSent()
             }
             .buttonStyle(ActionButtonStyle(kind: .quiet, fills: false))
-            .accessibilityLabel(hasCopied ? "Copied" : "Copy Invite")
+            .accessibilityLabel("Copy Invite")
             .accessibilityHint("Stays on your clipboard for ten minutes")
             .accessibilityIdentifier("copyInvite")
         } else {

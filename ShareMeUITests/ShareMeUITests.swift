@@ -752,6 +752,10 @@ final class ShareMeUITests: XCTestCase {
         share.tap()
         XCTAssertTrue(app.staticTexts["inviteLasts"].waitForExistence(timeout: 5))
         XCTAssertTrue(field("inviteCard").label.contains("Ana invites you to"))
+        // Once copied, the same one isn't offered for sending too.
+        app.buttons["copyInvite"].tap()
+        XCTAssertTrue(app.buttons["anotherInvite"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["sendInvite"].exists)
         app.buttons["inviteDone"].tap()
 
         // It opens, and Home has it once.
