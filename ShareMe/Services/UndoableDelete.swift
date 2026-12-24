@@ -8,7 +8,7 @@ import SwiftData
 final class UndoableDelete {
     private enum Step {
         case item(Item)
-        case collection(ItemCollection)
+        case collection(ItemCollection, isShared: Bool)
         /// Done already. `undo` puts it back.
         case change(text: String, undo: () -> Void)
     }
@@ -25,13 +25,14 @@ final class UndoableDelete {
     }
 
     var pending: Item? { if case .item(let item) = step { item } else { nil } }
-    var pendingCollection: ItemCollection? { if case .collection(let collection) = step { collection } else { nil } }
+    var pendingCollection: ItemCollection? { if case .collection(let collection, _) = step { collection } else { nil } }
 
     /// What happened, as long as it can be undone.
     var text: String? {
         switch step {
         case .item(let item): return "Deleted “\(item.title)”"
-        case .collection(let collection): return "Deleted “\(collection.name)”. Your saves are still here."
+        case .collection(let collection, let isShared):
+            return "Deleted “\(collection.name)”. " + (isShared ? "The shared version goes on." : "Your saves are still here.")
         case .change(let text, _): return text
         case nil: return nil
         }
@@ -42,8 +43,9 @@ final class UndoableDelete {
     }
 
     /// Everything in it stays in the library.
-    func delete(_ collection: ItemCollection, in context: ModelContext) {
-        begin(.collection(collection), in: context)
+    /// - Parameter isShared: whether others have a version of it, which this doesn't touch.
+    func delete(_ collection: ItemCollection, isShared: Bool = false, in context: ModelContext) {
+        begin(.collection(collection, isShared: isShared), in: context)
         // Its reminder mustn't come in the meantime.
         CollectionAlerts.refresh(in: context)
     }
@@ -67,7 +69,7 @@ final class UndoableDelete {
         guard let undone = end() else { return }
         switch undone {
         case .item: break
-        case .collection(let collection): if let context = collection.modelContext { CollectionAlerts.refresh(in: context) }
+        case .collection(let collection, _): if let context = collection.modelContext { CollectionAlerts.refresh(in: context) }
         case .change(_, let undo): withAnimation(.snappy) { undo() }
         }
     }
@@ -75,7 +77,7 @@ final class UndoableDelete {
     func commit(in context: ModelContext) {
         switch end() {
         case .item(let item): Self.erase([item], in: context, saver: saver)
-        case .collection(let collection): erase(collection, in: context)
+        case .collection(let collection, _): erase(collection, in: context)
         case .change, nil: break
         }
     }

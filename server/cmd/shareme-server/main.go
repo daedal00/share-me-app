@@ -31,6 +31,7 @@
 //	SHAREME_SHARED_DATA       their own database file (default shared.db)
 //	SHAREME_SHARED_BACKUP     file that gets a fresh copy of it every hour, and within a minute or so of someone's access
 //	                          ending, for you to encrypt and send elsewhere. Restoring that copy needs nothing else
+//	SHAREME_APP_ID            team ID and bundle ID, like ABCDE12345.com.example.shareme, so that invites open the app
 //	SHAREME_SHARED_RESTORED   after restoring a copy made any other way, such as a disk snapshot, set this to
 //	                          something new, like the date. Phones then repeat what the copy had missed
 //
@@ -147,6 +148,9 @@ func run(logger *slog.Logger) error {
 		}
 	default:
 		return fmt.Errorf("SHAREME_SHARED must be on or off, got %q", on)
+	}
+	if server.AppID = os.Getenv("SHAREME_APP_ID"); server.AppID != "" && !api.ValidAppID(server.AppID) {
+		return errors.New("SHAREME_APP_ID must be a team ID, a dot and a bundle ID, like ABCDE12345.com.example.shareme")
 	}
 	ig, err := instagramClient(server, db, logger)
 	if err != nil {

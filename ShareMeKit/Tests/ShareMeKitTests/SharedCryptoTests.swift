@@ -118,7 +118,7 @@ final class SharedCryptoTests: XCTestCase {
         XCTAssertEqual(try text(.removed(save)), "{}")
         let item = ParsedItem(category: .trip, title: "T", imageURL: URL(string: "https://i.ytimg.com/b"), platform: .web, details: ItemDetails(trip: TripDetails(stops: ["X"], durationDays: 2)))
         XCTAssertEqual(try text(.save(save, SharedContent(item))),
-                       #"{"category":"trip","details":{"trip":{"durationDays":2,"stops":["X"]}},"imageURL":"https://i.ytimg.com/b","platform":"web","title":"T"}"#)
+                       #"{"category":"trip","details":{"trip":{"durationDays":2,"stops":["X"]}},"imageURL":"https://i.ytimg.com/b","platform":"text","title":"T"}"#)
     }
 
     // MARK: Contents
@@ -136,7 +136,7 @@ final class SharedCryptoTests: XCTestCase {
             + #""details":{"place":{"latitude":999,"longitude":0},"recipe":{"ingredients":[\#(rows)],"steps":[]},"trip":{"stops":[],"durationDays":9223372036854775807}}}"#
         guard case .save(_, let content) = try SharedRecord(.save, subject: save, json: Data(json.utf8)) else { return XCTFail("not a save") }
         XCTAssertEqual(content.category, .idea)
-        XCTAssertEqual(content.platform, .web)
+        XCTAssertEqual(content.platform, .text)
         XCTAssertNil(content.url)
         XCTAssertNil(content.imageURL)
         XCTAssertNil(content.author)

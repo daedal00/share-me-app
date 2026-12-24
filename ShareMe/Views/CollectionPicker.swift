@@ -90,6 +90,7 @@ struct CollectionPicker: View {
 /// The name of the collection being shown, with the things you can do to it.
 struct CollectionHeader: View {
     @Environment(\.modelContext) private var context
+    @Environment(Sharing.self) private var sharing
     @Environment(UndoableDelete.self) private var undoableDelete
     let collection: ItemCollection
     var onDelete: () -> Void
@@ -109,7 +110,7 @@ struct CollectionHeader: View {
                 }
                 Button(role: .destructive) {
                     onDelete()
-                    undoableDelete.delete(collection, in: context)
+                    undoableDelete.delete(collection, isShared: sharing.shared(from: collection.id) != nil, in: context)
                 } label: {
                     Label("Delete Collection", systemImage: "trash")
                 }

@@ -40,6 +40,7 @@ struct CollectionPage: View {
     @Environment(\.openURL) private var openURL
     @Environment(InboxProcessor.self) private var processor
     @Environment(PictureImport.self) private var imports
+    @Environment(Sharing.self) private var sharing
     @Environment(UndoableDelete.self) private var undoableDelete
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -139,7 +140,7 @@ struct CollectionPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 Group {
                     if hasMap {
-                        StopsMap(stops: stops, topInset: screen.topInset) { sheet = .map }
+                        StopsMap(stops: stops.compactMap(\.placed), topInset: screen.topInset) { sheet = .map }
                     } else {
                         header(saves)
                     }
@@ -150,6 +151,7 @@ struct CollectionPage: View {
                     chooser(saves)
                     added
                     CollectionDateRow(collection: collection) { sheet = .date(isAsking: false) }
+                    if let shared = sharing.shared(from: collection.id) { SharedVersionRow(shared: shared) }
                     if saves.isEmpty {
                         if hasMoreSaves {
                             Button { sheet = .saves } label: { OptionLabel(text: "Choose From Your Saves", symbol: "square.stack") }
@@ -366,9 +368,13 @@ struct CollectionPage: View {
         } label: {
             Label("Rename", systemImage: "pencil")
         }
+        if sharing.canStart, sharing.shared(from: collection.id) == nil, collection.items?.isEmpty == false {
+            Divider()
+            Button { sheet = .share } label: { Label("Share With Others", systemImage: "person.badge.plus") }
+        }
         Divider()
         // LibraryView closes its page.
-        Button(role: .destructive) { undoableDelete.delete(collection, in: context) } label: { Label("Delete Collection", systemImage: "trash") }
+        Button(role: .destructive) { undoableDelete.delete(collection, isShared: sharing.shared(from: collection.id) != nil, in: context) } label: { Label("Delete Collection", systemImage: "trash") }
     }
 
     // MARK: Actions
@@ -432,6 +438,7 @@ enum CollectionSheet: Identifiable, Equatable {
     case map
     case order
     case saves
+    case share
 
     var id: String {
         switch self {
@@ -440,6 +447,7 @@ enum CollectionSheet: Identifiable, Equatable {
         case .map: return "map"
         case .order: return "order"
         case .saves: return "saves"
+        case .share: return "share"
         }
     }
 
@@ -466,9 +474,10 @@ private struct CollectionPresentations: ViewModifier {
                 switch sheet {
                 case .date(let isAsking): CollectionDateSheet(collection: collection, isAsking: isAsking)
                 case .place(let item): PlacePrompt(item: item)
-                case .map: StopsMapSheet(collection: collection)
+                case .map: StopsMapSheet(name: collection.name, stops: Stop.all(in: collection.saves(without: undoableDelete.pending?.id), of: collection).compactMap(\.placed))
                 case .order: StopOrderSheet(collection: collection)
-                case .saves: SavePicker(collection: collection, library: library, onAdd: onAddSaves)
+                case .saves: SavePicker(inside: Set((collection.items ?? []).map(\.id)), library: library, onAdd: onAddSaves)
+                case .share: ShareCollectionSheet(collection: collection, saves: collection.saves(without: undoableDelete.pending?.id))
                 }
             }
             .sheet(isPresented: $addingLink) { AddLinkSheet(collection: collection) }

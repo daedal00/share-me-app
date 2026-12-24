@@ -15,7 +15,7 @@ public struct SharedSave: Equatable, Identifiable, Sendable {
     public var isDone = false
     public var doneBy: SharedID?
     public var doneAt: Date?
-    /// Where it comes in the list. Changes that haven't been sent come last.
+    /// Where it comes in the list. Changes that haven't been sent come last, in the order they were made.
     var number: Int
 }
 
@@ -57,14 +57,14 @@ extension SharedCollection {
         for (id, isDone, person, at) in done { mark(id, isDone, person, at) }
 
         let me = access.me.id
-        for change in journal.filter({ $0.number ?? 0 > cursor }) + outbox {
+        for (index, change) in (journal.filter { $0.number ?? 0 > cursor } + outbox).enumerated() {
             switch change.record {
             case .info(let name, let view, let doneWord): (contents.name, contents.view, contents.doneWord) = (name, view, doneWord)
             case .member(let name, _): contents.myName = name
             case .save(let id, let content):
                 guard !contents.removed.contains(id) else { continue }
                 if let save = contents.saves[id], save.addedBy != me { continue }
-                contents.saves[id, default: SharedSave(id: id, addedBy: me, content: content, number: .max)].content = content
+                contents.saves[id, default: SharedSave(id: id, addedBy: me, content: content, number: .max / 2 + index)].content = content
             case .done(let id, let isDone, let at): mark(id, isDone, me, at)
             case .removed(let id):
                 contents.saves[id] = nil

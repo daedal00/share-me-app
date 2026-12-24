@@ -55,6 +55,9 @@ extension ParsedItem {
             result.author = new.author ?? author
             result.imageURL = new.imageURL ?? imageURL
         }
+        // Some of the old words or details may still be there, so what was the person's own stays that.
+        if origin != .page { result.origin = origin }
+        result.pageTitle = keepsOld ? pageTitle ?? new.pageTitle : new.pageTitle ?? pageTitle
         // A caption sent from Instagram has no link, so reading it again can't tell where it came from.
         if new.platform == .text { result.platform = platform }
         return result

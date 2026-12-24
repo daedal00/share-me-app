@@ -241,7 +241,7 @@ final class SharedRealServerTests: XCTestCase {
         await assertFails(.removed) { try await ben.phone.syncLater(ben.id, 90) }
 
         // Ana's: Cara starts her own and invites Ben to it.
-        let own = try await cara.phone.client.startOwn(from: cara.id, on: server.url)
+        let own = try await cara.phone.client.startOwn(from: cara.id, withDone: false, on: server.url)
         let invite = try await cara.phone.client.invite(to: own).invite
         let bens = try await new.phone.client.join(invite, myName: "Benedict", on: server.url)
         try await new.phone.add("Tacos", to: bens)

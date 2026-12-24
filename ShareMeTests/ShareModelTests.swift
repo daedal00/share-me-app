@@ -42,6 +42,18 @@ final class ShareModelTests: XCTestCase {
         XCTAssertNil(entry?.parsed, "the app reads it")
     }
 
+    /// The app opens it, so its page isn't looked at.
+    func testAnInviteIsLeftForTheApp() async throws {
+        web.page = Sample.recipePage
+        let model = model, link = try XCTUnwrap(SharedInvite().link(on: XCTUnwrap(URL(string: "https://share.example"))))
+        await model.save(ShareInput(url: link))
+        XCTAssertFalse(model.isLooking)
+        model.done()
+        let entry = try XCTUnwrap(inbox.entries().first)
+        XCTAssertEqual(entry.input.url, link)
+        XCTAssertNil(entry.parsed)
+    }
+
     func testAsksWhatItIsOnlyWhenNothingSaysSo() async {
         let reel = ShareInput(url: URL(string: "https://www.instagram.com/reel/C5one/"))
         let nameless = model

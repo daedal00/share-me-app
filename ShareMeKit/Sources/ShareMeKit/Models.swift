@@ -208,6 +208,15 @@ public struct ItemDetails: Codable, Hashable, Sendable {
     }
 }
 
+/// Where the words of a save come from, when that's known. Without it they count as the person's own: typed, pasted or
+/// shared next to a link, also by an app that adds some itself.
+public enum WordsOrigin: String, Codable, Sendable {
+    /// Every one is on the page the link leads to.
+    case page
+    /// They were read in a picture of the person's, and so was the link.
+    case picture
+}
+
 /// The result of running the extraction pipeline on a share.
 public struct ParsedItem: Codable, Hashable, Sendable {
     public var category: ItemCategory
@@ -219,10 +228,13 @@ public struct ParsedItem: Codable, Hashable, Sendable {
     public var sourceURL: URL?
     public var rawText: String
     public var details: ItemDetails
+    public var origin: WordsOrigin?
+    /// What it would be called going by the page alone.
+    public var pageTitle: String?
 
     public init(category: ItemCategory, title: String, summary: String? = nil, imageURL: URL? = nil,
                 author: String? = nil, platform: SourcePlatform, sourceURL: URL? = nil,
-                rawText: String = "", details: ItemDetails = .empty) {
+                rawText: String = "", details: ItemDetails = .empty, origin: WordsOrigin? = nil, pageTitle: String? = nil) {
         self.category = category
         self.title = title
         self.summary = summary
@@ -232,5 +244,7 @@ public struct ParsedItem: Codable, Hashable, Sendable {
         self.sourceURL = sourceURL
         self.rawText = rawText
         self.details = details
+        self.origin = origin
+        self.pageTitle = pageTitle
     }
 }

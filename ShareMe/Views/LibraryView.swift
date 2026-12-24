@@ -17,13 +17,15 @@ enum Route: Hashable {
     /// With the question of when already open.
     case planning(Item)
     case collection(ItemCollection, CollectionOpening)
+    case shared(UUID)
+    case sharedPost(UUID, SharedID)
     /// Everything, or what's in a collection first.
     case search(ItemCollection?)
 
     var item: Item? {
         switch self {
         case .item(let item), .cooking(let item), .planning(let item): return item
-        case .collection, .search: return nil
+        case .collection, .search, .shared, .sharedPost: return nil
         }
     }
 
@@ -31,7 +33,7 @@ enum Route: Hashable {
         switch self {
         case .collection(let collection, _): return collection
         case .search(let collection): return collection
-        case .item, .cooking, .planning: return nil
+        case .item, .cooking, .planning, .shared, .sharedPost: return nil
         }
     }
 }
@@ -43,6 +45,7 @@ struct LibraryView: View {
     @Environment(NotificationRouter.self) private var router
     @Environment(DeepReader.self) private var deepReader
     @Environment(PictureImport.self) private var imports
+    @Environment(Sharing.self) private var sharing
     @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Item.createdAt, order: .reverse) private var allItems: [Item]
     @Query private var groceries: [GroceryEntry]
@@ -76,7 +79,7 @@ struct LibraryView: View {
     private var home: HomeContents {
         let deleted = undoableDelete.pending?.id, now = AppConfig.now
         // Collections have covers of their own above the tabs, so they don't need tabs too.
-        let tabs = Features.isOn(.collections) && !hasInterests ? collections : []
+        let tabs = Features.isOn(.collections) && !hasInterests ? ownCollections : []
         return keptHome.value(for: .init(all: allItems, without: deleted, collections: tabs, now: now)) {
             HomeContents(all: allItems, without: deleted, collections: tabs, now: now)
         }
@@ -86,14 +89,17 @@ struct LibraryView: View {
 
     private var collections: [ItemCollection] { allCollections.filter { $0.id != undoableDelete.pendingCollection?.id } }
 
+    /// One that's shared is there once, under Shared. It comes back when the sharing ends or pauses.
+    private var ownCollections: [ItemCollection] { collections.filter { !sharing.isOn || sharing.shared(from: $0.id) == nil } }
+
     private var openCollection: ItemCollection? {
         guard case .collection(let id) = filter else { return nil }
         return collections.first { $0.id == id }
     }
 
-    // In two parts, because the compiler gives up on one long chain.
+    // In parts, because the compiler gives up on one long chain.
     var body: some View {
-        stack
+        stackOpeningShared
             .tint(backTint ?? Color.accentText)
             .onChange(of: router.itemToOpen, initial: true) { _, destination in open(destination) }
             .onChange(of: router.collectionToOpen, initial: true) { _, id in openCollection(id) }
@@ -109,6 +115,20 @@ struct LibraryView: View {
     }
 
     private func close(_ shouldClose: (Route) -> Bool) { path.removeAll(where: shouldClose) }
+
+    private var stackOpeningShared: some View {
+        stack.onChange(of: sharing.toOpen, initial: true) { _, id in
+            guard let id else { return }
+            sharing.toOpen = nil
+            closeSheets()
+            path = [.shared(id)]
+        }
+        .onChange(of: sharing.isComing) { _, isComing in
+            guard isComing else { return }
+            closeSheets()
+            path = []
+        }
+    }
 
     private var stack: some View {
         let home = home
@@ -148,13 +168,15 @@ struct LibraryView: View {
         case .planning(let item): ItemDetailView(item: item, library: items, isPlanning: true, backTint: $backTint)
         case .collection(let collection, let opening):
             CollectionPage(collection: collection, library: items, opening: opening, backTint: $backTint)
+        case .shared(let id): SharedCollectionPage(id: id, library: items, backTint: $backTint) { path = $0.map { [$0] } ?? [] }.id(id)
+        case .sharedPost(let id, let post): SharedPostPage(id: id, postID: post, backTint: $backTint)
         case .search(let collection): SearchView(items: items, collection: collection, collections: hasInterests ? collections : []).onAppear { backTint = nil }
         }
     }
 
     @ViewBuilder
     private func root(_ home: HomeContents) -> some View {
-        if home.items.isEmpty, !hasInterests || collections.isEmpty {
+        if home.items.isEmpty, !hasInterests || collections.isEmpty, sharing.collections.isEmpty {
             EmptyLibraryView(topInset: screen.topInset, heroIsPast: Bindable(top).isPast, onAdd: { showingAdd = true },
                              onStartCollection: hasInterests ? { startingCollection = true } : nil,
                              onSample: { processor.add(ShareInput(text: PracticeSave.text(for: PracticeSave.category(for: AppConfig.interests))), into: context) },
@@ -207,10 +229,11 @@ struct LibraryView: View {
                 }
                 TodayRows(today: today, onCatchUp: { catchUp() })
                 if hasInterests, filter == .all {
-                    CollectionShelf(collections: collections, deleted: undoableDelete.pending?.id) { startingCollection = true }
+                    CollectionShelf(collections: ownCollections, deleted: undoableDelete.pending?.id) { startingCollection = true }
                         .padding(.top, hasHero || !today.isEmpty ? 26 : 4)
                         .padding(.bottom, 14)
                 }
+                if sharing.isOn || !sharing.collections.isEmpty, filter == .all { SharedShelf().padding(.top, 12).padding(.bottom, 14) }
                 if !home.items.isEmpty {
                     FilterBar(selection: $filter, tabs: home.tabs)
                         .padding(.top, today.isEmpty ? 0 : 14)

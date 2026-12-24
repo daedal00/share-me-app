@@ -17,6 +17,8 @@ final class InboxProcessor {
     private var unsaved: [UUID: InboxEntry] = [:]
     /// Items that would have been sent to be read by AI, had the person been asked.
     private var waiting = Set<UUID>()
+    /// Takes a shared text that's an invite. It's a key, so it isn't kept as a save.
+    @ObservationIgnored var takesInvite: (String) -> Bool = { _ in false }
     private let deepReader: DeepReader?
     private let saver: LibrarySaver
     private let undoableDelete: UndoableDelete?
@@ -68,7 +70,12 @@ final class InboxProcessor {
         var held = Set<UUID>()
 
         let collections = (try? context.fetch(FetchDescriptor<ItemCollection>())) ?? []
-        for entry in entries where unsaved[entry.id] != entry {
+        for arrival in entries where unsaved[arrival.id] != arrival {
+            if takesInvite([arrival.input.text, arrival.input.url?.absoluteString].compactMap { $0 }.joined(separator: "\n")) {
+                unsaved[arrival.id] = arrival
+                continue
+            }
+            let entry = arrival.withoutInviteSecret
             // A short link the extension has already followed is known by the post it led to.
             let post = PostIdentity.key(for: entry.parsed?.sourceURL ?? entry.input.url)
             if let item = byID[entry.id] {
@@ -104,7 +111,7 @@ final class InboxProcessor {
                 if let post { byPost[post] = made.item }
                 if let reel = entry.reelID { byReel[reel] = made.item }
             }
-            unsaved[entry.id] = entry
+            unsaved[arrival.id] = arrival
         }
 
         entries.removeAll { held.contains($0.id) }
@@ -146,11 +153,13 @@ final class InboxProcessor {
         item.categoryIsChosen = entry.categoryOverride != nil
         guard let parsed = entry.parsed else {
             item.rawText = entry.input.text ?? ""
+            item.origin = entry.input.origin
             return (item, false)
         }
         // Read as something else: its details are the wrong kind, so it has to be read again.
         guard entry.categoryOverride == nil || entry.categoryOverride == parsed.category else {
             item.rawText = parsed.rawText
+            (item.origin, item.pageTitle) = (parsed.origin, parsed.pageTitle)
             return (item, false)
         }
         item.apply(parsed)
@@ -200,7 +209,7 @@ final class InboxProcessor {
     /// stored: then nothing was added.
     @discardableResult
     func add(_ input: ShareInput, picture: Data? = nil, to collection: ItemCollection? = nil, into context: ModelContext) -> Bool {
-        let normalized = input.normalized()
+        let normalized = input.withoutInviteSecret.normalized()
         if let existing = Self.existing(normalized.url, in: context) {
             if let collection { existing.file(in: collection) }
             saveAgain(existing, input: normalized, note: nil, category: nil, at: .now, in: context)
@@ -277,10 +286,12 @@ final class InboxProcessor {
     }
 
     /// Adds words the site didn't pass on, then reads the item again.
-    func addCaption(_ text: String, to item: Item, in context: ModelContext) {
-        let caption = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// - Parameter origin: where they come from, if not from the person.
+    func addCaption(_ text: String, from origin: WordsOrigin? = nil, to item: Item, in context: ModelContext) {
+        let caption = SharedInvite.withoutSecrets(text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !caption.isEmpty else { return }
         item.rawText = item.rawText.isEmpty ? caption : "\(caption)\n\n\(item.rawText)"
+        item.mix(in: origin)
         // Whatever the page gave was too little to protect from the caption.
         item.readAt = nil
         saver.save(context)
@@ -339,8 +350,9 @@ final class InboxProcessor {
         }
         if let text = input.text, !TextTools.contains(item.rawText, text) {
             if ReadQuality.needsCaption(item.parsed) {
-                addCaption(text, to: item, in: context)
+                addCaption(text, from: input.origin, to: item, in: context)
             } else {
+                item.mix(in: input.origin)
                 item.rawText = [item.rawText, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
                 needsReading = needsReading || ReadQuality.assess(item.parsed) != .complete
             }
@@ -370,7 +382,7 @@ final class InboxProcessor {
         inFlight.insert(item.id)
         isProcessing = true
         let id = item.id, category = item.category, text = item.rawText
-        let input = ShareInput(url: item.sourceURL, text: text.isEmpty ? nil : text)
+        let input = ShareInput(url: item.sourceURL, text: text.isEmpty ? nil : text, origin: item.origin)
         let snapshot = alreadyRead ? item.parsed : nil
         // Without `readAt`, it's a guess from the shared text alone.
         let isSettled = item.categoryIsChosen || (item.readAt != nil && !isGuess && category != .idea)
@@ -406,8 +418,8 @@ final class InboxProcessor {
             if input.url == nil, text.isEmpty { reading.item.title = item.title }
             if let earlier = Self.earlier(than: item, at: reading.item.sourceURL, in: context) {
                 // The page's own words are only news to an item that never got them.
-                let words = ReadQuality.needsCaption(earlier.parsed) ? reading.item.rawText : text
-                saveAgain(earlier, input: ShareInput(text: words.isEmpty ? nil : words), note: item.note,
+                let (words, origin) = ReadQuality.needsCaption(earlier.parsed) ? (reading.item.rawText, reading.item.origin) : (text, input.origin)
+                saveAgain(earlier, input: ShareInput(text: words.isEmpty ? nil : words, origin: origin), note: item.note,
                           category: item.categoryIsChosen ? item.category : nil, at: item.createdAt, in: context)
                 // The short link may have waited offline while the post was saved another way.
                 earlier.firstSavedAt = [earlier.firstSavedAt, item.firstSavedAt].compactMap { $0 }.min()

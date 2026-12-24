@@ -7,6 +7,9 @@ public struct SharedID: Hashable, Codable, Sendable {
 
     public init() { bytes = SharedCrypto.random(Self.size) }
 
+    /// For a save that isn't shared yet, so a preview of it keeps the same one. Never sent.
+    public init(uuid: UUID) { bytes = withUnsafeBytes(of: uuid.uuid) { Data($0) } }
+
     init?(bytes: Data) {
         guard bytes.count == Self.size else { return nil }
         self.bytes = Data(bytes)
@@ -18,6 +21,9 @@ public struct SharedID: Hashable, Codable, Sendable {
     }
 
     public var text: String { bytes.base64URL }
+
+    /// The same bits, for what this phone keeps under a UUID. A copy made twice gets the same one.
+    public var uuid: UUID { bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) } }
 
     public init(from decoder: Decoder) throws {
         guard let id = SharedID(try decoder.singleValueContainer().decode(String.self)) else { throw SharedError.unreadable }

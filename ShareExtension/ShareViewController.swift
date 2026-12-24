@@ -108,7 +108,7 @@ final class ShareModel {
             guard !isFinished else { return }
         }
         // The text in a screenshot can have a link too.
-        await save(texts.isEmpty ? shared.input : ShareInput(text: texts.joined(separator: "\n")).normalized())
+        await save(texts.isEmpty ? shared.input : ShareInput(text: texts.joined(separator: "\n"), origin: .picture).normalized())
     }
 
     /// Puts what's shared in the inbox, or changes what's there already. False if it isn't there.
@@ -141,6 +141,11 @@ final class ShareModel {
         // Instant guess from the shared text alone, so the sheet never looks empty.
         sort()
         phase = .saved
+        // The app opens an invite. There's nothing to read.
+        guard !input.holdsInvite else {
+            isLooking = false
+            return
+        }
 
         // 2. Enrich with page metadata.
         let reading = await pipeline.read(input)

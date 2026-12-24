@@ -75,6 +75,7 @@ final class DeepReader {
     func read(_ input: ShareInput, category: ItemCategory?) async throws -> ParsedItem {
         guard isAvailable else { throw Failure.unavailable }
         guard isAllowed else { throw Failure.notAllowed }
+        let input = input.withoutInviteSecret
         if isSample { return Self.sample(for: input) }
         let body = try JSONEncoder().encode(Body(url: input.url?.absoluteString, text: input.text, category: category?.rawValue))
         let data: Data, http: HTTPURLResponse

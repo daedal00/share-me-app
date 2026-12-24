@@ -142,6 +142,25 @@ public struct SharedContent: Codable, Equatable, Sendable {
         self = limited()
     }
 
+    public var parsed: ParsedItem {
+        ParsedItem(category: category, title: title, summary: summary, imageURL: imageURL, author: author, platform: platform, sourceURL: url, details: details)
+    }
+
+    private enum CodingKeys: String, CodingKey { case title, summary, category, platform, author, url, imageURL, details }
+
+    /// "Idea" is what a save is when nobody said more, so that isn't sent.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(title, forKey: .title)
+        try container.encodeIfPresent(summary, forKey: .summary)
+        if category != .idea { try container.encode(category, forKey: .category) }
+        try container.encode(platform, forKey: .platform)
+        try container.encodeIfPresent(author, forKey: .author)
+        try container.encodeIfPresent(url, forKey: .url)
+        try container.encodeIfPresent(imageURL, forKey: .imageURL)
+        try container.encode(details, forKey: .details)
+    }
+
     /// From another phone, maybe a newer one: whatever this version doesn't understand is left out, and the rest is kept.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -183,7 +202,9 @@ public struct SharedContent: Codable, Equatable, Sendable {
         result.title = SharedLimit.oneLine(title, FieldLimit.name)
         result.summary = summary.map(SharedLimit.paragraph)
         result.author = name(author)
-        result.url = link(url.map(ShareInput.stripTracking))
+        result.url = link(url).flatMap { SharedLink.cleaned(ShareInput.stripTracking($0.withoutInviteSecret)).flatMap(link) }
+        // Only the link says where something is from.
+        result.platform = SourcePlatform.detect(from: result.url)
         result.imageURL = link(imageURL).flatMap { Self.isKnownPictureHost($0) ? $0 : nil }
         if let recipe = details.recipe {
             result.details.recipe = RecipeDetails(servings: name(recipe.servings), totalTime: name(recipe.totalTime),
@@ -258,8 +279,24 @@ enum SharedLimit {
 
     static func personName(_ name: String) -> String {
         let name = visible(name, 30)
-        return name.isEmpty ? "Someone" : name
+        return name.isEmpty || meansYou(name) ? "Someone" : name
     }
+
+    /// Whether it reads like the "you" in "Added by you".
+    static func meansYou(_ name: String) -> Bool {
+        let letters = name.precomposedStringWithCompatibilityMapping.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil)
+            .unicodeScalars.compactMap { lookAlikes[$0] ?? ($0.properties.isAlphabetic ? Character($0) : nil) }
+        return String(letters).lowercased() == "you"
+    }
+
+    /// Letters that look like the ones in "you". The capital of the Greek one that looks like a u looks like a Y.
+    private static let lookAlikes: [Unicode.Scalar: Character] = {
+        var result: [Unicode.Scalar: Character] = [:]
+        for scalar in "уУүҮұҰγΥʏỿ".unicodeScalars { result[scalar] = "y" }
+        for scalar in "оОοΟօՕ0ᴏ".unicodeScalars { result[scalar] = "o" }
+        for scalar in "υսՍᴜʊ".unicodeScalars { result[scalar] = "u" }
+        return result
+    }()
 
     static func collectionName(_ name: String) -> String {
         let name = visible(name, 60)

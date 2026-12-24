@@ -88,6 +88,13 @@ enum SampleData {
                                 title: save.title, status: .parsed, note: save.note)
                 item.imageURLString = "sample:\(save.picture)"
                 if let place = save.place { item.details = ItemDetails(place: place) }
+                // The daisies got their name from the words in the picture.
+                if save.picture == "nail-daisy" {
+                    item.rawText = "Daisies\nDaisies on a sheer base. Ask for Mia, Friday at 3."
+                    item.summary = "Daisies on a sheer base. Ask for Mia, Friday at 3."
+                } else {
+                    item.titleIsEdited = save.title != InboxEntry.pictureTitle
+                }
                 context.insert(item)
                 item.file(in: collection)
                 if save.isDone { item.markDone(true, in: collection) }

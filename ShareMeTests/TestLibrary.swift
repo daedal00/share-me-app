@@ -31,6 +31,9 @@ final class TestLibrary {
         }
     }
 
+    /// Kept until the tests end, as the app keeps its own. A reading may go on after a test, and SwiftData crashes without it.
+    private static var opened: [ModelContainer] = []
+
     let container: ModelContainer
     let inbox = SharedInbox(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
     let web = Web()
@@ -46,6 +49,7 @@ final class TestLibrary {
     init(unfinished: [UUID] = [], pictures: ImageStore = .shared) throws {
         for id in unfinished { ReadAttempts(file: readsFile).began(id) }
         container = try LibraryStore.openInMemory()
+        Self.opened.append(container)
         let disk = disk
         saver = LibrarySaver { context in
             if disk.isFull { throw CocoaError(.fileWriteOutOfSpace) }

@@ -106,10 +106,9 @@ final class SharedClientTests: XCTestCase {
         await assertFails(.off) { try await ana.client.start(name: "A", myName: "B", on: site) }
         await assertFails(.off) { try await ana.client.look(invite, on: site) }
         await assertFails(.off) { try await ana.client.join(invite, myName: "B", on: site) }
-        await assertFails(.off) { try await ana.client.leave(id) }
         await assertFails(.off) { try await ana.client.invite(to: id) }
         await assertFails(.off) { try await ana.client.planRemoval(of: [], from: id) }
-        await assertFails(.off) { try await ana.client.startAgain(id) }
+        await assertFails(.off) { try await ana.client.startAgain(id, withDone: false) }
         await ana.client.syncAll()
         await ana.client.connectionReturned()
         var asked = await routes.asked.count
@@ -419,17 +418,35 @@ final class SharedClientTests: XCTestCase {
         XCTAssertEqual(members, [me, cara])
     }
 
-    func testTooManyKeyChanges() async throws {
-        let (ana, id, others) = try await shared("Ben")
-        let ben = try await person(others[0].phone, others[0].id), collection = try await collection(ana, id)
-        try await ana.add("Lemon orzo", to: id)
-        try await ana.client.sync(id)
-        // As if every key had been used. The server hands them out, so that both sides agree.
+    /// As if every key had been used. The server hands them out, so that both sides agree.
+    private func useEveryKey(_ ana: ClientPhone, _ id: UUID, with ben: SharedID) async throws {
+        let collection = try await collection(ana, id)
         let access = try await ana.entry(id).access
         let keys = try (access.keyNumber..<SharedLimit.keys).reduce(access.change!.keys) { keys, _ in try keys.changed() }
         let full = try SharedKeyChange(keys: keys, members: [access.me.id, ben], attempt: 500)
         let message = try full.sealed(for: access.me.id, publicKey: access.me.publicKey, in: collection, by: access.me)
         await routes.with(collection) { $0.state.keyNumber = SharedLimit.keys; $0.state.keys[access.me.id] = message }
+    }
+
+    func testNoKeysLeftWhileEveryoneStays() async throws {
+        let (ana, id, others) = try await shared("Ben"), collection = try await collection(ana, id)
+        try await useEveryKey(ana, id, with: try await person(others[0].phone, others[0].id))
+        for _ in 0..<5 {
+            ana.reopen()
+            await routes.with(collection) { $0.state.needsKeys = true }
+            try await ana.syncLater(id, 60)
+            let entry = try await ana.entry(id)
+            XCTAssertEqual(entry.problem, .needsNewCollection)
+        }
+    }
+
+    func testTooManyKeyChanges() async throws {
+        let (ana, id, others) = try await shared("Ben")
+        let ben = try await person(others[0].phone, others[0].id), collection = try await collection(ana, id)
+        try await ana.add("Lemon orzo", to: id)
+        try await ana.client.sync(id)
+        let access = try await ana.entry(id).access
+        try await useEveryKey(ana, id, with: ben)
 
         let plan = try await ana.client.planRemoval(of: [ben], from: id)
         XCTAssertEqual(plan, SharedRemovalPlan(people: [ben], stays: [access.me.id], leaves: [ben], strangers: [], needsNewCollection: true))
@@ -438,8 +455,19 @@ final class SharedClientTests: XCTestCase {
         XCTAssertEqual(members, [access.me.id])
         let entry = try await ana.entry(id)
         XCTAssertEqual(entry.problem, .needsNewCollection)
+        // The person is told why, in plain words, each time they look and however often the app is opened.
+        await assertFails(.needsNewCollection) { try await ana.client.invite(to: id) }
+        for _ in 0..<5 {
+            ana.reopen()
+            await routes.with(collection) { $0.state.needsKeys = true }
+            try await ana.syncLater(id, 60)
+            let shown = SharedDisplay(try await ana.entry(id))
+            XCTAssertEqual(shown.notice(isOnline: true)?.title, "Time for a new one")
+            XCTAssertEqual(shown.notice(isOnline: true)?.way, .startAgain)
+            XCTAssertTrue(shown.canChange)
+        }
 
-        let new = try await ana.client.startAgain(id)
+        let new = try await ana.client.startAgain(id, withDone: false)
         try await ana.client.sync(new)
         let titles = try await ana.titles(new)
         XCTAssertEqual(titles, ["Lemon orzo"])
@@ -551,6 +579,124 @@ final class SharedClientTests: XCTestCase {
         for number in [entry.access.keyNumber, try await guest.entry(its).access.keyNumber] { XCTAssertEqual(number, 2) }
     }
 
+    /// There are only so many key changes, and a server that always asks mustn't use them up.
+    func testAServerThatKeepsAskingForNewKeys() async throws {
+        let (ana, id, others) = try await shared("Ben")
+        let collection = try await collection(ana, id)
+        func ask() async { await routes.with(collection) { $0.state.needsKeys = true } }
+        for time in 0..<30 {
+            await ask()
+            if time == 10 { ana.reopen() } // it's remembered
+            try await ana.syncLater(id, 60)
+        }
+        var entry = try await ana.entry(id)
+        XCTAssertEqual(entry.access.keyNumber, 1 + SharedClient.askedKeyChangesPerDay)
+        XCTAssertEqual(entry.problem, .newKeysLate)
+        await assertFails(.waiting) { try await ana.client.invite(to: id) }
+        try await ana.add("Still works", to: id)
+        try await ana.syncLater(id, 60)
+        try await others[0].phone.syncLater(others[0].id, 60)
+        let titles = try await others[0].phone.titles(others[0].id)
+        XCTAssertEqual(titles, ["Still works"])
+
+        // Someone this phone knows is another matter.
+        try await others[0].phone.client.leave(others[0].id)
+        try await ana.syncLater(id, 60)
+        entry = try await ana.entry(id)
+        XCTAssertEqual(entry.access.keyNumber, 2 + SharedClient.askedKeyChangesPerDay)
+        XCTAssertNil(entry.problem)
+
+        await ask()
+        try await ana.syncLater(id, 86_400)
+        entry = try await ana.entry(id)
+        XCTAssertEqual(entry.access.keyNumber, 3 + SharedClient.askedKeyChangesPerDay, "the next day it's believed again")
+        XCTAssertNil(entry.problem)
+        _ = try await ana.client.invite(to: id)
+    }
+
+    /// Whoever the server lists, the owner is in. Leaving them out is no reason for new keys.
+    func testAServerThatLeavesOutTheOwner() async throws {
+        let (ana, id, others) = try await shared("Ben")
+        let collection = try await collection(ana, id), owner = try await ana.entry(id).access.me.id, ben = try await person(others[0].phone, others[0].id)
+        await routes.with(collection) { $0.state.unlisted = [owner] }
+        for _ in 0..<20 { try await ana.syncLater(id, 60) }
+        var entry = try await ana.entry(id)
+        XCTAssertEqual(entry.access.keyNumber, 1)
+        for _ in 0..<20 {
+            await routes.with(collection) { $0.state.needsKeys = true }
+            try await ana.syncLater(id, 60)
+        }
+        entry = try await ana.entry(id)
+        XCTAssertEqual(entry.access.keyNumber, 1 + SharedClient.askedKeyChangesPerDay)
+        XCTAssertEqual(entry.problem, .newKeysLate)
+        XCTAssertEqual(Set(entry.collection.members(for: entry.access).map(\.id)), [owner, ben], "and everyone is still in")
+    }
+
+    /// Somebody writes at just the wrong moment.
+    func testNewKeysThatArePutOff() async throws {
+        let (ana, id, others) = try await shared("Ben", "Zoe")
+        let changed = PretendRoutes.error(409, "changed")
+        try await others[1].phone.client.leave(others[1].id)
+        await routes.answer("/keys", changed, changed, changed)
+        try await ana.syncLater(id)
+        var entry = try await ana.entry(id)
+        XCTAssertEqual(entry.access.keyNumber, 2, "tried again at once")
+        XCTAssertNil(entry.problem)
+
+        try await others[0].phone.client.leave(others[0].id)
+        await routes.answer("/keys", Array(repeating: changed, count: 12))
+        for time in 1...3 {
+            await assertFails(.changed) { try await ana.syncLater(id) }
+            entry = try await ana.entry(id)
+            XCTAssertEqual(entry.problem, time < 3 ? nil : .newKeysLate)
+        }
+        try await ana.syncLater(id)
+        entry = try await ana.entry(id)
+        XCTAssertEqual(entry.access.keyNumber, 3)
+        XCTAssertNil(entry.problem)
+
+        // It counts from the start the next time, and trying again doesn't use up what's allowed in a day.
+        await routes.with(try await collection(ana, id)) { $0.state.needsKeys = true }
+        await routes.answer("/keys", changed, changed, changed, changed)
+        await assertFails(.changed) { try await ana.syncLater(id) }
+        entry = try await ana.entry(id)
+        XCTAssertNil(entry.problem)
+        XCTAssertEqual(entry.access.keyNumber, 3)
+        try await ana.syncLater(id)
+        for number in 4...6 {
+            entry = try await ana.entry(id)
+            XCTAssertEqual(entry.access.keyNumber, number)
+            await routes.with(try await collection(ana, id)) { $0.state.needsKeys = true }
+            try await ana.syncLater(id, 60)
+        }
+        entry = try await ana.entry(id)
+        XCTAssertEqual(entry.access.keyNumber, 6, "three, and then it waits")
+    }
+
+    /// Nearly everyone who hasn't said who they are has only just joined.
+    func testStrangersAreLateAfterADay() async throws {
+        let (ana, id, _) = try await shared("Ben")
+        let collection = try await collection(ana, id), stranger = SharedID()
+        await routes.with(collection) { _ = $0.state.members.insert(stranger) }
+        try await ana.syncLater(id)
+        var shown = SharedDisplay(try await ana.entry(id))
+        XCTAssertEqual(shown.strangers, [stranger])
+        XCTAssertEqual(shown.lateStrangers, [])
+        XCTAssertEqual(shown.notice(isOnline: true)?.title, "Someone just joined")
+        XCTAssertNil(shown.notice(isOnline: true)?.way)
+        ana.reopen()
+        try await ana.syncLater(id, 86_400)
+        shown = SharedDisplay(try await ana.entry(id))
+        XCTAssertEqual(shown.lateStrangers, [stranger])
+        XCTAssertEqual(shown.notice(isOnline: true)?.way, .seePeople)
+        await routes.with(collection) { _ = $0.state.members.remove(stranger) }
+        try await ana.syncLater(id)
+        shown = SharedDisplay(try await ana.entry(id))
+        XCTAssertEqual(shown.lateStrangers, [])
+        guard case .pass(let pass)? = ana.secrets.stored.first else { return XCTFail("no pass") }
+        XCTAssertEqual(pass.strangersSince, [:], "nobody to remember")
+    }
+
     // MARK: Starting one's own
 
     /// The owner has lost their phone, so nobody can invite or remove any more.
@@ -567,7 +713,7 @@ final class SharedClientTests: XCTestCase {
         let old = try await ben.entry(his)
 
         await routes.forgetAsked()
-        let own = try await ben.client.startOwn(from: his, on: site)
+        let own = try await ben.client.startOwn(from: his, withDone: false, on: site)
         let asked = await routes.asked.count
         XCTAssertEqual(asked, 0, "it needs no one")
         ben.reopen()
@@ -576,7 +722,7 @@ final class SharedClientTests: XCTestCase {
         XCTAssertEqual(entry.collection.info(for: entry.access), .info(name: "Dinners", view: "looks", doneWord: "Cooked"))
         XCTAssertEqual(entry.collection.members(for: entry.access).map(\.name), ["Ben"])
         let saves = entry.collection.saves(for: entry.access)
-        XCTAssertEqual(Set(saves.map { "\($0.content.title) \($0.isDone)" }), ["Lemon orzo true", "Tacos false"])
+        XCTAssertEqual(Set(saves.map { "\($0.content.title) \($0.isDone)" }), ["Lemon orzo false", "Tacos false"], "what's ticked off stays behind, unless they say so")
         XCTAssertTrue(Set(saves.map(\.id)).isDisjoint(with: old.collection.saves(for: old.access).map(\.id)))
         XCTAssertNotEqual(entry.access.collection, old.access.collection)
         XCTAssertNotEqual(entry.access.me.id, old.access.me.id)
@@ -584,6 +730,10 @@ final class SharedClientTests: XCTestCase {
         XCTAssertEqual(tokens.count, 2)
         let after = try await ben.entry(his)
         XCTAssertEqual(after.collection, old.collection, "nothing happens to the old one")
+        let ticked = try await ben.entry(ben.client.startOwn(from: his, withDone: true, on: site))
+        let done = ticked.collection.saves(for: ticked.access).filter(\.isDone)
+        XCTAssertEqual(done.map(\.content.title), ["Lemon orzo"])
+        XCTAssertEqual(done.map(\.doneAt), [nil], "but not when")
 
         // Now Ben invites.
         try await ben.client.sync(own)
@@ -605,7 +755,7 @@ final class SharedClientTests: XCTestCase {
         try await ana.client.leave(id)
         await assertFails(.ended) { try await others[3].phone.syncLater(others[3].id) }
         for (phone, its) in others {
-            let own = try await phone.client.startOwn(from: its, on: site), titles = try await phone.titles(own)
+            let own = try await phone.client.startOwn(from: its, withDone: false, on: site), titles = try await phone.titles(own)
             XCTAssertEqual(titles, ["Lemon orzo"])
             try await phone.client.sync(own)
             _ = try await phone.client.invite(to: own)
@@ -620,7 +770,7 @@ final class SharedClientTests: XCTestCase {
         let old = try await collection(ana, id)
         try ana.secrets.set(nil, for: id.uuidString)
         ana.reopen()
-        let own = try await ana.client.startOwn(fromWithoutKeys: old, myName: "Ana", on: site)
+        let own = try await ana.client.startOwn(fromWithoutKeys: old, withDone: false, myName: "Ana", on: site)
         try await ana.client.sync(own)
         ana.reopen()
         let entry = try await ana.entry(own), without = await ana.client.withoutKeys
@@ -628,7 +778,7 @@ final class SharedClientTests: XCTestCase {
         XCTAssertTrue(entry.access.isOwner)
         XCTAssertNotEqual(entry.collection.id, old)
         XCTAssertEqual(without.map(\.id), [old])
-        do { _ = try await ana.client.startOwn(fromWithoutKeys: SharedID(), myName: "Ana", on: site); XCTFail("it worked") } catch {}
+        do { _ = try await ana.client.startOwn(fromWithoutKeys: SharedID(), withDone: false, myName: "Ana", on: site); XCTFail("it worked") } catch {}
     }
 
     func testAFailedCopyLeavesNothing() async throws {
@@ -647,7 +797,7 @@ final class SharedClientTests: XCTestCase {
         let client = SharedClient(store: store, secrets: ben.secrets, transport: routes, isOn: { true }, now: { [clock] in clock.now })
         _ = try await client.all()
         writes.isOn = false
-        await assertFails(.failed) { try await client.startOwn(from: his, on: site) }
+        await assertFails(.failed) { try await client.startOwn(from: his, withDone: false, on: site) }
         let ids = try await client.all().map(\.id)
         XCTAssertEqual(ids, [his])
         XCTAssertEqual(ben.secrets.stored.count, 1)
@@ -678,7 +828,7 @@ final class SharedClientTests: XCTestCase {
         let entry = try await ana.entry(id)
         XCTAssertEqual(entry.collection.saves(for: entry.access).count, 2, "what was written is still here")
 
-        let new = try await ana.client.startAgain(id)
+        let new = try await ana.client.startAgain(id, withDone: false)
         let titles = try await ana.titles(new), members = await members(collection), newID = try await self.collection(ana, new)
         XCTAssertEqual(Set(titles), ["Lemon orzo", "Tacos"])
         XCTAssertFalse(members.contains(ben), "whoever was removed loses their access first")

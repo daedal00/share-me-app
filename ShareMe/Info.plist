@@ -6,6 +6,8 @@
 	<string>$(APP_GROUP_ID)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>InviteDomain</key>
+	<string>$(INVITE_DOMAIN)</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>$(APP_DISPLAY_NAME) adds a picture to your library when you choose Save Image.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>

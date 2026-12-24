@@ -808,6 +808,7 @@ func TestSharedStopSharing(t *testing.T) {
 func TestSharedLogs(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "ben")
+	w.server.AppID = "ABCDE12345.com.example.shareme"
 	w.result(w.send("ben", "save s1 ben b1 1 1"))
 	w.want(200, w.invite("ana", "secret", 1))
 	w.want(200, w.look("secret", token("invite secret"), "app-visitor"))
@@ -817,7 +818,7 @@ func TestSharedLogs(t *testing.T) {
 	for _, path := range []string{
 		"/v1/shared/" + collection, "/v1/shared/" + collection + "/", "/v1/shared/" + collection + "/nothing", "//v1/shared/" + collection + "/changes",
 		"/v1/./shared/" + collection + "/changes?token=" + token("ana"), "/V1/SHARED/" + collection, "/v1/shared%2F" + collection, "/v1/join/" + collection + "/x",
-		"/a%20/v1/shared/" + collection,
+		"/a%20/v1/shared/" + collection, "/j/" + collection, "/j/" + collection + "/x",
 	} {
 		for _, method := range []string{"GET", "POST", "DELETE", "PUT"} {
 			w.call(method, path, token("ana"), "")
@@ -831,7 +832,7 @@ func TestSharedLogs(t *testing.T) {
 	w.want(500, w.fetch("ana", 0))
 
 	log := w.log.String()
-	for _, want := range []string{`"path":"/v1/shared/{id}/changes"`, `"path":"/v1/join/{invite}/accept"`, `"path":"unknown"`} {
+	for _, want := range []string{`"path":"/v1/shared/{id}/changes"`, `"path":"/v1/join/{invite}/accept"`, `"path":"/j/{invite}"`, `"path":"unknown"`} {
 		if !strings.Contains(log, want) {
 			t.Errorf("no %s in the log", want)
 		}

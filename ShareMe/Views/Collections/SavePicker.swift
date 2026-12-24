@@ -4,9 +4,13 @@ import ShareMeKit
 /// Everything saved that isn't in a collection yet, to put some of it there.
 struct SavePicker: View {
     @Environment(\.dismiss) private var dismiss
-    let collection: ItemCollection
+    /// What's there already.
+    let inside: Set<UUID>
     /// Everything saved.
     let library: [Item]
+    var footnote: String?
+    /// What the button says when something else comes before they're added.
+    var next: String?
     let onAdd: ([Item]) -> Void
     @State private var text = ""
     /// Kept while they search for more.
@@ -15,8 +19,7 @@ struct SavePicker: View {
     private var query: String { text.trimmingCharacters(in: .whitespaces) }
 
     private var shown: [Item] {
-        let inside = Set((collection.items ?? []).map(\.id))
-        return LibrarySearch.shared.results(for: query, in: library.filter { !inside.contains($0.id) })
+        LibrarySearch.shared.results(for: query, in: library.filter { !inside.contains($0.id) })
     }
 
     var body: some View {
@@ -24,7 +27,11 @@ struct SavePicker: View {
         NavigationStack {
             ScrollView {
                 if !saves.isEmpty {
-                    LazyVStack(spacing: 0) { ForEach(saves) { row($0) } }.padding(.horizontal, Metrics.margin)
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if let footnote { Text(footnote).font(.subheadline).foregroundStyle(Color.inkSecondary).padding(.vertical, 8) }
+                        ForEach(saves) { row($0) }
+                    }
+                    .padding(.horizontal, Metrics.margin)
                 } else if query.isEmpty {
                     ContentUnavailableView("Nothing Left to Add", systemImage: "checkmark").padding(.top, 60)
                 } else {
@@ -35,7 +42,7 @@ struct SavePicker: View {
             .background(Color.page)
             .floatingAtBottom {
                 ActionBar {
-                    Button(chosen.isEmpty ? "Add" : chosen.count == 1 ? "Add 1 Save" : "Add \(chosen.count) Saves", action: add)
+                    Button(next ?? (chosen.isEmpty ? "Add" : chosen.count == 1 ? "Add 1 Save" : "Add \(chosen.count) Saves"), action: add)
                         .buttonStyle(.main)
                         .disabled(chosen.isEmpty)
                         .accessibilityIdentifier("addChosenSaves")

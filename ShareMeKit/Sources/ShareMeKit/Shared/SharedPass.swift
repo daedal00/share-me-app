@@ -27,6 +27,10 @@ struct SharedPass: Codable, Equatable, Sendable {
     var goodbye: SharedGoodbye?
     /// Invites made here and when they end, so nobody joins their own collection.
     var invites: [SharedID: Date] = [:]
+    /// When new keys were made only because the server asked. Optional, like the next one, because older passes don't have it.
+    var askedKeyChanges: [Date]?
+    /// When this phone first saw each of the people who haven't said who they are.
+    var strangersSince: [SharedID: Date]?
 }
 
 /// The person has left or stopped sharing. The server may be restored from before that, so it's repeated for as long as
@@ -121,4 +125,55 @@ extension SharedInvite {
         self.init(code: link.lastPathComponent + "." + text[text.index(after: start)...])
         guard let own = self.link(on: site), own.absoluteString == text else { return nil }
     }
+
+    /// Finds one anywhere in what someone pasted, because people copy the whole message.
+    public static func find(in text: String, on sites: [URL]) -> SharedInvite? {
+        guard text.utf8.count <= 5_000 else { return nil }
+        // People put quotes, brackets and full stops around links.
+        return text.split(whereSeparator: \.isWhitespace).lazy.map { $0.trimmingCharacters(in: edges) }
+            .compactMap { word in sites.lazy.compactMap { SharedInvite(word, on: $0) }.first }.first
+    }
+
+    private static let edges = CharacterSet(charactersIn: ".,;:!?()[]<>\"'“”‘’«»…*")
+    /// The text without the secret of any invite in it, to whatever site, and no longer than what someone may share.
+    /// Everything that's kept, read or sent to be read goes through this.
+    /// - Parameter hasLostLink: whether a link to an invite was taken out of it.
+    public static func withoutSecrets(_ text: String, hasLostLink: Bool = false) -> String {
+        let secrets = InviteSecrets(in: limited(text), hasLostLink: hasLostLink)
+        let rest = secrets.found.isEmpty ? limited(text) : secrets.rest
+        // The cut may have gone through a secret.
+        return isTooLong(text) ? String(rest.unicodeScalars.dropLast(100)) : rest
+    }
+
+    /// Whether there's one in it.
+    public static func isIn(_ text: String, hasLostLink: Bool = false) -> Bool { !InviteSecrets(in: limited(text), hasLostLink: hasLostLink).found.isEmpty }
+
+    private static func isTooLong(_ text: String) -> Bool { text.utf8.count > FieldLimit.sharedText }
+    private static func limited(_ text: String) -> String { isTooLong(text) ? TextTools.tidied(text, maximumBytes: FieldLimit.sharedText) : text }
+
+    /// Where links that open the app begin, for a domain like `share.example.com`. Nil if it's anything more or less than that.
+    public static func site(domain: String?) -> URL? {
+        guard let domain, domain.contains("."), domain.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-.".contains($0)) }) else { return nil }
+        return URL(string: "https://" + domain)
+    }
+}
+
+extension URL {
+    public var withoutInviteSecret: URL {
+        let secrets = InviteSecrets(in: absoluteString)
+        return secrets.found.isEmpty ? self : URL(string: secrets.rest) ?? self
+    }
+}
+
+extension ShareInput {
+    public var holdsInvite: Bool {
+        url.map { !InviteSecrets(in: $0.absoluteString).found.isEmpty } == true || text.map { SharedInvite.isIn($0, hasLostLink: leadsToInvite) } == true
+    }
+
+    public var withoutInviteSecret: ShareInput {
+        ShareInput(url: url?.withoutInviteSecret, text: text.map { SharedInvite.withoutSecrets($0, hasLostLink: leadsToInvite) }, origin: origin)
+    }
+
+    /// Whether the link is to an invite, with or without its secret.
+    private var leadsToInvite: Bool { url.map { !InviteSecrets(in: $0.absoluteString.prefix(FieldLimit.address) + "#").found.isEmpty } ?? false }
 }

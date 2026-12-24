@@ -166,7 +166,7 @@ private struct IngredientRow: View {
     }
 }
 
-private struct StepRow: View {
+struct StepRow: View {
     let number: Int
     let text: String
     let isLarge: Bool

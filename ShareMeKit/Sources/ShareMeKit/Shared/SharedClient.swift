@@ -14,6 +14,9 @@ public struct SharedEntry: Identifiable, Sendable {
         /// Only for the owner. Someone has left, but whoever is in `strangers` holds up the new keys, and nobody can be invited until
         /// then. That passes once they say who they are. If they don't, the owner can remove them: `planRemoval(of: strangers, from:)`.
         case strangersHoldUpKeys
+        /// Only for the owner. Someone has left, and changing the keys keeps being put off. Nobody can be invited until it works, and
+        /// it's tried again by itself.
+        case newKeysLate
         /// It isn't shared, because the person has started too many this month. Waiting until the next is all there is.
         case tooManyStarted
     }
@@ -26,6 +29,11 @@ public struct SharedEntry: Identifiable, Sendable {
     public let problem: Problem?
     /// People the server lets in who haven't said who they are, to be shown to the owner.
     public let strangers: Set<SharedID>
+    /// Those who have had a day to do so.
+    public let lateStrangers: Set<SharedID>
+    public let server: URL
+    /// Some of the invites sent from here may still work. The phone isn't told when one is used.
+    public let hasInvites: Bool
 }
 
 /// Keeps shared collections in step with the server. This is the only way to its shared routes, and nothing is sent or read
@@ -41,6 +49,10 @@ public actor SharedClient {
         var serverNeedsKeys = false
         var next = SharedOutcome.Next.nothing
         var needsNewCollection = false
+        /// How many syncs in a row couldn't change the keys.
+        var timesPutOff = 0
+        /// The key that was to be changed when the server last asked. Trying that one again isn't another change.
+        var askedToChange: Int?
     }
 
     /// Whose turn it is to wait. Looking, joining and starting have limits of their own.
@@ -60,6 +72,10 @@ public actor SharedClient {
     /// For something the person has just asked for.
     static let perMinuteByHand = 35
     static let interval = 20.0
+    /// Key changes a day for no reason that this phone can see. There are only so many in a collection's life, and a server that
+    /// goes on asking mustn't use them up.
+    static let askedKeyChangesPerDay = 3
+    static let day = 86_400.0
 
     let store: SharedStore
     let secrets: any SharedSecrets
@@ -90,9 +106,14 @@ public actor SharedClient {
 
     // MARK: What's here
 
-    /// Reads everything once. Throws while the phone is locked, and then nothing has been decided about what's there.
     func ready() async throws {
         guard await isOn() else { throw SharedFailure.off }
+        try load()
+    }
+
+    /// Reads everything once. Throws while the phone is locked, and then nothing has been decided about what's there.
+    /// Without `ready`, only for what stays possible while sharing is switched off: reading, leaving and tidying up.
+    private func load() throws {
         guard !isLoaded else { return }
         let items = try secrets.all().values.compactMap { try? JSONDecoder().decode(SharedKeychainItem.self, from: $0) }
         let contents = try store.load()
@@ -123,13 +144,16 @@ public actor SharedClient {
         isLoaded = true
     }
 
-    /// Those the person sees.
+    /// Those the person sees. Also while sharing is switched off, but then nothing is looked for on a phone that never shared.
     public func all() async throws -> [SharedEntry] {
-        try await ready()
+        if !isLoaded, !store.exists, await !isOn() { return [] }
+        try load()
         return entries.compactMap { id, entry in
             guard let collection = entry.collection else { return nil }
             let access = entry.pass.access
-            return SharedEntry(id: id, collection: collection, access: access, isStarted: entry.pass.isStarted, problem: entry.problem, strangers: entry.strangers)
+            return SharedEntry(id: id, collection: collection, access: access, isStarted: entry.pass.isStarted, problem: entry.problem, strangers: entry.strangers,
+                               lateStrangers: entry.lateStrangers(now()),
+                               server: entry.pass.server, hasInvites: entry.pass.invites.values.contains { $0 > now() })
         }.sorted { $0.id.uuidString < $1.id.uuidString }
     }
 
@@ -154,7 +178,7 @@ public actor SharedClient {
         return result
     }
 
-    private func changePass(_ id: UUID, _ work: (inout SharedPass) -> Void) throws {
+    func changePass(_ id: UUID, _ work: (inout SharedPass) -> Void) throws {
         guard var pass = entries[id]?.pass else { return }
         work(&pass)
         try keep(pass)
@@ -196,11 +220,19 @@ public actor SharedClient {
 
     /// Takes it off this phone, once it's over. A goodbye goes on being repeated without it.
     public func forget(_ id: UUID) async throws {
-        try await ready()
+        try load()
         guard let entry = entries[id], let collection = entry.collection, collection.status != .active else { throw SharedError.notAllowed }
         try store.remove(collection)
         entries[id]?.collection = nil
         if entry.pass.goodbye?.isOver ?? true { try drop(id) }
+    }
+
+    /// The same for one in `withoutKeys`. Nobody else hears of it.
+    public func forget(withoutKeys id: SharedID) async throws {
+        try load()
+        guard let collection = withoutKeys.first(where: { $0.id == id }) else { throw SharedError.notAllowed }
+        try store.remove(collection)
+        withoutKeys.removeAll { $0.file == collection.file }
     }
 
     /// One the server hasn't heard of.
@@ -342,7 +374,7 @@ public actor SharedClient {
         guard let collection = entry.collection, collection.status == .active, !collection.isReadOnly else { return }
         if !entry.pass.isStarted { try await tellServer(id) }
 
-        var hasPaused = false, retries = 0
+        var hasPaused = false, retries = 0, keyTries = 0
         while true {
             switch try await catchUp(id) {
             case .finishKeyChange:
@@ -353,8 +385,8 @@ public actor SharedClient {
                     continue // whatever they wrote before that still counts
                 }
                 // The owner hasn't seen the new person, who has only just joined. New keys can wait; the removal can't.
-                if hasNewcomer(id) { try await endAccess(id) } else { try await changeKeys(id, removing: []) }
-            case .nothing where shouldChangeKeys(id): try await changeKeys(id, removing: [])
+                if hasNewcomer(id) { try await endAccess(id) } else if try await !changeKeysOrRetry(id, &keyTries) { continue }
+            case .nothing where try shouldChangeKeys(id): if try await !changeKeysOrRetry(id, &keyTries) { continue }
             case .nothing: break
             case .leaveAgain, .stopAgain:
                 try startGoodbye(id)
@@ -365,6 +397,20 @@ public actor SharedClient {
             do { return try await sendAll(id) } catch SharedFailure.oldKey where retries < 2 {
                 retries += 1 // someone left meanwhile: the new key comes with the next page
             }
+        }
+    }
+
+    /// False when somebody wrote something in between, and it's worth fetching that and trying again at once.
+    private func changeKeysOrRetry(_ id: UUID, _ tries: inout Int) async throws -> Bool {
+        do {
+            try await changeKeys(id, removing: [])
+            entries[id]?.timesPutOff = 0
+            return true
+        } catch SharedFailure.changed {
+            tries += 1
+            if tries < 4 { return false }
+            entries[id]?.timesPutOff += 1
+            throw SharedFailure.changed
         }
     }
 
@@ -418,6 +464,7 @@ public actor SharedClient {
             entries[id]?.members = page.members
             entries[id]?.serverNeedsKeys = page.needsKeys
             entries[id]?.next = next
+            try noteStrangers(id)
             if next != .repeatKeyChange { repeats = min(repeats, 1) }
             switch next {
             case .fetch:
@@ -437,6 +484,14 @@ public actor SharedClient {
             default: return next
             }
         }
+    }
+
+    /// So the owner is told to wait first, also after closing the app.
+    private func noteStrangers(_ id: UUID) throws {
+        guard let entry = entries[id] else { return }
+        let known = entry.pass.strangersSince ?? [:], time = now()
+        let since = Dictionary(uniqueKeysWithValues: entry.strangers.map { ($0, known[$0] ?? time) })
+        if since != known { try changePass(id) { $0.strangersSince = since } }
     }
 
     private func sendAll(_ id: UUID) async throws {
@@ -480,10 +535,45 @@ public actor SharedClient {
         return pass.file
     }
 
-    /// Leaves, or stops sharing for everyone if it's the person's own. That's so on this phone at once; the server hears of it
-    /// now or as soon as it can.
-    public func leave(_ id: UUID) async throws {
+    /// The same with saves in it, or not at all.
+    /// - Parameter withDone: whether everyone also sees what's done. Only if the person chose that.
+    public func share(_ offer: SharedOffer, withDone: Bool, name: String, style: CollectionStyle, myName: String, on server: URL, startedFrom: UUID?) async throws -> UUID {
+        let id = try await start(name: name, view: style.view.rawValue, doneWord: style.doneWord.rawValue, myName: myName, on: server, startedFrom: startedFrom)
+        do { try await add(offer, withDone: withDone, to: id) } catch {
+            try? discard(id)
+            throw error
+        }
+        return id
+    }
+
+    /// All of them, or none. When something was done stays private.
+    public func add(_ offer: SharedOffer, withDone: Bool, to id: UUID) async throws {
         try await ready()
+        try change(id) { collection, pass in
+            for part in offer.parts {
+                let save = SharedID()
+                try collection.write(.save(save, part.content), as: pass.access, source: part.id)
+                if withDone, part.isDone { try collection.write(.done(save, true, at: nil), as: pass.access) }
+            }
+        }
+    }
+
+    /// Everyone sees it, and who it was.
+    public func mark(_ post: SharedDisplay.Post, done: Bool, in id: UUID) async throws {
+        try await ready()
+        try change(id) { collection, pass in for save in post.ids { try collection.write(.done(save, done, at: nil), as: pass.access) } }
+    }
+
+    /// For everyone, and for good.
+    public func remove(_ post: SharedDisplay.Post, from id: UUID) async throws {
+        try await ready()
+        try change(id) { collection, pass in for save in post.ids { try collection.write(.removed(save), as: pass.access) } }
+    }
+
+    /// Leaves, or stops sharing for everyone if it's the person's own. That's so on this phone at once; the server hears of it
+    /// now or as soon as it can, which is after sharing is switched on again if it's off.
+    public func leave(_ id: UUID) async throws {
+        try load()
         try await alone(id) {
             try await self.startGoodbye(id)
             try? await self.pacing(id) { try await self.sayGoodbye(id) }
@@ -592,10 +682,21 @@ extension SharedClient.Entry {
         return members.subtracting(collection.present(pass.access)).subtracting((pass.access.pending?.departed ?? [:]).keys)
     }
 
+    func lateStrangers(_ now: Date) -> Set<SharedID> {
+        strangers.filter { pass.strangersSince?[$0].map { now.timeIntervalSince($0) >= SharedClient.day } ?? false }
+    }
+
     /// Someone has gone who has the latest keys.
     var needsKeys: Bool {
-        guard let collection, pass.access.isOwner, !members.isEmpty else { return false }
-        return serverNeedsKeys || pass.access.pending != nil || !collection.present(pass.access).isSubset(of: members)
+        guard pass.access.isOwner, !members.isEmpty else { return false }
+        return serverNeedsKeys || misses
+    }
+
+    /// This phone sees for itself that new keys are needed.
+    var misses: Bool {
+        guard let collection else { return false }
+        // This person is always in their own collection, whoever the server lists.
+        return pass.access.pending != nil || !collection.present(pass.access).subtracting([pass.access.me.id]).isSubset(of: members)
     }
 
     var problem: SharedEntry.Problem? {
@@ -605,6 +706,7 @@ extension SharedClient.Entry {
         if collection.timesRefused >= 4 { return .keysRefused }
         if needsNewCollection { return .needsNewCollection }
         if needsKeys, !strangers.isEmpty { return .strangersHoldUpKeys }
+        if needsKeys, timesPutOff >= 3 { return .newKeysLate }
         return next == .waitForOwner ? .waitingForOwner : nil
     }
 }

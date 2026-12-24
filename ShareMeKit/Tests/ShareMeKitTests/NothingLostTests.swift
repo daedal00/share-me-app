@@ -72,7 +72,7 @@ final class RereadTests: XCTestCase {
     }
 
     private func read(_ metadata: LinkMetadata?, text: String? = nil, as category: ItemCategory? = nil) async -> Reading {
-        await ExtractionPipeline(fetcher: Page(metadata: metadata)).read(ShareInput(url: url, text: text), categoryOverride: category)
+        await ExtractionPipeline(fetcher: Page(metadata: metadata)).read(ShareInput(url: url, text: text, origin: text.map { _ in .page }), categoryOverride: category)
     }
 
     func testReadingSaysWhetherTheLinkWasReached() async {
