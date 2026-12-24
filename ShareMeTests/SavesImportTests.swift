@@ -450,6 +450,17 @@ final class SavesImportTests: XCTestCase {
         XCTAssertEqual(try library.items().count, 3)
     }
 
+    /// The file has captions from private accounts too, so none of them counts as the page's words.
+    func testAnImportedCaptionIsAskedAboutBeforeItIsShared() async throws {
+        let caption = "Chrome tips for short nails at the studio on Harbor Street"
+        await imports.start(saves(captioned: [caption]), in: library.context)
+        XCTAssertNil(try item(0).origin)
+        let part = try XCTUnwrap(SharedOffer(SharedCopies.saves(try library.items())).parts.first)
+        XCTAssertTrue(part.hasMore)
+        XCTAssertFalse(part.isWhole)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(part.content), as: UTF8.self).contains("Harbor"))
+    }
+
     // MARK: Reading
 
     func testIsReadWhenOpenedAndKeepsItsNameIfThereIsNothing() async throws {
