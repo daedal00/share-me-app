@@ -176,10 +176,23 @@ final class SharedCopiesTests: XCTestCase {
     func testRenamingStartsEmptyForWordsFromAPicture() {
         let picture = Item(title: "The door code is 4471"), post = Item(title: "Soup"), link = Item(title: "Booking")
         picture.imageURLString = Item.ownPicture
+        post.origin = .page
         link.origin = .picture
         XCTAssertEqual([picture, post, link].map(\.nameToEdit), ["", "Soup", ""])
         picture.rename(to: "Door")
         XCTAssertEqual(picture.nameToEdit, "Door")
+    }
+
+    /// Changing one letter would make them a name, which others get.
+    func testRenamingStartsEmptyForWordsThatMayBeTheirOwn() {
+        let message = Item(title: "The gate code is 4471", sourceURL: URL(string: "https://a.example/x"))
+        XCTAssertEqual(message.nameToEdit, "", "words beside a link")
+        let booking = Item(title: "Room 412 for Dana", sourceURL: URL(string: "https://hotel.example/stay?token=KEY1"))
+        let soup = Item(title: "Soup", sourceURL: URL(string: "https://a.example/soup?utm_source=x"))
+        (booking.origin, soup.origin) = (.page, .page)
+        XCTAssertEqual([booking, soup].map(\.nameToEdit), ["", "Soup"])
+        message.rename(to: "Gate")
+        XCTAssertEqual(message.nameToEdit, "Gate")
     }
 
     func testRenamingWithAnInviteKeepsNoSecret() throws {

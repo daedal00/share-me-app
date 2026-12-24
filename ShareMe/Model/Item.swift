@@ -203,8 +203,9 @@ final class Item {
         titleIsEdited = true
     }
 
-    /// What to begin with when renaming it. The words of a picture may be private, so nobody makes them its name by accident.
-    var nameToEdit: String { !titleIsEdited && (hasOwnPicture || origin == .picture) ? "" : title }
+    /// What to begin with when renaming it. Words that aren't the page's, or are from a page opened with a private
+    /// link, may be private, so nobody makes them its name by accident.
+    var nameToEdit: String { !titleIsEdited && (hasOwnPicture || origin != .page || sourceURL.map(SharedOffer.isOwnLink) == true) ? "" : title }
 
     /// A picture that came without words, and hasn't been given a name.
     var isUnnamed: Bool { imageURLString != nil && !titleIsEdited && title == InboxEntry.pictureTitle }
