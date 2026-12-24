@@ -191,7 +191,7 @@ The server won't start without access control. Pick one or both:
 | `SHAREME_CONCURRENCY` | `8` | Maximum concurrent model calls |
 | `SHAREME_FEATURES` | *(none)* | Show or hide parts of the app, like `catchUp=off,suggestions=on` |
 | `SHAREME_SUGGESTIONS` | *(none)* | JSON file of sponsored suggestions, read at startup. Without it the app shows none |
-| `SHAREME_SHARED` | *(off)* | `on` turns on the server side of shared collections. The app uses it only while the `sharedCollections` feature is on, and has no screens for it yet |
+| `SHAREME_SHARED` | *(off)* | `on` turns on the server side of shared collections. The app uses it only while the `sharedCollections` feature is on |
 | `SHAREME_SHARED_DATA` | `shared.db` (`/data/shared.db` in Docker) | Their own database file. Keep it on a persistent disk |
 | `SHAREME_SHARED_BACKUP` | *(none)* | File that gets a fresh copy of it, see below |
 | `SHAREME_SHARED_RESTORED` | *(none)* | Set to something new after restoring a copy made any other way |

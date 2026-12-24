@@ -7,6 +7,7 @@ struct AddLinkSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Environment(InboxProcessor.self) private var processor
+    @Environment(Sharing.self) private var sharing
     /// Where it goes, besides the library.
     var collection: ItemCollection?
     @State private var text = ""
@@ -99,7 +100,8 @@ struct AddLinkSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
-                        if processor.add(ShareInput(text: text), picture: picture?.data, to: collection, into: context) { dismiss() } else { problem = .unsaved }
+                        // An invite is a key. Saved as a link, it would stay readable here.
+                        if sharing.open(text) || processor.add(ShareInput(text: text), picture: picture?.data, to: collection, into: context) { dismiss() } else { problem = .unsaved }
                     }
                     .fontWeight(.semibold)
                     .disabled(!canSave)

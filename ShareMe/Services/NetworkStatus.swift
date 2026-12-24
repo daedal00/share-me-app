@@ -6,6 +6,8 @@ import Network
 final class NetworkStatus {
     private(set) var isOnline: Bool
     var onReturn: () -> Void = {}
+    /// Either way.
+    var onChange: () -> Void = {}
     private let monitor = NWPathMonitor()
 
     /// Assumes a connection until the system says otherwise, a moment after launch.
@@ -24,8 +26,9 @@ final class NetworkStatus {
     }
 
     func update(_ online: Bool) {
-        let returned = online && !isOnline
+        let returned = online && !isOnline, changed = online != isOnline
         isOnline = online
+        if changed { onChange() }
         if returned { onReturn() }
     }
 }

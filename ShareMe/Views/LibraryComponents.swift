@@ -266,6 +266,7 @@ struct HomeBar: View {
 /// First-run screen: teaches the one gesture that matters.
 struct EmptyLibraryView: View {
     @Environment(InstagramInbox.self) private var instagram
+    @Environment(Sharing.self) private var sharing
     let topInset: CGFloat
     @Binding var heroIsPast: Bool
     let onAdd: () -> Void
@@ -333,6 +334,7 @@ struct EmptyLibraryView: View {
             Button(action: onSample) { OptionLabel(text: "Try a Sample", symbol: PracticeSave.category(for: AppConfig.interests).symbolName, leadsOn: false) }
                 .buttonStyle(.option)
                 .accessibilityIdentifier("sampleButton")
+            if sharing.canStart { JoinButton() }
             if instagram.isAvailable, !instagram.isConnected {
                 Button(action: onConnectInstagram) { OptionLabel(text: "Save by Sending on Instagram", symbol: "paperplane") }
                     .buttonStyle(.option)

@@ -30,6 +30,23 @@ struct Stop: Identifiable {
     }
 }
 
+/// A stop as a map draws it, wherever it was saved.
+struct PlacedStop: Identifiable {
+    let id: UUID
+    let name: String
+    let number: Int
+    let coordinate: CLLocationCoordinate2D
+    let isDone: Bool
+}
+
+extension Stop {
+    @MainActor
+    var placed: PlacedStop? {
+        guard let number, let coordinate else { return nil }
+        return PlacedStop(id: id, name: name, number: number, coordinate: coordinate, isDone: item.isDone)
+    }
+}
+
 private struct StopPin: View {
     let number: Int
     let isDone: Bool
@@ -48,24 +65,23 @@ private struct StopPin: View {
 
 /// Every stop that has a place, joined in order. The line is dotted because it isn't the road.
 private struct StopsOnMap: View {
-    let stops: [Stop]
+    let stops: [PlacedStop]
     let isLive: Bool
 
     var body: some View {
-        let placed = stops.compactMap { stop in stop.coordinate.map { (stop: stop, coordinate: $0) } }
-        let area = MapArea.around(placed.map { ($0.coordinate.latitude, $0.coordinate.longitude) })
+        let area = MapArea.around(stops.map { ($0.coordinate.latitude, $0.coordinate.longitude) })
         Map(initialPosition: .region(Self.region(area)), interactionModes: isLive ? .all : []) {
-            if placed.count > 1 {
-                MapPolyline(coordinates: placed.map(\.coordinate))
+            if stops.count > 1 {
+                MapPolyline(coordinates: stops.map(\.coordinate))
                     .stroke(Color.brand, style: StrokeStyle(lineWidth: 4, lineCap: .round, dash: [0.5, 9]))
             }
-            ForEach(placed, id: \.stop.id) { place in
-                Annotation(place.stop.name, coordinate: place.coordinate) { StopPin(number: place.stop.number ?? 0, isDone: place.stop.item.isDone) }
+            ForEach(stops) { stop in
+                Annotation(stop.name, coordinate: stop.coordinate) { StopPin(number: stop.number, isDone: stop.isDone) }
             }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
         // The map only looks at where to start once, so it starts again when there's another stop.
-        .id(placed.map(\.stop.id))
+        .id(stops.map(\.id))
     }
 
     private static func region(_ area: MapArea) -> MKCoordinateRegion {
@@ -76,7 +92,7 @@ private struct StopsOnMap: View {
 
 /// The top of a collection of places. It doesn't move, so it can't catch a finger that wants to scroll the page.
 struct StopsMap: View {
-    let stops: [Stop]
+    let stops: [PlacedStop]
     let topInset: CGFloat
     let onOpen: () -> Void
 
@@ -88,7 +104,7 @@ struct StopsMap: View {
             .contentShape(.rect)
             .onTapGesture(perform: onOpen)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Map of \(stops.filter { $0.number != nil }.count) stops")
+            .accessibilityLabel("Map of \(stops.count) stops")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction(.default, onOpen)
             .accessibilityIdentifier("stopsMap")
@@ -98,14 +114,14 @@ struct StopsMap: View {
 /// The same map, to move around in.
 struct StopsMapSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(UndoableDelete.self) private var undoableDelete
-    let collection: ItemCollection
+    let name: String
+    let stops: [PlacedStop]
 
     var body: some View {
         NavigationStack {
-            StopsOnMap(stops: Stop.all(in: collection.saves(without: undoableDelete.pending?.id)), isLive: true)
+            StopsOnMap(stops: stops, isLive: true)
                 .ignoresSafeArea(edges: .bottom)
-                .navigationTitle(collection.name)
+                .navigationTitle(name)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }

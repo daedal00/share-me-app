@@ -17,13 +17,15 @@ enum Route: Hashable {
     /// With the question of when already open.
     case planning(Item)
     case collection(ItemCollection, CollectionOpening)
+    case shared(UUID)
+    case sharedPost(UUID, SharedID)
     /// Everything, or what's in a collection first.
     case search(ItemCollection?)
 
     var item: Item? {
         switch self {
         case .item(let item), .cooking(let item), .planning(let item): return item
-        case .collection, .search: return nil
+        case .collection, .search, .shared, .sharedPost: return nil
         }
     }
 
@@ -31,7 +33,7 @@ enum Route: Hashable {
         switch self {
         case .collection(let collection, _): return collection
         case .search(let collection): return collection
-        case .item, .cooking, .planning: return nil
+        case .item, .cooking, .planning, .shared, .sharedPost: return nil
         }
     }
 }
@@ -44,6 +46,7 @@ struct LibraryView: View {
     @Environment(DeepReader.self) private var deepReader
     @Environment(LibrarySaver.self) private var saver
     @Environment(PictureImport.self) private var imports
+    @Environment(Sharing.self) private var sharing
     @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Item.createdAt, order: .reverse) private var allItems: [Item]
     @Query private var groceries: [GroceryEntry]
@@ -86,6 +89,9 @@ struct LibraryView: View {
         }
     }
 
+    /// One that's shared is there once, under Shared. It comes back when the sharing ends.
+    private var ownCollections: [ItemCollection] { collections.filter { sharing.shared(from: $0.id) == nil } }
+
     private var openCollection: ItemCollection? {
         guard case .collection(let id) = filter else { return nil }
         return collections.first { $0.id == id }
@@ -112,6 +118,12 @@ struct LibraryView: View {
         .tint(backTint ?? Color.accentText)
         .onChange(of: router.itemToOpen, initial: true) { _, destination in open(destination) }
         .onChange(of: router.collectionToOpen, initial: true) { _, id in openCollection(id) }
+        .onChange(of: sharing.toOpen, initial: true) { _, id in
+            guard let id else { return }
+            sharing.toOpen = nil
+            closeSheets()
+            path = [.shared(id)]
+        }
         .onChange(of: router.catchUpOn, initial: true) { _, named in
             guard let named else { return }
             router.catchUpOn = nil
@@ -139,13 +151,15 @@ struct LibraryView: View {
         case .planning(let item): ItemDetailView(item: item, isPlanning: true, backTint: $backTint)
         case .collection(let collection, let opening):
             CollectionPage(collection: collection, library: items, opening: opening, backTint: $backTint) { delete(collection) }
+        case .shared(let id): SharedCollectionPage(id: id, library: items, backTint: $backTint) { path = $0.map { [$0] } ?? [] }.id(id)
+        case .sharedPost(let id, let post): SharedPostPage(id: id, postID: post, backTint: $backTint)
         case .search(let collection): SearchView(items: items, collection: collection, collections: hasInterests ? collections : []).onAppear { backTint = nil }
         }
     }
 
     @ViewBuilder
     private var root: some View {
-        if items.isEmpty, !hasInterests || collections.isEmpty {
+        if items.isEmpty, !hasInterests || collections.isEmpty, sharing.collections.isEmpty {
             EmptyLibraryView(topInset: screen.topInset, heroIsPast: $heroIsPast, onAdd: { showingAdd = true },
                              onStartCollection: hasInterests ? { startingCollection = true } : nil,
                              onSample: { processor.add(ShareInput(text: PracticeSave.text(for: PracticeSave.category(for: AppConfig.interests))), into: context) },
@@ -208,13 +222,14 @@ struct LibraryView: View {
                 }
                 TodayRows(today: today, onCatchUp: { catchUp() })
                 if hasInterests, filter == .all {
-                    CollectionShelf(collections: collections, deleted: undoableDelete.pending?.id) { startingCollection = true }
+                    CollectionShelf(collections: ownCollections, deleted: undoableDelete.pending?.id) { startingCollection = true }
                         .padding(.top, hasHero || !today.isEmpty ? 26 : 4)
                         .padding(.bottom, 14)
                 }
+                if sharing.isOn, filter == .all { SharedShelf().padding(.top, 12).padding(.bottom, 14) }
                 if !items.isEmpty {
                     // Collections have covers of their own above, so they don't need tabs too.
-                    FilterBar(selection: $filter, items: items, collections: Features.isOn(.collections) && !hasInterests ? collections : [])
+                    FilterBar(selection: $filter, items: items, collections: Features.isOn(.collections) && !hasInterests ? ownCollections : [])
                         .padding(.top, today.isEmpty ? 0 : 14)
                         .id(Self.tabs)
                     saves.padding(.top, 20)

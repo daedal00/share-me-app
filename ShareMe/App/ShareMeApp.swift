@@ -14,7 +14,7 @@ struct ShareMeApp: App {
     @State private var instagram: InstagramInbox
     @State private var router: NotificationRouter
     @State private var suggestions: SuggestionStore
-    @State private var shared: SharedCollections
+    @State private var sharing: Sharing
     @State private var library: Result<ModelContainer, Error>
 
     init() {
@@ -44,14 +44,24 @@ struct ShareMeApp: App {
         let deepReader = DeepReader(store: store)
         _suggestions = State(initialValue: SuggestionStore(store: store))
         _instagram = State(initialValue: InstagramInbox(store: store))
-        _shared = State(initialValue: SharedCollections(store: store))
+        #if DEBUG
+        let sample = AppConfig.isUITesting ? SampleSharing() : nil
+        let sharing = Sharing(service: sample ?? SharedCollections(store: store))
+        if AppConfig.hasArgument("-openShared") { sharing.toOpen = sample?.first }
+        if AppConfig.hasArgument("-openInvite"), sharing.isOn { sharing.joining = Sharing.Joining(invite: SharedInvite()) }
+        #else
+        let sharing = Sharing(service: SharedCollections(store: store))
+        #endif
+        _sharing = State(initialValue: sharing)
         _store = State(initialValue: store)
         _deepReader = State(initialValue: deepReader)
         let saver = LibrarySaver()
         let undoableDelete = UndoableDelete(saver: saver)
         _saver = State(initialValue: saver)
         _undoableDelete = State(initialValue: undoableDelete)
-        _processor = State(initialValue: InboxProcessor(deepReader: deepReader, saver: saver, undoableDelete: undoableDelete))
+        let processor = InboxProcessor(deepReader: deepReader, saver: saver, undoableDelete: undoableDelete)
+        processor.takesInvite = { sharing.open($0) }
+        _processor = State(initialValue: processor)
     }
 
     var body: some Scene {
@@ -59,7 +69,7 @@ struct ShareMeApp: App {
             Group {
                 switch library {
                 case .success(let container):
-                    RootView(shared: shared)
+                    RootView()
                         .modelContainer(container)
                 case .failure(let error):
                     LibraryUnavailableView(error: error) { library = Result { try LibraryStore.open() } }
@@ -74,6 +84,7 @@ struct ShareMeApp: App {
             .environment(instagram)
             .environment(router)
             .environment(suggestions)
+            .environment(sharing)
             .tint(Color.accentText)
         }
     }
@@ -81,7 +92,6 @@ struct ShareMeApp: App {
 
 /// Shows onboarding once, then the library, and imports new shares whenever the app comes to the foreground.
 struct RootView: View {
-    let shared: SharedCollections
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
     @Environment(InboxProcessor.self) private var processor
@@ -90,6 +100,7 @@ struct RootView: View {
     @Environment(InstagramInbox.self) private var instagram
     @Environment(SuggestionStore.self) private var suggestions
     @Environment(NotificationRouter.self) private var router
+    @Environment(Sharing.self) private var sharing
     @State private var sharePreview: ShareModel? = SharePreview.fromLaunchArguments()
     @State private var onboarding = AppConfig.isUITesting ? AppConfig.hasArgument("-showOnboarding") : !AppConfig.onboardingDone
 
@@ -120,6 +131,15 @@ struct RootView: View {
         .sheet(item: $sharePreview) { model in
             ShareSheetView(model: model)
         }
+        // Here, so an invite works for someone who has only just got the app.
+        .sheet(item: Binding { sharing.joining } set: { sharing.joining = $0 }) { joining in
+            JoinSheet(invite: joining.invite) { id in
+                AppConfig.onboardingDone = true
+                onboarding = false
+                sharing.show(id)
+            }
+        }
+        .onOpenURL { sharing.open($0.absoluteString) }
         .alert("Couldn’t Save", isPresented: Binding(get: { saver.showsProblem }, set: { saver.showsProblem = $0 })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -138,7 +158,7 @@ struct RootView: View {
                     await Features.shared.refresh()
                     CollectionAlerts.refresh(in: context)
                     await suggestions.refresh()
-                    await shared.opened()
+                    await sharing.opened()
                 }
             case .inactive:
                 // The app can be closed from here without going to the background first.

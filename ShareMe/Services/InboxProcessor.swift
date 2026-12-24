@@ -17,6 +17,8 @@ final class InboxProcessor {
     private var unsaved: [UUID: InboxEntry] = [:]
     /// Items that would have been sent to be read by AI, had the person been asked.
     private var waiting = Set<UUID>()
+    /// Takes a shared text that's an invite. It's a key, so it isn't kept as a save.
+    @ObservationIgnored var takesInvite: (String) -> Bool = { _ in false }
     private let deepReader: DeepReader?
     private let saver: LibrarySaver
     private let undoableDelete: UndoableDelete?
@@ -68,6 +70,10 @@ final class InboxProcessor {
         var held = Set<UUID>()
 
         for entry in entries where unsaved[entry.id] != entry {
+            if takesInvite([entry.input.text, entry.input.url?.absoluteString].compactMap { $0 }.joined(separator: "\n")) {
+                unsaved[entry.id] = entry
+                continue
+            }
             // A short link the extension has already followed is known by the post it led to.
             let post = PostIdentity.key(for: entry.parsed?.sourceURL ?? entry.input.url)
             if let item = byID[entry.id] {
