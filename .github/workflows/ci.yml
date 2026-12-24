@@ -90,6 +90,8 @@ jobs:
                       if best is None or v>best[0]: best=(v,x["udid"],x["name"])
           print(best[1]); print(best[2]+" iOS "+".".join(map(str,best[0])),file=sys.stderr)')
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          # It starts while the app builds. A first launch on a phone still starting up can time out.
+          xcrun simctl boot "$UDID"
       - name: Build
         run: |
           set -o pipefail
@@ -102,6 +104,8 @@ jobs:
           TEST_RUNNER_SCREENSHOT_DIR: ${{ github.workspace }}/screenshots
         run: |
           set -o pipefail
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+          xcrun simctl launch "${{ steps.sim.outputs.udid }}" com.apple.Preferences
           PARTS=$(sed -nE 's#^ *func (testDesign[A-Za-z]*)\(.*#${{ matrix.choose }}:ShareMeUITests/ShareMeUITests/\1#p' ShareMeUITests/ShareMeUITests.swift)
           [ -n "$PARTS" ]
           xcodebuild test-without-building $PARTS -project ShareMe.xcodeproj -scheme ShareMe \
