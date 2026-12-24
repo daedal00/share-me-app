@@ -12,8 +12,12 @@ enum AppConfig {
 
     static var inbox: SharedInbox {
         #if DEBUG
-        // Test builds are unsigned, so they have no App Group. `-noAppGroup` shows what a real build does then.
-        if isUITesting, !hasArgument("-noAppGroup") { return SharedInbox(directory: SharedInbox.ownFolder) }
+        // Tests take in what's in their inbox into a throwaway library, so theirs isn't one a real share can be in.
+        // `-noAppGroup` shows what a real build does without one.
+        if isUITesting {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("inbox-in-tests", isDirectory: true)
+            return hasArgument("-noAppGroup") ? .forAppGroup(nil, own: folder) : SharedInbox(directory: folder)
+        }
         #endif
         return .forAppGroup(appGroupIdentifier)
     }

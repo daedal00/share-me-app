@@ -165,6 +165,15 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(try library.items().count, 1)
     }
 
+    /// The app that hosts these tests takes in its inbox into a throwaway library, so a real share must not be there.
+    func testTestsHaveAnInboxOfTheirOwn() throws {
+        let real = SharedInbox(directory: SharedInbox.ownFolder)
+        let waiting = InboxEntry(input: ShareInput(text: "Call the plumber"))
+        try real.save(waiting)
+        defer { real.remove(waiting.id) }
+        XCTAssertFalse(AppConfig.inbox.entries().contains(waiting))
+    }
+
     /// A short link only turns out to be a post that's already here once it has been followed.
     func testMergingAShortLinkLosesNothing() async throws {
         let library = try TestLibrary()

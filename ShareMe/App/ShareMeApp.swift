@@ -199,7 +199,7 @@ enum SharePreview {
         if AppConfig.hasArgument("-sharePictures") { return sharing(["cherries", "coast", "cookies"]) }
         if AppConfig.hasArgument("-onePictureFails") { return sharing(["cherries", nil, "cookies"]) }
         #endif
-        let model = ShareModel()
+        let model = ShareModel(inbox: AppConfig.inbox)
         // A full phone can't be arranged, so this only shows what it says.
         if AppConfig.hasArgument("-phoneFull") {
             model.phase = .unsaved(.full)

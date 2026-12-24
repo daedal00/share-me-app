@@ -76,12 +76,12 @@ public struct SharedInbox: Sendable {
 
     /// The inbox inside the App Group container. Without one it's `isMissing`, and still reads what's in this
     /// process's own folder, where shares went before.
-    public static func forAppGroup(_ identifier: String?) -> SharedInbox {
+    public static func forAppGroup(_ identifier: String?, own: URL = ownFolder) -> SharedInbox {
         var shared: URL?
         #if os(iOS) || os(macOS)
         shared = identifier.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
         #endif
-        return open(shared: shared?.appendingPathComponent("Inbox", isDirectory: true), own: ownFolder)
+        return open(shared: shared?.appendingPathComponent("Inbox", isDirectory: true), own: own)
     }
 
     /// A folder only this process can read.
