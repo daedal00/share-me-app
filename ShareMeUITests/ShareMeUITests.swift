@@ -1734,10 +1734,11 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["shareAndInvite"].waitForExistence(timeout: 5))
         shoot("113-share-links")
         // So few saves are all listed here, with the one to check first.
-        app.swipeUp()
+        // Found by what it says: with large text, one swipe may stop short of it or pass it.
+        let check = app.buttons.matching(identifier: "offeredSave").matching(NSPredicate(format: "label CONTAINS 'Check the link'")).firstMatch
+        revealInItem(check)
         shoot("114-share-links-saves")
-        XCTAssertTrue(first.label.contains("Check the link"), first.label)
-        first.tap()
+        check.tap()
         XCTAssertTrue(details.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["This page may be only for you, so only a name and the link go. Turn it on to see what else could."].exists)
         shoot("115-doubtful-offered")
@@ -1746,7 +1747,7 @@ final class ShareMeUITests: XCTestCase {
         shoot("116-doubtful-offered-whole")
         app.navigationBars["What They’ll See"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(details.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(first.label.contains("With your own words · Check the link"), first.label)
+        XCTAssertTrue(check.label.contains("With your own words · Check the link"), check.label)
         shoot("117-links-offered-chosen")
 
         // The menu of someone else's collection, and the question before leaving it.
