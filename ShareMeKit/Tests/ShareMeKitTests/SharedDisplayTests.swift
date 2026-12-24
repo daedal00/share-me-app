@@ -321,6 +321,17 @@ final class SharedOfferTests: XCTestCase {
         XCTAssertEqual(offer.leftOut, 0)
     }
 
+    /// However it came by its words, a picture with some isn't a photo alone.
+    func testAPictureWithOnlyASummaryIsOffered() throws {
+        let daisies = save("Daisies", picture: "own:picture", summary: "Ask for Mia", hasOwnName: false)
+        let offer = SharedOffer([daisies]), part = try XCTUnwrap(offer.parts.first)
+        XCTAssertEqual(offer.onlyPhotos, 0)
+        XCTAssertEqual(part.content.title, "A picture")
+        XCTAssertTrue(part.hasMore)
+        XCTAssertNil(part.content.summary)
+        XCTAssertEqual(SharedOffer([daisies], whole: [daisies.id]).parts.first?.content.summary, "Ask for Mia")
+    }
+
     /// What someone photographed or typed goes only if they say so, and its name isn't made from it.
     func testWordsOfOnesOwnStayHereUntilOneSaysSo() throws {
         let words = "SECRET words", details = ItemDetails(recipe: RecipeDetails(ingredients: [words]), facts: [words])
@@ -477,7 +488,10 @@ final class SharedOfferTests: XCTestCase {
         XCTAssertTrue(content.shown.contains(SharedContent.Shown(title: "Kind", lines: ["Place"])))
         XCTAssertTrue(content.shown.contains(SharedContent.Shown(title: "From", lines: ["@someone", "YouTube"])))
         XCTAssertTrue(content.shown.contains { $0.title == "Picture" })
-        XCTAssertEqual(SharedContent(ParsedItem(category: .idea, title: "A note", platform: .text)).shown.map(\.title), ["Name", "Kind"])
+        XCTAssertEqual(SharedContent(ParsedItem(category: .idea, title: "A note", platform: .text)).shown.map(\.title), ["Name"])
+        let name = SharedContent(ParsedItem(category: .idea, title: "A note", platform: .text)), sent = try JSONEncoder().encode(name)
+        XCTAssertFalse(String(decoding: sent, as: UTF8.self).contains("idea"), "nor sent")
+        XCTAssertEqual(try JSONDecoder().decode(SharedContent.self, from: sent), name)
     }
 
     /// The name of a site goes by the link, whatever the sender says.
@@ -582,6 +596,7 @@ final class SharedOfferTests: XCTestCase {
             XCTAssertEqual(InviteSecrets(in: text).found.isEmpty, !["/j/a#", "/j/a?#", link.absoluteString].contains(part), "all of it: \(part)")
             let input = ShareInput(url: URL(string: "https://example.com/" + String(text.prefix(200_000)).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)!), text: text)
             XCTAssertFalse(input.withoutInviteSecret.holdsInvite, part)
+            XCTAssertLessThanOrEqual(SharedInvite.withoutSecrets(text).utf8.count, 60_000, part)
             _ = SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: input.url))
             XCTAssertLessThan(Date().timeIntervalSince(started), 20, part)
         }
@@ -596,7 +611,6 @@ final class SharedOfferTests: XCTestCase {
             XCTAssertFalse(safe.contains(secret.prefix(8)))
             XCTAssertGreaterThan(safe.count, 59_000)
         }
-            XCTAssertLessThanOrEqual(SharedInvite.withoutSecrets(text).utf8.count, 60_000, part)
     }
 
     /// The link and the text are kept apart, so the secret can end up in the text.

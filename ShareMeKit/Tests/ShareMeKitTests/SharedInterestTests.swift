@@ -12,7 +12,7 @@ final class SharedInterestTests: XCTestCase {
         XCTAssertEqual(try text(.info(name: "A")), #"{"name":"A"}"#)
         XCTAssertEqual(try text(.info(name: "A", view: "looks", doneWord: "Tried it")), #"{"doneWord":"Tried it","name":"A","view":"looks"}"#)
         let plain = SharedContent(ParsedItem(category: .idea, title: "T", platform: .web))
-        XCTAssertEqual(try text(.save(save, plain)), #"{"category":"idea","details":{},"platform":"text","title":"T"}"#)
+        XCTAssertEqual(try text(.save(save, plain)), #"{"details":{},"platform":"text","title":"T"}"#)
         XCTAssertEqual(ItemDetails().encoded(), Data("{}".utf8))
     }
 

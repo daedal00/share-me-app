@@ -20,7 +20,8 @@ public struct SharedOffer: Equatable, Sendable {
 
         /// There's no name and nothing was read from it, so without the photo there's nothing to send.
         var isOnlyPhoto: Bool {
-            hasOwnPicture && !hasOwnName && !ShareInput.isWebLink(item.sourceURL) && item.details == .empty && TextTools.trimmed(item.rawText).isEmpty
+            hasOwnPicture && !hasOwnName && !ShareInput.isWebLink(item.sourceURL) && item.details == .empty
+                && TextTools.trimmed(item.rawText).isEmpty && TextTools.trimmed(item.summary ?? "").isEmpty
         }
 
         /// The name they gave it, or one that says nothing. A link they saved goes too, with the page's own title and picture.
@@ -104,7 +105,7 @@ extension SharedContent {
         let recipe = details.recipe, place = details.place, product = details.product, trip = details.trip
         return [
             shown("Name", [title]),
-            shown("Kind", [category.displayName]),
+            shown("Kind", [category == .idea ? nil : category.displayName]),
             shown("From", [author, platform == .text ? nil : platform.displayName]),
             shown("Link", [url?.absoluteString]),
             shown("Picture", [imageURL.map { _ in "The one from the post" }]),

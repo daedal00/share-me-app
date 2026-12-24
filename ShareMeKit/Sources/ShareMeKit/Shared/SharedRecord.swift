@@ -146,6 +146,21 @@ public struct SharedContent: Codable, Equatable, Sendable {
         ParsedItem(category: category, title: title, summary: summary, imageURL: imageURL, author: author, platform: platform, sourceURL: url, details: details)
     }
 
+    private enum CodingKeys: String, CodingKey { case title, summary, category, platform, author, url, imageURL, details }
+
+    /// "Idea" is what a save is when nobody said more, so that isn't sent.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(title, forKey: .title)
+        try container.encodeIfPresent(summary, forKey: .summary)
+        if category != .idea { try container.encode(category, forKey: .category) }
+        try container.encode(platform, forKey: .platform)
+        try container.encodeIfPresent(author, forKey: .author)
+        try container.encodeIfPresent(url, forKey: .url)
+        try container.encodeIfPresent(imageURL, forKey: .imageURL)
+        try container.encode(details, forKey: .details)
+    }
+
     /// From another phone, maybe a newer one: whatever this version doesn't understand is left out, and the rest is kept.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
