@@ -100,6 +100,7 @@ final class ShareMeUITests: XCTestCase {
         app.launchArguments = ["-uiTesting", "-previewShareSheet"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textFields["whatIsIt"].exists, "it has a name")
         snapshot("30-share-sheet")
         let place = app.buttons["Place"]
         place.tap()
@@ -107,6 +108,73 @@ final class ShareMeUITests: XCTestCase {
         wait(for: [selected], timeout: 3)
         XCTAssertFalse(app.buttons["Idea"].isSelected)
         snapshot("31-share-sheet-recategorized")
+    }
+
+    private func shareOnlyALink(_ arguments: String...) -> XCUIElement {
+        app.launchArguments = ["-uiTesting", "-previewShareSheet", "-onlyALink"] + arguments
+        app.launch()
+        let name = app.textFields["whatIsIt"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        return name
+    }
+
+    /// Nothing says what a link is about, so the sheet asks, and what they say is what it's called.
+    func testNamingAShareThatIsOnlyALink() {
+        let name = shareOnlyALink()
+        XCTAssertTrue(app.staticTexts["What is it?"].exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "it can be left alone")
+        XCTAssertTrue(app.buttons["Done"].firstMatch.isEnabled)
+        sleep(1)
+        snapshot("110-what-is-it")
+        for _ in 0..<2 where !name.isHittable { app.swipeUp() }
+        name.tap()
+        name.typeText("Zebra nails\n")
+        app.buttons["Done"].firstMatch.tap()
+        reveal(button(beginning: "Idea: Zebra nails"))
+        XCTAssertFalse(app.buttons["nameIt"].exists)
+        for _ in 0..<4 { app.swipeDown() }
+        app.buttons["searchButton"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("zebra")
+        XCTAssertTrue(button(beginning: "Idea: Zebra nails").waitForExistence(timeout: 5))
+    }
+
+    /// Done needs no answer. The library asks again, in one tap.
+    func testNamingItLater() {
+        _ = shareOnlyALink()
+        app.buttons["Done"].firstMatch.tap()
+        let later = app.buttons["nameIt"].firstMatch
+        reveal(later)
+        sleep(1)
+        snapshot("111-name-it")
+        later.tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        field.tap()
+        field.typeText("Zebra nails")
+        app.alerts.buttons["Save"].tap()
+        XCTAssertTrue(button(beginning: "Idea: Zebra nails").waitForExistence(timeout: 5))
+        XCTAssertTrue(later.waitForNonExistence(timeout: 3))
+    }
+
+    func testNamingInTheDark() { photographNaming("dark", "-forceDarkMode") }
+    func testNamingWithLargeText() { photographNaming("large", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL") }
+
+    private func photographNaming(_ mode: String, _ arguments: String...) {
+        app.launchArguments = ["-uiTesting", "-previewShareSheet", "-onlyALink"] + arguments
+        app.launch()
+        let name = app.textFields["whatIsIt"], done = app.buttons["Done"].firstMatch
+        for _ in 0..<4 where !name.exists || !name.isHittable { app.swipeUp() }
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(done.isHittable)
+        sleep(1)
+        snapshot("112-what-is-it-\(mode)")
+        done.tap()
+        reveal(app.buttons["nameIt"].firstMatch)
+        sleep(1)
+        snapshot("113-name-it-\(mode)")
     }
 
     func testDarkModeLibrary() {
@@ -621,7 +689,9 @@ final class ShareMeUITests: XCTestCase {
         sleep(1)
         // Its words don't switch it, only the switch at the end does.
         remind.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        XCTAssertTrue(text(containing: "you get one alert").waitForExistence(timeout: 3))
+        let last = text(containing: "you get one alert")
+        XCTAssertTrue(last.waitForExistence(timeout: 3))
+        XCTAssertLessThan(last.frame.maxY, app.frame.maxY - 40, "the last line has room below it")
         snapshot("107-collection-reminder")
         app.buttons["saveDate"].tap()
         XCTAssertTrue(date.waitForExistence(timeout: 5))
@@ -630,6 +700,29 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertEqual(remind.value as? String, "1")
         button(beginning: "No date").tap()
         XCTAssertTrue(remind.waitForNonExistence(timeout: 3))
+    }
+
+    func testCollectionReminderInTheDark() { photographReminder("dark", "-forceDarkMode") }
+    func testCollectionReminderWithLargeText() { photographReminder("large", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL") }
+
+    /// The last line can be read in full, also when it takes some scrolling to get there.
+    private func photographReminder(_ mode: String, _ arguments: String...) {
+        app.launchArguments = ["-uiTesting", "-seedSampleData", "-sampleCollections", "-clock", "12:00"] + arguments
+        app.launch()
+        let card = button(beginning: "Collection: Nails"), date = app.buttons["collectionDate"]
+        reveal(card)
+        card.tap()
+        XCTAssertTrue(date.waitForExistence(timeout: 5))
+        date.tap()
+        let last = text(containing: "There’s no alert")
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        sleep(1)
+        for _ in 0..<5 where last.frame.maxY > app.frame.maxY - 40 {
+            app.swipeUp()
+            sleep(1)
+        }
+        XCTAssertLessThan(last.frame.maxY, app.frame.maxY - 40)
+        snapshot("114-collection-date-\(mode)")
     }
 
     private func text(containing words: String) -> XCUIElement {
