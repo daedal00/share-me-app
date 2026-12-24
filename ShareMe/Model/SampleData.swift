@@ -128,7 +128,26 @@ enum SampleData {
         ])
         trip.setDate(Calendar.current.date(byAdding: .day, value: 40, to: now))
         trip.companion = "Sam"
+        if AppConfig.hasArgument("-sampleLinks") { insertLinks(into: context) }
         try? context.save()
+    }
+
+    /// Saves of ordinary links, and one whose link may be only for this person (`-sampleLinks`).
+    @MainActor
+    private static func insertLinks(into context: ModelContext) {
+        let collection = ItemCollection(name: "Weekend", style: CollectionStyle(.list, .done))
+        context.insert(collection)
+        let links: [(url: String, title: String, summary: String?)] = [
+            ("https://www.instagram.com/reel/C4orzo/", "One-pan lemon orzo", "Dinner in 25 minutes."),
+            ("https://www.fern.example/linen-jacket", "Cropped Linen Jacket", "Washed linen, cut short."),
+            ("https://stay.example/booking/88231", "Your stay in Big Sur", "Room 12, check in after 3."),
+        ]
+        for (index, link) in links.enumerated() {
+            let item = Item(createdAt: AppConfig.now.addingTimeInterval(Double(index - links.count) * 60), title: link.title)
+            item.apply(ParsedItem(category: .idea, title: link.title, summary: link.summary, platform: .web, sourceURL: URL(string: link.url), origin: .page))
+            context.insert(item)
+            item.file(in: collection)
+        }
     }
 
     /// Stands in for what someone chooses from their photos (`-samplePhotos`).
