@@ -89,10 +89,19 @@ final class SavesImport {
 
     // MARK: Reading the file
 
+    /// A file another app handed over, from the Files app or Mail.
+    func receive(_ file: URL, in context: ModelContext) async {
+        guard isOn() else { return Self.emptyInbox(keeping: []) }
+        isAsked = true
+        await open([file], in: context)
+    }
+
     /// Files chosen or opened by the person: the zip, or what's inside it.
     func open(_ files: [URL], in context: ModelContext) async {
-        guard !files.isEmpty, !isReading else { return }
+        guard !files.isEmpty, !isReading else { return Self.removeCopies(files) }
         isReading = true
+        // One that was being read when the app was closed is still there.
+        Self.emptyInbox(keeping: files)
         let result = await Task.detached(priority: .userInitiated) { Self.read(files) }.value
         isReading = false
         switch result {
@@ -118,14 +127,22 @@ final class SavesImport {
             NSFileCoordinator().coordinate(readingItemAt: file, options: .withoutChanges, error: nil) { ready = $0 }
             return ready
         }
-        // iOS puts a copy of what another app hands over in here, and leaves it to us to remove.
-        defer { for file in files where isHandedOver(file) { try? FileManager.default.removeItem(at: file) } }
+        defer { removeCopies(files) }
         do { return .success(try InstagramExport.read(ready)) } catch { return .failure(error as? InstagramExport.Problem ?? .damaged) }
     }
 
-    private nonisolated static func isHandedOver(_ file: URL) -> Bool {
-        let inbox = URL.documentsDirectory.appendingPathComponent("Inbox").resolvingSymlinksInPath().path + "/"
-        return file.resolvingSymlinksInPath().path.hasPrefix(inbox)
+    /// iOS puts a copy of what another app hands over in here, and leaves it to us to remove.
+    private nonisolated static var inbox: URL { URL.documentsDirectory.appendingPathComponent("Inbox") }
+
+    private nonisolated static func removeCopies(_ files: [URL]) {
+        let folder = inbox.resolvingSymlinksInPath().path + "/"
+        for file in files where file.resolvingSymlinksInPath().path.hasPrefix(folder) { try? FileManager.default.removeItem(at: file) }
+    }
+
+    private nonisolated static func emptyInbox(keeping files: [URL]) {
+        let kept = Set(files.map { $0.resolvingSymlinksInPath().path })
+        let copies = (try? FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)) ?? []
+        removeCopies(copies.filter { !kept.contains($0.resolvingSymlinksInPath().path) })
     }
 
     // MARK: Bringing in

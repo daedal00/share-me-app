@@ -378,6 +378,45 @@ final class SavesImportTests: XCTestCase {
         XCTAssertFalse(isListed)
     }
 
+    // MARK: Copies from other apps
+
+    /// As iOS leaves a file another app hands over.
+    private func handedOver(_ text: String = "My saves") throws -> URL {
+        let folder = URL.documentsDirectory.appendingPathComponent("Inbox")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("\(UUID().uuidString).json")
+        try Data(text.utf8).write(to: file)
+        return file
+    }
+
+    private func exists(_ file: URL) -> Bool { FileManager.default.fileExists(atPath: file.path) }
+
+    func testCopiesAreRemovedAlsoThoseLeftFromBefore() async throws {
+        let leftOver = try handedOver(), file = try handedOver()
+        await imports.open([file], in: library.context)
+        XCTAssertFalse(exists(file))
+        XCTAssertFalse(exists(leftOver))
+    }
+
+    func testACopyThatArrivesWhileAnotherIsReadIsRemoved() async throws {
+        let first = try handedOver(), context = library.context
+        let reading = Task { await imports.open([first], in: context) }
+        while !imports.isReading { await Task.yield() }
+        let second = try handedOver()
+        await imports.open([second], in: context)
+        XCTAssertFalse(exists(second))
+        await reading.value
+    }
+
+    func testACopyIsRemovedWhileTheImportIsSwitchedOff() async throws {
+        let off = SavesImport(saver: library.saver, file: file, isOn: { false })
+        let copy = try handedOver()
+        await off.receive(copy, in: library.context)
+        XCTAssertFalse(exists(copy))
+        XCTAssertFalse(off.isAsked)
+        XCTAssertNil(off.problem)
+    }
+
     // MARK: Reading
 
     func testIsReadWhenOpenedAndKeepsItsNameIfThereIsNothing() async throws {

@@ -143,9 +143,8 @@ struct RootView: View {
         }
         // The file with someone's saves, from the Files app or Mail.
         .onOpenURL { file in
-            guard file.isFileURL, Features.isOn(.instagramImport) else { return }
-            savesImport.isAsked = true
-            Task { await savesImport.open([file], in: context) }
+            guard file.isFileURL else { return }
+            Task { await savesImport.receive(file, in: context) }
         }
         .sheet(item: $sharePreview) { model in
             ShareSheetView(model: model)
