@@ -30,6 +30,27 @@ public enum PictureLoader {
         return opensSmaller || area * bytesPerPixel <= room.bytes
     }
 
+    /// Whether a JPEG is stored line by line, so it can be read at a reduced size. A progressive one is all in memory before
+    /// any of it can be shown. The file says so in its frame header, always; the JFIF block beside it is optional.
+    static func isJPEGInOnePass(_ data: Data) -> Bool {
+        func byte(_ index: Int) -> Int? { index < data.count ? Int(data[data.startIndex + index]) : nil }
+        guard byte(0) == 0xFF, byte(1) == 0xD8 else { return false }
+        var index = 2
+        while byte(index) == 0xFF, let marker = byte(index + 1) {
+            switch marker {
+            case 0xFF: index += 1 // padding
+            case 0x01, 0xD0...0xD7: index += 2 // nothing follows these
+            case 0xC0, 0xC1: return true
+            // Every other kind of frame, or the picture itself before there was one.
+            case 0xC2, 0xC3, 0xC5...0xC7, 0xC9...0xCB, 0xCD...0xCF, 0xD8...0xDA: return false
+            default:
+                guard let high = byte(index + 2), let low = byte(index + 3), high << 8 | low >= 2 else { return false }
+                index += 2 + (high << 8 | low)
+            }
+        }
+        return false
+    }
+
     /// Nil when there's more than `limit`, or the connection drops.
     static func received<Bytes: AsyncSequence>(_ bytes: Bytes, atMost limit: Int) async -> Data? where Bytes.Element == UInt8 {
         var data = Data()
@@ -88,7 +109,7 @@ extension PictureLoader {
               let details = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = details[kCGImagePropertyPixelWidth] as? Double, let height = details[kCGImagePropertyPixelHeight] as? Double,
               fits(width: width, height: height, bytesPerPixel: 4 * max((details[kCGImagePropertyDepth] as? Double ?? 8) / 8, 1),
-                   opensSmaller: opensSmaller(source, details), in: room) else { return nil }
+                   opensSmaller: opensSmaller(source, data), in: room) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -96,11 +117,10 @@ extension PictureLoader {
         ] as CFDictionary)
     }
 
-    private static func opensSmaller(_ source: CGImageSource, _ details: [CFString: Any]) -> Bool {
+    private static func opensSmaller(_ source: CGImageSource, _ data: Data) -> Bool {
         switch CGImageSourceGetType(source) as String? {
         case "public.heic", "public.heif": return true
-        // A progressive one is all in memory before any of it can be shown.
-        case "public.jpeg": return (details[kCGImagePropertyJFIFDictionary] as? [CFString: Any])?[kCGImagePropertyJFIFIsProgressive] as? Bool != true
+        case "public.jpeg": return isJPEGInOnePass(data)
         default: return false
         }
     }

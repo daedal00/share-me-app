@@ -110,6 +110,7 @@ struct RootView: View {
             sharePreview?.onCancel = { sharePreview = nil }
         }
         .task {
+            Task.detached(priority: .utility) { ImageStore.shared.protectOlder() }
             await collectFromInstagram()
             if AppConfig.hasArgument("-importSampleScreenshot") { await SampleData.importScreenshot(with: processor, into: context) }
         }
