@@ -92,7 +92,26 @@ struct LibraryView: View {
         return collections.first { $0.id == id }
     }
 
+    // In two parts, because the compiler gives up on one long chain.
     var body: some View {
+        stack
+            .tint(backTint ?? Color.accentText)
+            .onChange(of: router.itemToOpen, initial: true) { _, destination in open(destination) }
+            .onChange(of: router.collectionToOpen, initial: true) { _, id in openCollection(id) }
+            .onChange(of: router.catchUpOn, initial: true) { _, named in
+                guard let named else { return }
+                router.catchUpOn = nil
+                catchUp(startingWith: named)
+            }
+            // The same item can be open more than once. Every page showing it has to go before its data does.
+            .onChange(of: undoableDelete.pending?.id) { _, id in if let id { close { $0.item?.id == id } } }
+            .onChange(of: undoableDelete.pendingCollection?.id) { _, id in if let id { close { $0.collection?.id == id } } }
+            .onChange(of: isShown) { _, shown in if shown { shownAt = .now } }
+    }
+
+    private func close(_ shouldClose: (Route) -> Bool) { path.removeAll(where: shouldClose) }
+
+    private var stack: some View {
         NavigationStack(path: $path) {
             root
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -110,18 +129,6 @@ struct LibraryView: View {
                 .animation(.snappy, value: filter)
                 .animation(.snappy, value: items.count)
         }
-        .tint(backTint ?? Color.accentText)
-        .onChange(of: router.itemToOpen, initial: true) { _, destination in open(destination) }
-        .onChange(of: router.collectionToOpen, initial: true) { _, id in openCollection(id) }
-        .onChange(of: router.catchUpOn, initial: true) { _, named in
-            guard let named else { return }
-            router.catchUpOn = nil
-            catchUp(startingWith: named)
-        }
-        // The same item can be open more than once. Every page showing it has to go before its data does.
-        .onChange(of: undoableDelete.pending?.id) { _, id in path.removeAll { $0.item.map { $0.id == id } ?? false } }
-        .onChange(of: undoableDelete.pendingCollection?.id) { _, id in path.removeAll { $0.collection.map { $0.id == id } ?? false } }
-        .onChange(of: isShown) { _, shown in if shown { shownAt = .now } }
     }
 
     private var sheets: LibrarySheets {
