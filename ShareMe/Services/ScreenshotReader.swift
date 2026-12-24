@@ -1,5 +1,4 @@
 import Foundation
-import ImageIO
 import Vision
 import ShareMeKit
 
@@ -7,14 +6,8 @@ import ShareMeKit
 enum ScreenshotReader {
     static func text(in data: Data) async -> String? {
         await Task.detached(priority: .userInitiated) { () -> String? in
-            // Share extensions have little memory: decode at a size that is still easy to read.
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 2400,
-            ]
-            guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+            // Small enough for a share sheet's memory, and still easy to read.
+            guard let image = PictureLoader.thumbnail(of: data, maximumPixels: 2400) else { return nil }
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = true

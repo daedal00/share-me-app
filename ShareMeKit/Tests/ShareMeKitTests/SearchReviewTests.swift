@@ -109,6 +109,40 @@ final class SearchReviewTests: XCTestCase {
         Search("review", "dog training", "dogtrick"),
     ]
 
+    private static let freshLibrary = """
+    gelx|idea|Milky white gel x|coffin shape, tiny gold stars|ask for Jenny|@nailsbyjen||Prom nails|hand;white|6
+    toes|idea|Beach vacation pedi|coral with a daisy|||||foot;orange|45
+    karina|idea|Karina Armageddon pob|aespa pob, WTT for winter|have two|||aespa|person|4
+    album|product|Golden (Jungkook) album|sealed, shine ver.|||Target;$22|Kpop|cd|28
+    yongbok|idea|용복 포토카드|스트레이키즈 필릭스|구해요|||Kpop|person|9
+    gwell|place|Grand Wailea|kids pool and lazy river||@mauiwithkids|Wailea;Hotel;Maui|Hawaii in April||12
+    snorkel|idea|Best snorkeling on Maui|Molokini early, bring reef safe sunscreen||||Hawaii in April|ocean;blue|13
+    poke|place|Tamura's|ahi poke by the pound, cash only|||Kihei;Fish market|Hawaii in April|food|13
+    condo|place|1 bed 1 bath with balcony|$2,300 plus utilities, gym, near the L train|call Tues|@brooklynrents|Bushwick;Apartment|||3
+    room|idea|Roommate wanted Astoria|$1,150, female only, no smokers||||||8
+    bench|product|Entryway bench with shoe storage||||Wayfair;$140|||22
+    tile|idea|Zellige backsplash|renter friendly peel and stick version||||Kitchen reno|kitchen;green|31
+    blazer|product|Oversized grey blazer|interview fit|||Uniqlo;$60||jacket;gray|19
+    loafers|product|Chunky loafers|true to size, comfy all day|||Dr. Martens;$150||footwear;black|18
+    bday|idea|Dinosaur cake|4th birthday, buttercream||@cakesbytae|||cake;green|55
+    kimchi|recipe|Kimchi fried rice|day old rice, spam, egg|dad's favorite||||food|65
+    salad|recipe|Crunchy cucumber salad|sesame oil, chili crisp|||||food;green|66
+    curl|idea|Heatless curls overnight|use a robe belt||||||72
+    stretch|idea|Fix your lower back pain|5 minutes every morning||@physiomax||||77
+    vinyl|place|Amoeba Music|used records, huge jazz section|||Hollywood;Record store|||100
+    camp|idea|Tent setup for two|Joshua Tree in October, gets cold at night|||||tent|90
+    resume|idea|Resume mistakes|recruiter explains, one page only|||||document|120
+    """
+
+    private static let freshSearches: [Search] = [
+        Search("fresh", "prom", "gelx"), Search("fresh", "pedicure", "toes"), Search("fresh", "star nails", "gelx"), Search("fresh", "karina photocard", "karina"),
+        Search("fresh", "felix", "yongbok"), Search("fresh", "bts album", "album"), Search("fresh", "hawaii hotel", "gwell"),
+        Search("fresh", "april trip", "gwell", "snorkel", "poke"), Search("fresh", "where to eat in maui", "poke"), Search("fresh", "brooklyn apartment", "condo"),
+        Search("fresh", "rent under 1500", "room"), Search("fresh", "shoe rack", "bench"), Search("fresh", "kitchen tiles", "tile"),
+        Search("fresh", "job interview outfit", "blazer"), Search("fresh", "kids birthday cake", "bday"), Search("fresh", "arroz", "kimchi"),
+        Search("fresh", "curly hair without heat", "curl"), Search("fresh", "back stretches", "stretch"), Search("fresh", "record shop", "vinyl"), Search("fresh", "camping", "camp"),
+    ]
+
     private func document(_ title: String, _ caption: String = "", note: String = "", details: [String] = [], in collections: [String] = [], things: [String] = [],
                           daysAgo: Double = 10) -> SearchDocument {
         SearchDocument(id: UUID(), category: .idea, platform: .instagram, title: title, caption: caption, note: note, details: details, collections: collections,
@@ -182,6 +216,39 @@ final class SearchReviewTests: XCTestCase {
         XCTAssertEqual(find("april", in: saves), ["Novel"])
         XCTAssertEqual(find("december 24", in: saves).first, "Cookies")
         XCTAssertEqual(find("last month", in: saves), [])
+    }
+
+    /// Naming the month counts as having one of the words.
+    func testMonthsCountOnTheirOwn() {
+        let hawaii = [document("Grand Wailea", in: ["Hawaii in April"]), document("Molokini", in: ["Hawaii in April"]), document("Lamp")]
+        XCTAssertEqual(Set(find("april trip", in: hawaii)), ["Grand Wailea", "Molokini"])
+        XCTAssertEqual(find("october trip", in: [document("Oakland", "October 12", in: ["Tour"]), document("Lamp", daysAgo: 70)]), ["Oakland"])
+        XCTAssertEqual(find("viaje de octubre", in: [document("Oakland", "October 12", in: ["Tour"]), document("Lamp")]), ["Oakland"])
+
+        let lisbon = [document("Pastel shop", in: ["Lisbon in May"]), document("Lisbon tram", daysAgo: 220), document("Desk lamp", "you may like this")]
+        XCTAssertEqual(find("lisbon in may", in: lisbon), ["Pastel shop", "Lisbon tram"])
+        XCTAssertEqual(find("zzyzx in may", in: lisbon), ["Pastel shop"], "not the one that only says it may be liked")
+        // Saved in March isn't the same as being about March, but it's still found.
+        XCTAssertEqual(find("nails from march", in: [document("Red gel", in: ["Nails for March"]), document("Gel set", "nails", daysAgo: 285)]), ["Red gel", "Gel set"])
+    }
+
+    /// Written by the same reviewer, before looking at the search code: 22 more saves, and 20 searches for them.
+    func testFreshSearches() {
+        let library = Self.freshLibrary.split(separator: "\n").map { line -> (key: String, document: SearchDocument) in
+            let fields = line.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+            func list(_ text: String, _ separator: Character = ";") -> [String] { text.split(separator: separator).map(String.init) }
+            let picture = fields[8].split(separator: ";", omittingEmptySubsequences: false).map { list(String($0), ",") }
+            return (fields[0], SearchDocument(id: UUID(), category: ItemCategory(rawValue: fields[1])!, platform: fields[1] == "product" ? .web : .instagram, title: fields[2],
+                                              caption: fields[3], note: fields[4], author: fields[5], details: list(fields[6]), collections: list(fields[7]),
+                                              picture: PictureWords(things: picture.first ?? [], colors: picture.count > 1 ? picture[1] : []),
+                                              dates: [now.addingTimeInterval(-Double(fields[9])! * 86_400)]))
+        }
+        let keys = Dictionary(uniqueKeysWithValues: library.map { ($0.document.id, $0.key) })
+        let index = SearchIndex(library.map(\.document))
+        let (score, problems) = SearchTests.score(Self.freshSearches) { index.search($0, now: now, calendar: calendar).map { keys[$0]! } }
+        XCTAssertEqual(library.count, 22)
+        XCTAssertGreaterThanOrEqual(score.topThree, 18, "\(score)\n" + problems.joined(separator: "\n"))
+        XCTAssertTrue(Set(index.search("april trip", now: now, calendar: calendar).map { keys[$0]! }).isSuperset(of: ["gwell", "snorkel", "poke"]))
     }
 
     func testASongCalledYesterday() {

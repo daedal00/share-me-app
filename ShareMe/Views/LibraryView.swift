@@ -44,14 +44,13 @@ struct LibraryView: View {
     @Environment(UndoableDelete.self) private var undoableDelete
     @Environment(NotificationRouter.self) private var router
     @Environment(DeepReader.self) private var deepReader
-    @Environment(LibrarySaver.self) private var saver
     @Environment(PictureImport.self) private var imports
     @Environment(Sharing.self) private var sharing
     @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Item.createdAt, order: .reverse) private var allItems: [Item]
     @Query private var groceries: [GroceryEntry]
 
-    @Query(sort: \ItemCollection.createdAt, order: .reverse) private var collections: [ItemCollection]
+    @Query(sort: \ItemCollection.createdAt, order: .reverse) private var allCollections: [ItemCollection]
 
     @State private var filter: LibraryFilter = .all
     @State private var organizing: Item?
@@ -77,8 +76,10 @@ struct LibraryView: View {
     @Environment(\.horizontalSizeClass) private var width
     @State private var shownAt = Date.now
 
-    /// Everything except an item that was just deleted and can still be brought back.
+    /// Everything except what was just deleted and can still be brought back.
     private var items: [Item] { allItems.filter { $0.id != undoableDelete.pending?.id } }
+
+    private var collections: [ItemCollection] { allCollections.filter { $0.id != undoableDelete.pendingCollection?.id } }
 
     private var visibleItems: [Item] {
         switch filter {
@@ -97,7 +98,35 @@ struct LibraryView: View {
         return collections.first { $0.id == id }
     }
 
+    // In parts, because the compiler gives up on one long chain.
     var body: some View {
+        stackOpeningShared
+            .tint(backTint ?? Color.accentText)
+            .onChange(of: router.itemToOpen, initial: true) { _, destination in open(destination) }
+            .onChange(of: router.collectionToOpen, initial: true) { _, id in openCollection(id) }
+            .onChange(of: router.catchUpOn, initial: true) { _, named in
+                guard let named else { return }
+                router.catchUpOn = nil
+                catchUp(startingWith: named)
+            }
+            // The same item can be open more than once. Every page showing it has to go before its data does.
+            .onChange(of: undoableDelete.pending?.id) { _, id in if let id { close { $0.item?.id == id } } }
+            .onChange(of: undoableDelete.pendingCollection?.id) { _, id in if let id { close { $0.collection?.id == id } } }
+            .onChange(of: isShown) { _, shown in if shown { shownAt = .now } }
+    }
+
+    private func close(_ shouldClose: (Route) -> Bool) { path.removeAll(where: shouldClose) }
+
+    private var stackOpeningShared: some View {
+        stack.onChange(of: sharing.toOpen, initial: true) { _, id in
+            guard let id else { return }
+            sharing.toOpen = nil
+            closeSheets()
+            path = [.shared(id)]
+        }
+    }
+
+    private var stack: some View {
         NavigationStack(path: $path) {
             root
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -115,23 +144,6 @@ struct LibraryView: View {
                 .animation(.snappy, value: filter)
                 .animation(.snappy, value: items.count)
         }
-        .tint(backTint ?? Color.accentText)
-        .onChange(of: router.itemToOpen, initial: true) { _, destination in open(destination) }
-        .onChange(of: router.collectionToOpen, initial: true) { _, id in openCollection(id) }
-        .onChange(of: sharing.toOpen, initial: true) { _, id in
-            guard let id else { return }
-            sharing.toOpen = nil
-            closeSheets()
-            path = [.shared(id)]
-        }
-        .onChange(of: router.catchUpOn, initial: true) { _, named in
-            guard let named else { return }
-            router.catchUpOn = nil
-            catchUp(startingWith: named)
-        }
-        // The same item can be open more than once. Every page showing it has to go before its data does.
-        .onChange(of: undoableDelete.pending?.id) { _, id in path.removeAll { $0.item.map { $0.id == id } ?? false } }
-        .onChange(of: isShown) { _, shown in if shown { shownAt = .now } }
     }
 
     private var sheets: LibrarySheets {
@@ -150,7 +162,7 @@ struct LibraryView: View {
         case .cooking(let item): ItemDetailView(item: item, isCooking: true, backTint: $backTint)
         case .planning(let item): ItemDetailView(item: item, isPlanning: true, backTint: $backTint)
         case .collection(let collection, let opening):
-            CollectionPage(collection: collection, library: items, opening: opening, backTint: $backTint) { delete(collection) }
+            CollectionPage(collection: collection, library: items, opening: opening, backTint: $backTint)
         case .shared(let id): SharedCollectionPage(id: id, library: items, backTint: $backTint) { path = $0.map { [$0] } ?? [] }.id(id)
         case .sharedPost(let id, let post): SharedPostPage(id: id, postID: post, backTint: $backTint)
         case .search(let collection): SearchView(items: items, collection: collection, collections: hasInterests ? collections : []).onAppear { backTint = nil }
@@ -266,8 +278,8 @@ struct LibraryView: View {
     @ViewBuilder
     private var bottomBar: some View {
         VStack(spacing: 8) {
-            if let pending = undoableDelete.pending {
-                UndoBanner(title: pending.title) { undoableDelete.undo() }
+            if let text = undoableDelete.text {
+                UndoBanner(text: text) { undoableDelete.undo() }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             let toBuy = groceries.count { !$0.isChecked }
@@ -284,24 +296,12 @@ struct LibraryView: View {
 
     private var hasInterests: Bool { Features.isOn(.collections) && Features.isOn(.interests) }
 
-    /// Leaves its page first, because a page can't show what's gone.
-    private func delete(_ collection: ItemCollection) {
-        let id = collection.id
-        path.removeAll { $0.collection?.id == id }
-        Task {
-            try? await Task.sleep(for: .seconds(0.6))
-            guard !collection.isDeleted, collection.modelContext != nil else { return }
-            withAnimation(.snappy) { context.delete(collection) }
-            if saver.save(context) { CollectionAlerts.forget(id, in: context) }
-        }
-    }
-
     private var isShown: Bool { scenePhase == .active && path.isEmpty }
 
     /// Home is showing and nothing is going on.
     private var isIdle: Bool {
         let isCovered = showingAdd || startingCollection || showingSettings || showingGroceries || showingInstagram || showingAIQuestion || organizing != nil || catchingUp != nil
-        return isShown && !isCovered && imports.interrupted.isEmpty && filter == .all && undoableDelete.pending == nil && !processor.isProcessing && !deepReader.isWaitingForAnswer
+        return isShown && !isCovered && imports.interrupted.isEmpty && filter == .all && undoableDelete.text == nil && !processor.isProcessing && !deepReader.isWaitingForAnswer
     }
 
     private func catchUp(startingWith named: [UUID] = []) {

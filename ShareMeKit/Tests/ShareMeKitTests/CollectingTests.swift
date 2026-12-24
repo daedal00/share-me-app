@@ -54,11 +54,25 @@ final class CollectingTests: XCTestCase {
     }
 
     func testWantList() {
-        XCTAssertEqual(CollectionText.wantList(name: "Photocards", wanted: [("Yuna", "Sunrise"), ("Sion", nil), ("Mina", "")]),
-                       "Photocards, still looking for:\n• Yuna, Sunrise\n• Sion\n• Mina")
-        XCTAssertEqual(CollectionText.wantList(name: "Photocards", wanted: [("Yuna", nil)], unnamed: 2), "Photocards, still looking for:\n• Yuna\n• 2 more, in the picture")
-        XCTAssertEqual(CollectionText.wantList(name: "Photocards", wanted: [], unnamed: 3), "Photocards, still looking for these 3")
-        XCTAssertEqual(CollectionText.wantList(name: "Photocards", wanted: [], unnamed: 1), "Photocards, still looking for this one")
+        func text(_ wanted: [String?], pictured: Int = 30) -> String { CollectionText.wantList(name: "Photocards", wanted: wanted, pictured: pictured) }
+        XCTAssertEqual(text(["Yuna", "Sion"]), "Photocards, still looking for:\n• Yuna\n• Sion")
+        XCTAssertEqual(text([nil, "Yuna", nil]), "Photocards, still looking for:\n• Yuna\n• 2 more, in the picture")
+        XCTAssertEqual(text([nil, nil, nil]), "Photocards, still looking for these 3")
+        XCTAssertEqual(text([nil]), "Photocards, still looking for this one")
+    }
+
+    /// The picture only has room for so many.
+    func testWantListOnlyPromisesWhatIsInThePicture() {
+        func text(_ wanted: [String?]) -> String { CollectionText.wantList(name: "Photocards", wanted: wanted, pictured: 30) }
+        let unnamed = [String?](repeating: nil, count: 38)
+        XCTAssertEqual(text(unnamed), "Photocards, still looking for 38. The first 30 are in the picture.")
+        XCTAssertEqual(text(["Yuna"] + unnamed), "Photocards, still looking for:\n• Yuna\n• 29 more, in the picture\n• 9 more, not in the picture")
+        XCTAssertEqual(text([String?](repeating: "Yuna", count: 30) + [nil]).components(separatedBy: "\n").last, "• 1 more, not in the picture")
+    }
+
+    func testWhatIsTrueEverywhere() {
+        for word in [DoneWord.have, .done] { XCTAssertTrue(word.isPerCollection, word.action) }
+        for word in [DoneWord.tried, .bought, .been, .read, .watched, .played, .made] { XCTAssertFalse(word.isPerCollection, word.action) }
     }
 
     // MARK: Dates
@@ -127,6 +141,55 @@ final class CollectingTests: XCTestCase {
         }
         XCTAssertEqual(text(date(11, 15), true, at: date(10, 18), "10 looks"), "Tomorrow, 15:00 · 10 looks")
         XCTAssertEqual(text(date(11), false, at: date(11, 9), nil), "Today")
+    }
+
+    private func calendar(in zone: String, _ identifier: Calendar.Identifier = .gregorian) -> Calendar {
+        var calendar = Calendar(identifier: identifier)
+        calendar.timeZone = TimeZone(identifier: zone)!
+        return calendar
+    }
+
+    func testAWrittenDateStaysTheSameEverywhere() throws {
+        let home = calendar(in: "America/New_York"), english = Locale(identifier: "en_US")
+        let saturday = WrittenDate(home.date(from: DateComponents(year: 2026, month: 12, day: 26))!, hasTime: false, calendar: home)
+        let lunch = WrittenDate(home.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 15, minute: 30))!, hasTime: true, calendar: home)
+        XCTAssertEqual(saturday.text, "2026-12-26")
+        XCTAssertEqual(lunch.text, "2026-12-26T15:30")
+        for zone in ["America/New_York", "America/Los_Angeles", "Europe/Lisbon", "Asia/Seoul", "Pacific/Kiritimati", "Pacific/Pago_Pago"] {
+            let there = calendar(in: zone), now = there.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 12))!
+            let day = try XCTUnwrap(saturday.date(in: there))
+            XCTAssertEqual(day, there.startOfDay(for: day), zone)
+            XCTAssertEqual(CollectionDay.phrase(day, hasTime: false, now: now, calendar: there, locale: english), "Saturday", zone)
+            let time = there.dateComponents([.day, .hour, .minute], from: try XCTUnwrap(lunch.date(in: there)))
+            XCTAssertEqual([time.day, time.hour, time.minute], [26, 15, 30], zone)
+            // The evening before, by the clock there.
+            let reminder = try XCTUnwrap(CollectionDay.reminder(for: day, hasTime: false, now: now, calendar: there))
+            XCTAssertEqual(CollectionDay.reminderText(for: day, hasTime: false, at: reminder, summary: nil, calendar: there, locale: english), "Tomorrow", zone)
+        }
+    }
+
+    func testWrittenDatesAreReadBack() {
+        for text in ["2026-12-26", "2026-01-02T00:00", "2026-06-09T09:05"] { XCTAssertEqual(WrittenDate(text)?.text, text) }
+        XCTAssertNotEqual(WrittenDate("2026-01-02"), WrittenDate("2026-01-02T00:00"))
+        for text in ["", "soon", "2026", "2026-13-01", "2026-12-26T25:00", "2026-12-26T15"] { XCTAssertNil(WrittenDate(text), text) }
+        // The same day on a phone that counts the years another way.
+        let day = date(26, month: 12)
+        XCTAssertEqual(WrittenDate(day, hasTime: false, calendar: calendar(in: "Europe/Lisbon", .buddhist)).text, "2026-12-26")
+        XCTAssertEqual(WrittenDate("2026-12-26")?.date(in: calendar(in: "Europe/Lisbon", .buddhist)), day)
+    }
+
+    func testAReminderMovesWithWhoeverTravels() throws {
+        let home = calendar(in: "America/New_York"), west = calendar(in: "America/Los_Angeles"), east = calendar(in: "Asia/Seoul")
+        func at(_ day: Int, _ hour: Int, _ calendar: Calendar) -> Date { calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour))! }
+        let saturday = WrittenDate(at(26, 0, home), hasTime: false, calendar: home), asked = at(25, 18, home)
+        func moved(to calendar: Calendar, came: Bool = false, now: Date) throws -> Date? {
+            CollectionDay.reminder(asked, movedFor: try XCTUnwrap(saturday.date(in: calendar)), hasTime: false, alertCameToday: came, now: now, calendar: calendar)
+        }
+        XCTAssertEqual(try moved(to: home, came: true, now: at(25, 9, home)), asked, "nothing changes at home")
+        XCTAssertEqual(try moved(to: west, now: at(24, 12, west)), at(25, 18, west))
+        XCTAssertEqual(try moved(to: east, now: at(24, 12, east)), at(25, 18, east))
+        XCTAssertEqual(try moved(to: east, now: at(25, 20, east)), at(26, 9, east), "that evening has gone by there")
+        XCTAssertEqual(try moved(to: west, now: at(25, 16, west)), asked, "it came before they landed")
     }
 
     func testPhrases() {

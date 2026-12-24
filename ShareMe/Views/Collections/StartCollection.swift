@@ -7,6 +7,7 @@ struct StartCollection: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Environment(LibrarySaver.self) private var saver
+    @Environment(UndoableDelete.self) private var undoableDelete
     @Query private var collections: [ItemCollection]
     let onStart: (ItemCollection, CollectionOpening) -> Void
     @State private var name = ""
@@ -61,7 +62,7 @@ struct StartCollection: View {
         guard !name.isEmpty else { return }
         dismiss()
         // The same words again mean the one that's there.
-        if let existing = collections.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+        if let existing = collections.first(where: { $0.id != undoableDelete.pendingCollection?.id && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
             onStart(existing, .page)
             return
         }

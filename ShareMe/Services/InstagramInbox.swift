@@ -41,7 +41,7 @@ final class InstagramInbox {
         isBusy = true
         defer { isBusy = false }
         if isSample {
-            chat = Chat(username: "shareme", url: URL(string: "https://ig.me/m/shareme?ref=connect")!)
+            chat = Chat(username: "olmisaves", url: URL(string: "https://ig.me/m/olmisaves?ref=connect")!)
             return
         }
         do {

@@ -54,7 +54,7 @@ final class InboxSafetyTests: XCTestCase {
 
     func testOneBadRemotePostDoesntBlockTheRest() throws {
         let remote = try RemoteInbox.decode(Data("""
-        {"username":"shareme","connected":true,"entries":[
+        {"username":"olmisaves","connected":true,"entries":[
           {"id":"0F4C2B1A-0000-5000-8000-000000000001","createdAt":"someday","text":"Bad date"},
           {"id":"0F4C2B1A-0000-5000-8000-000000000002","createdAt":"2026-12-22T09:00:01Z","text":"Miso noodles"}
         ]}

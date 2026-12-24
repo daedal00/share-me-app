@@ -6,7 +6,7 @@ extension Item {
     @MainActor
     var candidate: Rediscovery.Candidate {
         Rediscovery.Candidate(id: id, category: category, savedAt: createdAt, openedAt: lastOpenedAt, openedBefore: openedBefore,
-                              plannedFor: plannedFor, restingUntil: restingUntil, isDone: isDone, isFavorite: isFavorite,
+                              plannedFor: plannedFor, restingUntil: restingUntil, isDone: isDoneAnywhere, isFavorite: isFavorite,
                               hasPicture: imageURLString != nil, dinnerFit: digest.dinnerFit)
     }
 

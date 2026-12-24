@@ -17,15 +17,28 @@ final class PictureImport {
         var progress: String { "Adding \(min(outcome.count + 1, total)) of \(total)…" }
     }
 
+    private enum Result {
+        case added(Item, Data), repeated, unopened, unstored
+
+        var isFailure: Bool {
+            switch self {
+            case .added, .repeated: return false
+            case .unopened, .unstored: return true
+            }
+        }
+    }
+
     /// How many pictures the app was closed on, by collection. Kept until the person has seen it.
     private(set) var interrupted: [UUID: Int]
     private var statuses: [UUID: Status] = [:]
     @ObservationIgnored private var last: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let lock: PhoneLock
     private static let key = "unfinishedPictures"
 
-    init(defaults: UserDefaults = AppConfig.perInstall) {
+    init(defaults: UserDefaults = AppConfig.perInstall, lock: PhoneLock = PhoneLock()) {
         self.defaults = defaults
+        self.lock = lock
         let left = defaults.dictionary(forKey: Self.key) as? [String: Int] ?? [:]
         interrupted = Dictionary(uniqueKeysWithValues: left.compactMap { id, count in UUID(uuidString: id).map { ($0, count) } })
     }
@@ -53,24 +66,35 @@ final class PictureImport {
                              load: (Source) async -> Data?) async {
         let time = BackgroundTime("Adding pictures")
         var new: [(item: Item, picture: Data)] = []
+        // If the collection was deleted in the meantime, they're still pictures someone chose to keep.
+        func home() -> ItemCollection? { collection.isDeleted || collection.modelContext == nil ? nil : collection }
         for source in sources {
-            var small: Data?
-            if let data = await load(source) { small = await Task.detached(priority: .userInitiated) { PictureLoader.ownCopy(of: data) }.value }
-            // If the collection was deleted in the meantime, they're still pictures someone chose to keep.
-            func home() -> ItemCollection? { collection.isDeleted || collection.modelContext == nil ? nil : collection }
-            if let small {
+            var result: Result
+            repeat {
+                await lock.open()
+                result = .unopened
+                guard let data = await load(source),
+                      let small = await Task.detached(priority: .userInitiated, operation: { PictureLoader.ownCopy(of: data) }).value else { continue }
+                // What's there already can't be compared while it's locked.
+                await lock.open()
                 var isRepeat = false
                 if let home = home() { isRepeat = await processor.isKept(small, in: home) }
                 if isRepeat {
-                    statuses[id]?.outcome.repeated += 1
+                    result = .repeated
                 } else if let item = processor.add(small, to: home(), into: context) {
-                    statuses[id]?.outcome.added += 1
-                    new.append((item, small))
+                    result = .added(item, small)
                 } else {
-                    statuses[id]?.outcome.unstored += 1
+                    result = .unstored
                 }
-            } else {
-                statuses[id]?.outcome.unopened += 1
+                // Locked halfway: that's no fault of the picture, so it gets another try.
+            } while result.isFailure && lock.isLocked()
+            switch result {
+            case .added(let item, let small):
+                statuses[id]?.outcome.added += 1
+                new.append((item, small))
+            case .repeated: statuses[id]?.outcome.repeated += 1
+            case .unopened: statuses[id]?.outcome.unopened += 1
+            case .unstored: statuses[id]?.outcome.unstored += 1
             }
             remember()
         }

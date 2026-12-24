@@ -55,7 +55,7 @@ final class LibrarySearch {
     }
 
     /// Reads pictures saved before search could look into them, one after the other, until all are done or this is
-    /// cancelled. What's found is used the next time the search page appears, so results don't move under a finger.
+    /// cancelled or the phone is locked. What's found is used the next time the search page appears, so results don't move under a finger.
     func readOldPictures() async {
         // Launching comes first.
         try? await Task.sleep(for: .seconds(5))
@@ -71,7 +71,7 @@ final class LibrarySearch {
                 try? await Task.sleep(for: .seconds(60))
                 rest = Self.rest
             }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !PhoneLock().isLocked() else { return }
             if await pictures.readWords(of: id) != nil { try? await Task.sleep(for: .seconds(rest ?? 1)) }
         }
     }

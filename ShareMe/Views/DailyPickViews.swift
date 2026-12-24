@@ -16,7 +16,7 @@ struct DailyPickPrompt: ViewModifier {
     private static let quiet: TimeInterval = 1.5
 
     private var isDue: Bool { Features.isOn(.dailyPick) && !AppConfig.dailyPick && !AppConfig.dailyPickAsked }
-    private var used: Int { items.reduce(0) { $0 + ($1.isDone ? 1 : 0) + ($1.plannedFor == nil ? 0 : 1) } }
+    private var used: Int { items.reduce(0) { $0 + ($1.isDoneAnywhere ? 1 : 0) + ($1.plannedFor == nil ? 0 : 1) } }
 
     func body(content: Content) -> some View {
         content
@@ -57,7 +57,7 @@ struct DailyPickPrompt: ViewModifier {
             hasher.combine(item.statusRaw)
             hasher.combine(item.note)
             hasher.combine(item.imageURLString)
-            hasher.combine(item.isDone)
+            hasher.combine(item.isDoneAnywhere)
             hasher.combine(item.plannedFor)
             hasher.combine(item.restingUntil)
             hasher.combine(item.lastOpenedAt)

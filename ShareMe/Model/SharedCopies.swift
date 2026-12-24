@@ -5,9 +5,13 @@ import SwiftData
 /// Between the library and a shared collection. Neither changes the other afterwards.
 @MainActor
 enum SharedCopies {
-    /// What would be sent. A note, a photo or a mark isn't in it.
-    static func offer(_ items: [Item], room: Int = SharedOffer.most) -> SharedOffer {
-        SharedOffer(items.map { SharedOffer.Save(id: $0.id, item: $0.parsed, hasName: !$0.isUnnamed, isDone: $0.isDone) }, room: room)
+    /// What would be sent. A note or a photo isn't in it.
+    /// - Parameter collection: whose ticks they are, because the same save can be ticked off in one collection and not in another.
+    ///   Without it, nothing counts as ticked off.
+    static func offer(_ items: [Item], from collection: ItemCollection? = nil, room: Int = SharedOffer.most) -> SharedOffer {
+        SharedOffer(items.map { item in
+            SharedOffer.Save(id: item.id, item: item.parsed, hasName: !item.isUnnamed, isDone: collection.map(item.isDone(in:)) ?? false)
+        }, room: room)
     }
 
     /// The person's own collection of what's in a shared one: the one it was shared from, or else one just for this.
@@ -20,6 +24,8 @@ enum SharedCopies {
     static func save(_ shared: SharedDisplay, into context: ModelContext, saver: LibrarySaver, undoing undoableDelete: UndoableDelete) -> ItemCollection? {
         guard let library = try? context.fetch(FetchDescriptor<Item>()), let collections = try? context.fetch(FetchDescriptor<ItemCollection>()) else { return nil }
         let known = collection(for: shared, in: collections)
+        // The same goes for the collection as for a save below.
+        if let known, undoableDelete.pendingCollection?.id == known.id { undoableDelete.undo() }
         let collection = known ?? ItemCollection(name: shared.name, style: shared.style)
         if known == nil {
             collection.id = shared.id
@@ -40,7 +46,7 @@ enum SharedCopies {
                 context.insert(item)
                 item.file(in: collection)
                 // Someone else's mark isn't this person's.
-                if post.isDone, post.doneBy?.isMe == true { item.markDone(true) }
+                if post.isDone, post.doneBy?.isMe == true { item.markDone(true, in: collection) }
             }
         }
         return saver.save(context) ? collection : nil

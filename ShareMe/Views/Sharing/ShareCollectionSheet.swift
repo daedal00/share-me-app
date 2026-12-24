@@ -18,7 +18,7 @@ struct ShareCollectionSheet: View {
         if let shared {
             InviteSheet(id: shared) { sharing.show(shared) }
         } else {
-            NavigationStack { question(SharedCopies.offer(saves)) }
+            NavigationStack { question(SharedCopies.offer(saves, from: collection)) }
         }
     }
 

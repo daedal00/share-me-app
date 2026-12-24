@@ -58,19 +58,20 @@ struct LookViewer: View {
 
     private func buttons(_ looks: [Item], _ index: Int) -> some View {
         let item = looks[index]
+        let isDone = item.isDone(in: collection)
         return ActionRow {
             if looks.count > 1 {
                 Button("Next Look") { withAnimation(reduceMotion ? nil : .smooth) { current = looks[(index + 1) % looks.count].id } }
                     .buttonStyle(ActionButtonStyle(kind: .onHero(.picture(.graphite))))
                     .accessibilityIdentifier("nextLook")
             }
-            Button { withAnimation(reduceMotion ? Feel.calm : .snappy) { item.markDone(!item.isDone) } } label: {
-                ActionLabel(collection.style.doneWord.action, symbol: item.isDone ? "checkmark" : nil)
+            Button { withAnimation(reduceMotion ? Feel.calm : .snappy) { item.markDone(!isDone, in: collection) } } label: {
+                ActionLabel(collection.style.doneWord.action, symbol: isDone ? "checkmark" : nil)
             }
             .buttonStyle(ActionButtonStyle(kind: .quiet, fills: looks.count == 1))
-            .accessibilityAddTraits(item.isDone ? .isSelected : [])
+            .accessibilityAddTraits(isDone ? .isSelected : [])
             .accessibilityIdentifier("lookDone")
-            .sensoryFeedback(.success, trigger: item.isDone) { _, isDone in isDone }
+            .sensoryFeedback(.success, trigger: isDone) { _, isDone in isDone }
         }
         .environment(\.isFloating, true)
         .frame(maxWidth: Metrics.textWidth)

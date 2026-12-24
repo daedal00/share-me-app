@@ -88,7 +88,7 @@ When a site says nothing, the save still happens at once, called something like 
 
 People message a reel or post to Olmi's Instagram account. The account hearts it, and it's in their library the next time they open the app. They never leave Instagram, and it's free for everyone.
 
-1. **Connect Instagram** in the app opens the chat. Sending "connect" there gets a one-time code, and entering it in the app ties that Instagram account to that person's app. There is still no ShareMe account.
+1. **Connect Instagram** in the app opens the chat. Sending "connect" there gets a one-time code, and entering it in the app ties that Instagram account to that person's app. There is still no Olmi account.
 2. Meta delivers each message to `POST /v1/instagram/webhook`, signed. The server checks the signature and queues the post under the sender.
 3. The app collects its queue from `GET /v1/inbox`, stores it on the phone, then tells the server to delete it. Uncollected posts expire after 30 days. A post unsent on Instagram before then is deleted, and a connection ends when someone sends "disconnect" or their app hasn't asked for posts in a year.
 
@@ -96,7 +96,7 @@ The code goes from the chat to the app, never the other way. A link or code made
 
 To set it up you need the server running at a public HTTPS address, and:
 
-1. A professional (business or creator) Instagram account, such as @shareme.
+1. A professional (business or creator) Instagram account for the app.
 2. A Meta app with *Instagram API with Instagram Login*, and a long-lived access token for that account with `instagram_business_basic` and `instagram_business_manage_messages`.
 3. The four `INSTAGRAM_*` variables below, set on the server.
 4. In the Meta app, the webhook URL `https://your-server/v1/instagram/webhook` with your verify token, subscribed to `messages`, `messaging_postbacks` and `messaging_referral`.

@@ -6,6 +6,7 @@ import ShareMeKit
 struct Stop: Identifiable {
     let item: Item
     let number: Int?
+    let isDone: Bool
 
     var id: UUID { item.id }
 
@@ -23,10 +24,10 @@ struct Stop: Identifiable {
 
     /// Those without a place come last, in the order they were saved.
     @MainActor
-    static func all(in saves: [Item]) -> [Stop] {
+    static func all(in saves: [Item], of collection: ItemCollection) -> [Stop] {
         func isPlaced(_ item: Item) -> Bool { item.digest.details.place?.latitude != nil && item.digest.details.place?.longitude != nil }
-        let placed = saves.filter(isPlaced).enumerated().map { Stop(item: $0.element, number: $0.offset + 1) }
-        return placed + saves.filter { !isPlaced($0) }.map { Stop(item: $0, number: nil) }
+        let placed = saves.filter(isPlaced).enumerated().map { Stop(item: $0.element, number: $0.offset + 1, isDone: $0.element.isDone(in: collection)) }
+        return placed + saves.filter { !isPlaced($0) }.map { Stop(item: $0, number: nil, isDone: $0.isDone(in: collection)) }
     }
 }
 
@@ -43,7 +44,7 @@ extension Stop {
     @MainActor
     var placed: PlacedStop? {
         guard let number, let coordinate else { return nil }
-        return PlacedStop(id: id, name: name, number: number, coordinate: coordinate, isDone: item.isDone)
+        return PlacedStop(id: id, name: name, number: number, coordinate: coordinate, isDone: isDone)
     }
 }
 
@@ -138,7 +139,7 @@ struct StopOrderSheet: View {
 
     init(collection: ItemCollection) {
         self.collection = collection
-        _stops = State(initialValue: Stop.all(in: collection.saves()).filter { $0.number != nil })
+        _stops = State(initialValue: Stop.all(in: collection.saves(), of: collection).filter { $0.number != nil })
     }
 
     var body: some View {
@@ -170,7 +171,7 @@ struct StopRows: View {
     @State private var naming: Item?
 
     var body: some View {
-        let next = stops.first { $0.number != nil && !$0.item.isDone }?.id
+        let next = stops.first { $0.number != nil && !$0.isDone }?.id
         VStack(spacing: 0) {
             ForEach(stops) { stop in
                 Group {
@@ -203,7 +204,7 @@ struct StopRows: View {
 
     @ViewBuilder
     private func marker(_ stop: Stop) -> some View {
-        if stop.item.isDone {
+        if stop.isDone {
             CheckCircle(isOn: true, size: 28, color: .done)
         } else if let number = stop.number {
             Text("\(number)").font(.system(size: 14, weight: .bold)).foregroundStyle(Color.page).frame(width: 28, height: 28).background(Color.ink, in: .circle)
@@ -216,7 +217,7 @@ struct StopRows: View {
 
     private func detail(_ stop: Stop, isNext: Bool) -> String {
         if stop.number == nil { return "Add the place" }
-        if stop.item.isDone { return collection.style.doneWord.label }
+        if stop.isDone { return collection.style.doneWord.label }
         let about = stop.item.note?.nonEmpty ?? stop.place?.city?.nonEmpty ?? stop.item.digest.subtitle
         return isNext ? "Next, \(about)" : about
     }

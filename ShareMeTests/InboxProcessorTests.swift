@@ -376,6 +376,31 @@ final class InboxProcessorTests: XCTestCase {
         }
     }
 
+    func testAddingWaitsWhileThePhoneIsLocked() async throws {
+        let library = try TestLibrary()
+        let nails = ItemCollection(name: "Nails")
+        library.context.insert(nails)
+        var isLocked = false, loads = 0
+        let adding = PictureImport(defaults: try emptyDefaults(), lock: PhoneLock { isLocked })
+        let task = Task {
+            await adding.add([300, 400], to: nails, with: library.processor, in: library.context) { width -> Data? in
+                loads += 1
+                // Locked while the second one is on its way, which then can't be opened.
+                if loads == 2 { isLocked = true }
+                return isLocked ? nil : Sample.photo(width: width, height: 200)
+            }
+        }
+        for _ in 0..<500 where !isLocked { try? await Task.sleep(for: .milliseconds(10)) }
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(adding.status(of: nails)?.outcome, AddedPictures(added: 1), "it isn't given up")
+        XCTAssertEqual(adding.status(of: nails)?.isRunning, true)
+        isLocked = false
+        await task.value
+        XCTAssertEqual(adding.status(of: nails)?.outcome, AddedPictures(added: 2))
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
     func testPicturesTheAppWasClosedOnAreReported() async throws {
         let library = try TestLibrary()
         let defaults = try emptyDefaults()
@@ -542,6 +567,52 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(try library.items().count, 1, "nothing half saved")
     }
 
+    func testWordsReadAfterThePictureWasImportedAreAdded() async throws {
+        let library = try TestLibrary()
+        var entry = InboxEntry(input: ShareInput(), hasPicture: true)
+        try library.inbox.save(entry, picture: XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo())))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        entry.input = ShareInput(text: "Almond, milky pink")
+        try library.inbox.save(entry)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.rawText, "Almond, milky pink")
+        XCTAssertTrue(item.hasOwnPicture)
+        XCTAssertTrue(library.inbox.isEmpty)
+        await ImageStore.shared.remove(entry.id)
+    }
+
+    func testALinkFoundAfterThePictureWasImportedIsKept() async throws {
+        for text in ["Try these", nil] {
+            let library = try TestLibrary()
+            library.web.page = Sample.recipePage
+            var entry = InboxEntry(input: ShareInput(), hasPicture: true)
+            try library.inbox.save(entry, picture: XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo())))
+            library.processor.drain(into: library.context)
+            await library.settle()
+            // The share sheet only keeps the page's picture when there's a link. This one is in the library by now.
+            (entry.input, entry.hasPicture) = (ShareInput(url: link, text: text), false)
+            try library.inbox.save(entry)
+            library.processor.drain(into: library.context)
+            await library.settle()
+            let item = try library.onlyItem()
+            XCTAssertEqual(item.sourceURL, link)
+            XCTAssertEqual(item.details.recipe?.ingredients, ["1 cup flour", "2 lemons"])
+            XCTAssertTrue(item.hasOwnPicture)
+            XCTAssertTrue(library.inbox.isEmpty)
+
+            // Only the first link counts.
+            entry.input.url = URL(string: "https://example.com/other")
+            try library.inbox.save(entry)
+            library.processor.drain(into: library.context)
+            await library.settle()
+            XCTAssertEqual(try library.onlyItem().sourceURL, link)
+            await ImageStore.shared.remove(entry.id)
+        }
+    }
+
     func testPicturesCanBeSearched() async throws {
         let store = ImageStore(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let library = try TestLibrary(pictures: store)
@@ -581,6 +652,33 @@ final class InboxProcessorTests: XCTestCase {
         await store.remove(item.id)
         XCTAssertTrue(store.words(for: [item.id]).isEmpty)
         XCTAssertEqual(store.unread(), [])
+    }
+
+    /// As while the phone is locked: it's there, but it can't be read, or what's found can't be written.
+    func testPictureThatCantBeReadNowIsStillToBeRead() async throws {
+        let files = FileManager.default, folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: folder) }
+        let store = ImageStore(folder: folder), id = UUID()
+        let picture = folder.appendingPathComponent("\(id.uuidString).jpg")
+        try store.keep(Sample.photo(width: 300, height: 200), for: id)
+        try files.setAttributes([.posixPermissions: 0], ofItemAtPath: picture.path)
+        var words = await store.readWords(of: id)
+        XCTAssertNil(words)
+        XCTAssertEqual(store.unread(), [id])
+
+        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: picture.path)
+        try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        _ = await store.readWords(of: id)
+        XCTAssertEqual(store.unread(), [id])
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+
+        let stopped = Task { () -> PictureWords? in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await store.readWords(of: id)
+        }
+        words = await stopped.value
+        XCTAssertNil(words)
+        XCTAssertEqual(store.unread(), [id])
     }
 
     func testPictureThatIsGoneStillSavesTheNote() async throws {

@@ -79,6 +79,15 @@ final class InboxProcessor {
             if let item = byID[entry.id] {
                 // The app got here before the share sheet was done.
                 Self.addNote(entry.note, to: item)
+                // The words in a picture are read after it's saved, and may have a link among them. The picture stays.
+                let link = item.sourceURL == nil ? entry.input.url : nil
+                if let link { item.sourceURLString = link.absoluteString }
+                if item.hasOwnPicture, item.rawText.isEmpty, let text = entry.input.text {
+                    addCaption(text, to: item, in: context)
+                } else if link != nil {
+                    item.readAt = nil
+                    reparse(item, in: context)
+                }
                 if let category = entry.categoryOverride, !item.categoryIsChosen { move(item, to: category, in: context) }
             } else if let item = post.flatMap({ byPost[$0] }) ?? entry.reelID.flatMap({ byReel[$0] }) {
                 item.reelID = item.reelID ?? entry.reelID
@@ -306,11 +315,11 @@ final class InboxProcessor {
     }
 
     /// The item already here for the post a short link turned out to lead to. Nil if the new one has been
-    /// opened or changed in the meantime: then it stays, rather than vanish from under someone. Also nil if
-    /// either is being deleted, since nobody asked for that one back.
+    /// opened or changed in the meantime: then it stays, rather than vanish from under someone. So does one with a
+    /// picture of its own, which would be lost. Also nil if either is being deleted, since nobody asked for that one back.
     private static func earlier(than item: Item, at url: URL?, in context: ModelContext) -> Item? {
         guard !PostIdentity.namesPost(item.sourceURL), PostIdentity.namesPost(url),
-              item.lastOpenedAt == nil, item.plannedFor == nil, !item.isFavorite, !item.isDone,
+              !item.hasOwnPicture, item.lastOpenedAt == nil, item.plannedFor == nil, !item.isFavorite, !item.isDone,
               !item.titleIsEdited, !item.recipeIsEdited,
               item.collections?.isEmpty != false, UndoableDelete.pendingID != item.id else { return nil }
         let id = item.id
