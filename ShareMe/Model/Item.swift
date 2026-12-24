@@ -155,6 +155,21 @@ final class Item {
         doneAt = done ? .now : nil
     }
 
+    func toggleFavorite() {
+        isFavorite.toggle()
+        modelContext?.storeNow()
+    }
+
+    /// Ticks an ingredient off while cooking, or back on.
+    func toggleIngredient(_ index: Int) {
+        if let position = checkedIngredients.firstIndex(of: index) {
+            checkedIngredients.remove(at: position)
+        } else {
+            checkedIngredients.append(index)
+        }
+        modelContext?.storeNow()
+    }
+
     /// Whether it's ticked off in a collection.
     func isDone(in collection: ItemCollection) -> Bool {
         let id = collection.id.uuidString

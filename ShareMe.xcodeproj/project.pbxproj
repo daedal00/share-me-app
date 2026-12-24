@@ -106,6 +106,7 @@
 		8FC75F926474537163EC5F4A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F8C5C70F81EC21DC314A4FFB /* Assets.xcassets */; };
 		93C74E532F1A0E735F85687F /* ServerClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D772DAB59D9F16261FE4FEC /* ServerClient.swift */; };
 		94E2427871363C3B176F37D7 /* UndoableDelete.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0F6EF067AB3467FF9217F2 /* UndoableDelete.swift */; };
+		95C08AD08BFF3EBD00982DBC /* StoredAtOnceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2AD7777F345ED88FF5D19E2 /* StoredAtOnceTests.swift */; };
 		95CFC1F11D5F4A0B04831780 /* SharedKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 287108C1D835998E22996F08 /* SharedKeychain.swift */; };
 		9632225D27FA0A01F162EE3A /* BittenShape.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76827733F85EE79E30F87D9A /* BittenShape.swift */; };
 		9A8C2734B0426318A281A273 /* LibraryComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDC40BC8FD46AAE43A77E198 /* LibraryComponents.swift */; };
@@ -310,6 +311,7 @@
 		AAFF022C3B986415B4E860CA /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		AC84FE2C5AEA077938F06BEE /* Sample-nail-lilac.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-nail-lilac.jpg"; sourceTree = "<group>"; };
 		B1ABA30FC2A3A24CA3F03FFE /* ShareMe.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ShareMe.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B2AD7777F345ED88FF5D19E2 /* StoredAtOnceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoredAtOnceTests.swift; sourceTree = "<group>"; };
 		B30F3C65D9296AA84EBC293A /* Sample-nail-gold.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-nail-gold.jpg"; sourceTree = "<group>"; };
 		B3455BE0FD355E0CD178D182 /* ShareSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSheetView.swift; sourceTree = "<group>"; };
 		B3E7FC3A77E2D1548555BA58 /* SuggestionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionCard.swift; sourceTree = "<group>"; };
@@ -695,6 +697,7 @@
 				8C7EE24FFCB8C948A50F2090 /* SharedCopiesTests.swift */,
 				84D5CCF5416283E1180D1ADE /* SharedKeychainTests.swift */,
 				FB7E82722099A14A38B04C99 /* ShareModelTests.swift */,
+				B2AD7777F345ED88FF5D19E2 /* StoredAtOnceTests.swift */,
 				4760DCDD66AADC78729C4E1F /* TestLibrary.swift */,
 			);
 			path = ShareMeTests;
@@ -1037,6 +1040,7 @@
 				A1B876EA7B95835A8C9E2F69 /* SharedCopiesTests.swift in Sources */,
 				B58936F7ACEF8DA21B348E84 /* SharedKeychainTests.swift in Sources */,
 				88ECB6BA8977B8028F8DD1DF /* SharedVectorTests.swift in Sources */,
+				95C08AD08BFF3EBD00982DBC /* StoredAtOnceTests.swift in Sources */,
 				2FE4D03077A7EB971A65BA98 /* TestLibrary.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

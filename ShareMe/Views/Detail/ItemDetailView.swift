@@ -271,7 +271,7 @@ struct ItemDetailView: View {
     }
 
     private var favorite: some View {
-        Button { item.isFavorite.toggle() } label: {
+        Button { item.toggleFavorite() } label: {
             BarIcon(symbol: item.isFavorite ? "star.fill" : "star", look: barLook, hasBacking: false, isOn: item.isFavorite)
         }
         .accessibilityLabel(item.isFavorite ? "Unfavorite" : "Favorite")
@@ -286,7 +286,10 @@ struct ItemDetailView: View {
             if item.category == .recipe, let recipe = details.recipe, !recipe.ingredients.isEmpty {
                 ShareLink(item: recipe.shareText(title: item.title, scale: item.servingsScale)) { Label("Share List", systemImage: "square.and.arrow.up") }
                 if !item.checkedIngredients.isEmpty {
-                    Button { withAnimation { item.checkedIngredients = [] } } label: { Label("Clear Check Marks", systemImage: "circle") }
+                    Button {
+                        withAnimation { item.checkedIngredients = [] }
+                        item.modelContext?.storeNow()
+                    } label: { Label("Clear Check Marks", systemImage: "circle") }
                 }
             }
             if canPlan, item.isLinkOnly || needsRecipe {

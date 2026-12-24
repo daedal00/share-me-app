@@ -424,7 +424,7 @@ struct ItemMenu: View {
 
     var body: some View {
         Button {
-            item.isFavorite.toggle()
+            item.toggleFavorite()
         } label: {
             Label(item.isFavorite ? "Unfavorite" : "Favorite", systemImage: item.isFavorite ? "star.slash" : "star")
         }

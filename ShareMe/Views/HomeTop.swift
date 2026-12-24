@@ -286,6 +286,7 @@ extension Item {
             plannedFor = nil
             restingUntil = .now.addingTimeInterval(14 * 86_400)
         }
+        modelContext?.storeNow()
         Reminders.forget(id)
     }
 }
