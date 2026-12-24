@@ -264,8 +264,24 @@ enum SharedLimit {
 
     static func personName(_ name: String) -> String {
         let name = visible(name, 30)
-        return name.isEmpty ? "Someone" : name
+        return name.isEmpty || meansYou(name) ? "Someone" : name
     }
+
+    /// Whether it reads like the "you" in "Added by you".
+    static func meansYou(_ name: String) -> Bool {
+        let letters = name.precomposedStringWithCompatibilityMapping.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil)
+            .unicodeScalars.compactMap { lookAlikes[$0] ?? ($0.properties.isAlphabetic ? Character($0) : nil) }
+        return String(letters).lowercased() == "you"
+    }
+
+    /// Letters that look like the ones in "you". The capital of the Greek one that looks like a u looks like a Y.
+    private static let lookAlikes: [Unicode.Scalar: Character] = {
+        var result: [Unicode.Scalar: Character] = [:]
+        for scalar in "уУүҮұҰγΥʏỿ".unicodeScalars { result[scalar] = "y" }
+        for scalar in "оОοΟօՕ0ᴏ".unicodeScalars { result[scalar] = "o" }
+        for scalar in "υսՍᴜʊ".unicodeScalars { result[scalar] = "u" }
+        return result
+    }()
 
     static func collectionName(_ name: String) -> String {
         let name = visible(name, 60)

@@ -70,7 +70,12 @@ public struct SharedDisplay: Identifiable, Equatable, Sendable {
     public var startedFrom: UUID?
     public var hasInvites: Bool
     /// Sharing is switched off for now. What's on this phone can still be read.
-    public var isPaused = false
+    public var isPaused = false {
+        didSet {
+            // Nor are others' pictures loaded.
+            if isPaused { for index in posts.indices where !posts[index].addedBy.allSatisfy(\.isMe) { posts[index].picture = nil } }
+        }
+    }
     /// What the server calls it. It says nothing about what's inside.
     public var reference: String?
 

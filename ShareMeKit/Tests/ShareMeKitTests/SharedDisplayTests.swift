@@ -78,7 +78,10 @@ final class SharedDisplayTests: XCTestCase {
         shown = try await display(ben, his)
         XCTAssertEqual(shown.posts[0].picture?.absoluteString, picture)
         XCTAssertFalse(shown.hidesPictures)
-        let own = try await display(ana, id)
+        shown.isPaused = true
+        XCTAssertNil(shown.posts[0].picture, "not while sharing is paused")
+        var own = try await display(ana, id)
+        own.isPaused = true
         XCTAssertNotNil(own.posts[0].picture)
         XCTAssertFalse(own.hidesPictures)
     }
