@@ -36,7 +36,7 @@ public struct SharedDisplay: Identifiable, Equatable, Sendable {
         public var isDone: Bool
         public var status: Status
         /// Only what this phone may load.
-        public let picture: URL?
+        public var picture: URL?
         /// What it was made from in this phone's library.
         public let source: UUID?
 

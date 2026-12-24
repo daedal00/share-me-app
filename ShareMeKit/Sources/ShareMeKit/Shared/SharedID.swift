@@ -7,6 +7,9 @@ public struct SharedID: Hashable, Codable, Sendable {
 
     public init() { bytes = SharedCrypto.random(Self.size) }
 
+    /// For a save that isn't shared yet, so a preview of it keeps the same one. Never sent.
+    public init(uuid: UUID) { bytes = withUnsafeBytes(of: uuid.uuid) { Data($0) } }
+
     init?(bytes: Data) {
         guard bytes.count == Self.size else { return nil }
         self.bytes = Data(bytes)

@@ -527,6 +527,41 @@ public actor SharedClient {
         return pass.file
     }
 
+    /// The same with saves in it, or not at all.
+    /// - Parameter withDone: whether everyone also sees what's done. Only if the person chose that.
+    public func share(_ offer: SharedOffer, withDone: Bool, name: String, style: CollectionStyle, myName: String, on server: URL, startedFrom: UUID?) async throws -> UUID {
+        let id = try await start(name: name, view: style.view.rawValue, doneWord: style.doneWord.rawValue, myName: myName, on: server, startedFrom: startedFrom)
+        do { try await add(offer, withDone: withDone, to: id) } catch {
+            try? discard(id)
+            throw error
+        }
+        return id
+    }
+
+    /// All of them, or none. When something was done stays private.
+    public func add(_ offer: SharedOffer, withDone: Bool, to id: UUID) async throws {
+        try await ready()
+        try change(id) { collection, pass in
+            for part in offer.parts {
+                let save = SharedID()
+                try collection.write(.save(save, part.content), as: pass.access, source: part.id)
+                if withDone, part.isDone { try collection.write(.done(save, true, at: nil), as: pass.access) }
+            }
+        }
+    }
+
+    /// Everyone sees it, and who it was.
+    public func mark(_ post: SharedDisplay.Post, done: Bool, in id: UUID) async throws {
+        try await ready()
+        try change(id) { collection, pass in for save in post.ids { try collection.write(.done(save, done, at: nil), as: pass.access) } }
+    }
+
+    /// For everyone, and for good.
+    public func remove(_ post: SharedDisplay.Post, from id: UUID) async throws {
+        try await ready()
+        try change(id) { collection, pass in for save in post.ids { try collection.write(.removed(save), as: pass.access) } }
+    }
+
     /// Leaves, or stops sharing for everyone if it's the person's own. That's so on this phone at once; the server hears of it
     /// now or as soon as it can.
     public func leave(_ id: UUID) async throws {

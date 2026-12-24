@@ -168,6 +168,48 @@ final class SharedDisplayTests: XCTestCase {
         await assertFails(.notFound) { try await cara.client.look(invite, on: site) }
     }
 
+    func testSharingFromTheLibrary() async throws {
+        let ana = ClientPhone(routes, clock), source = UUID(), from = UUID()
+        func save(_ title: String, isDone: Bool = false) -> SharedOffer.Save {
+            SharedOffer.Save(id: source, item: ParsedItem(category: .idea, title: title, platform: .web), hasName: true, isDone: isDone)
+        }
+        let offer = SharedOffer([save("Red", isDone: true), save("Blue")])
+        let id = try await ana.client.share(offer, withDone: false, name: "Nails", style: CollectionStyle(.haveWant, .tried), myName: "Ana", on: site, startedFrom: from)
+        var shown = try await display(ana, id)
+        XCTAssertEqual(shown.posts.map(\.content.title), ["Red", "Blue"])
+        XCTAssertEqual(shown.style, CollectionStyle(.haveWant, .tried))
+        XCTAssertEqual(shown.startedFrom, from)
+        XCTAssertEqual(shown.posts.map(\.source), [source, source])
+        XCTAssertFalse(shown.posts.contains(where: \.isDone), "nobody said yes to that")
+
+        try await ana.client.add(offer, withDone: true, to: id)
+        shown = try await display(ana, id)
+        XCTAssertEqual(shown.posts.map(\.isDone), [false, false, true, false])
+        let entry = try await ana.entry(id)
+        XCTAssertTrue(entry.collection.saves(for: entry.access).allSatisfy { $0.doneAt == nil }, "when stays private")
+
+        try await ana.client.mark(shown.posts[2], done: false, in: id)
+        try await ana.client.mark(shown.posts[0], done: true, in: id)
+        try await ana.client.remove(shown.posts[1], from: id)
+        shown = try await display(ana, id)
+        XCTAssertEqual(shown.posts.map(\.isDone), [true, false, false])
+        XCTAssertEqual(shown.posts[0].doneBy?.isMe, true)
+    }
+
+    func testAllOfThemOrNone() async throws {
+        let ana = ClientPhone(routes, clock)
+        let many = SharedOffer((0..<150).map { SharedOffer.Save(id: UUID(), item: ParsedItem(category: .idea, title: "\($0)", platform: .web), hasName: true, isDone: false) })
+        let style = CollectionStyle(.list, .done)
+        let id = try await ana.client.share(many, withDone: false, name: "Many", style: style, myName: "Ana", on: site, startedFrom: nil)
+        do { try await ana.client.add(many, withDone: false, to: id); XCTFail("it worked") } catch { XCTAssertEqual(error as? SharedError, .full) }
+        let shown = try await display(ana, id)
+        XCTAssertEqual(shown.posts.count, 150)
+        let files = ana.files.count
+        ana.secrets.isLocked = true
+        do { _ = try await ana.client.share(many, withDone: false, name: "Many", style: style, myName: "Ana", on: site, startedFrom: nil); XCTFail("it worked") } catch {}
+        XCTAssertEqual(ana.files.count, files)
+    }
+
     func testSharingWaitsForAConnection() async throws {
         let ana = ClientPhone(routes, clock)
         let id = try await ana.client.start(name: "Nails", myName: "Ana", on: site)
