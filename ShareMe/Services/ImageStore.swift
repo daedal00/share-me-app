@@ -37,6 +37,8 @@ actor ImageStore {
     private var mapsRunning = 0
     private var mapsWaiting: [CheckedContinuation<Void, Never>] = []
     private static let maximumPixels = 1000
+    /// Encrypted whenever the phone is locked. Only what's on screen needs these files: alerts don't show pictures.
+    private static let writing: Data.WritingOptions = [.atomic, .completeFileProtection]
 
     /// NSCache may be used from any thread. Outside the actor, so a card that was on screen before shows its picture at once.
     nonisolated(unsafe) private static let pictures: NSCache<NSUUID, Picture> = {
@@ -62,9 +64,14 @@ actor ImageStore {
     /// The stored picture, or the one at `url`, which is then stored.
     func picture(for id: UUID, from url: URL?) async -> Picture? {
         if let picture = Self.cached(id) { return picture }
-        if let image = UIImage(contentsOfFile: file(id, "jpg").path) {
-            let ready = await image.byPreparingForDisplay() ?? image
-            return remember(ready, for: id)
+        let stored = file(id, "jpg")
+        if FileManager.default.fileExists(atPath: stored.path) {
+            // The phone was just locked. It's still there, so it isn't downloaded again.
+            guard let data = try? Data(contentsOf: stored) else { return nil }
+            if let image = UIImage(data: data) {
+                let ready = await image.byPreparingForDisplay() ?? image
+                return remember(ready, for: id)
+            }
         }
         return await fetch(id, from: url)
     }
@@ -94,7 +101,7 @@ actor ImageStore {
     /// didn't work. Not on the actor: it must be done before the item is saved.
     nonisolated func keep(_ picture: Data, for id: UUID) throws {
         makeFolder()
-        try picture.write(to: file(id, "jpg"), options: .atomic)
+        try picture.write(to: file(id, "jpg"), options: Self.writing)
     }
 
     nonisolated private func file(_ id: UUID, _ ending: String) -> URL { folder.appendingPathComponent("\(id.uuidString).\(ending)") }
@@ -103,7 +110,7 @@ actor ImageStore {
         guard let small = await PictureLoader.load(url, maximumPixels: Self.maximumPixels) else { return nil }
         let image = UIImage(cgImage: small)
         makeFolder()
-        try? image.jpegData(compressionQuality: 0.8)?.write(to: file(id, "jpg"), options: .atomic)
+        try? image.jpegData(compressionQuality: 0.8)?.write(to: file(id, "jpg"), options: Self.writing)
         // What was there may have been another picture.
         try? FileManager.default.removeItem(at: file(id, "tint"))
         return remember(image, for: id)
@@ -115,7 +122,7 @@ actor ImageStore {
         let deep = saved ?? image.cgImage.map(DeepColor.of) ?? .graphite
         if saved == nil {
             makeFolder()
-            try? deep.rawValue.write(to: file(id, "tint"), atomically: true, encoding: .utf8)
+            try? Data(deep.rawValue.utf8).write(to: file(id, "tint"), options: Self.writing)
         }
         let picture = Picture(image: image, deep: deep)
         let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 1
@@ -123,7 +130,20 @@ actor ImageStore {
         return picture
     }
 
-    nonisolated private func makeFolder() { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    nonisolated private func makeFolder() {
+        let files = FileManager.default
+        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+        #if !targetEnvironment(simulator)
+        // Older files get the same protection. The folder goes last: once it's done, so are they all.
+        let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
+        guard (try? files.attributesOfItem(atPath: folder.path))?[.protectionKey] as? FileProtectionType != .complete,
+              let old = try? files.contentsOfDirectory(atPath: folder.path) else { return }
+        do {
+            for name in old { try files.setAttributes(protection, ofItemAtPath: folder.appendingPathComponent(name).path) }
+            try files.setAttributes(protection, ofItemAtPath: folder.path)
+        } catch {}
+        #endif
+    }
 
     #if DEBUG
     /// "sample:orzo" is a drawing in the debug build, for screenshots. UI tests have no network to rely on.
@@ -160,7 +180,7 @@ actor ImageStore {
         defer { endTurn() }
         guard let image = await Self.snapshot(request) else { return nil }
         makeFolder()
-        try? image.pngData()?.write(to: file, options: .atomic)
+        try? image.pngData()?.write(to: file, options: Self.writing)
         Self.maps.setObject(image, forKey: request.name as NSString)
         return image
     }
