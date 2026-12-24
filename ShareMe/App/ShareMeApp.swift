@@ -13,6 +13,7 @@ struct ShareMeApp: App {
     @State private var instagram: InstagramInbox
     @State private var router: NotificationRouter
     @State private var suggestions: SuggestionStore
+    @State private var shared: SharedCollections
     @State private var library: Result<ModelContainer, Error>
 
     init() {
@@ -35,6 +36,7 @@ struct ShareMeApp: App {
         let deepReader = DeepReader(store: store)
         _suggestions = State(initialValue: SuggestionStore(store: store))
         _instagram = State(initialValue: InstagramInbox(store: store))
+        _shared = State(initialValue: SharedCollections(store: store))
         _store = State(initialValue: store)
         _deepReader = State(initialValue: deepReader)
         let saver = LibrarySaver()
@@ -49,7 +51,7 @@ struct ShareMeApp: App {
             Group {
                 switch library {
                 case .success(let container):
-                    RootView()
+                    RootView(shared: shared)
                         .modelContainer(container)
                 case .failure(let error):
                     LibraryUnavailableView(error: error) { library = Result { try LibraryStore.open() } }
@@ -70,6 +72,7 @@ struct ShareMeApp: App {
 
 /// Shows onboarding once, then the library, and imports new shares whenever the app comes to the foreground.
 struct RootView: View {
+    let shared: SharedCollections
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
     @Environment(InboxProcessor.self) private var processor
@@ -122,6 +125,7 @@ struct RootView: View {
                     await Features.shared.refresh()
                     DailyAlerts.refresh(in: context)
                     await suggestions.refresh()
+                    await shared.opened()
                 }
             case .inactive:
                 // The app can be closed from here without going to the background first.

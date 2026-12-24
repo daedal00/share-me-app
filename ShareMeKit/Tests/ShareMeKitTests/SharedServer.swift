@@ -40,21 +40,24 @@ final class SharedServer {
         state.isWaiting = true
     }
 
-    private struct Reply: Encodable {
+    struct Reply: Encodable {
         var run: String, keyNumber: Int, keys: Data?, after: Int, last: Int, hasMore: Bool, isFull: Bool, isWaiting: Bool, members: [SharedID]
         var changes: [SharedNumbered]
     }
 
     func page(for member: SharedID, after: Int, isFull: Bool = false, shuffled: Bool = false) throws -> SharedPage? {
+        try reply(for: member, after: after, isFull: isFull, shuffled: shuffled).map { try JSONDecoder().decode(SharedPage.self, from: JSONEncoder().encode($0)) }
+    }
+
+    func reply(for member: SharedID, after: Int, isFull: Bool = false, shuffled: Bool = false) -> Reply? {
         guard state.members.contains(member) else { return nil }
         let rest = state.slots.values.filter { $0.number > after }.sorted { $0.number < $1.number }
         var changes = Array(rest.prefix(pageSize))
         let hasMore = rest.count > changes.count
         let last = hasMore ? changes.last?.number ?? after : max(state.last, after)
         if shuffled { changes.shuffle() }
-        let reply = Reply(run: state.run, keyNumber: state.keyNumber, keys: state.keys[member], after: after, last: last, hasMore: hasMore, isFull: isFull,
-                          isWaiting: state.isWaiting, members: Array(state.members), changes: changes)
-        return try JSONDecoder().decode(SharedPage.self, from: JSONEncoder().encode(reply))
+        return Reply(run: state.run, keyNumber: state.keyNumber, keys: state.keys[member], after: after, last: last, hasMore: hasMore, isFull: isFull,
+                     isWaiting: state.isWaiting, members: Array(state.members), changes: changes)
     }
 
     /// Stops at the first record it won't take, so nothing later hides that it's missing. With a wrong key it takes none.

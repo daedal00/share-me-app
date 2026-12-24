@@ -145,27 +145,65 @@ public struct ItemDetails: Codable, Hashable, Sendable {
     public var place: PlaceDetails?
     public var product: ProductDetails?
     public var trip: TripDetails?
+    // For any interest
+    public var places: [PlaceDetails]
+    /// Short ones, like "Shape: almond".
+    public var facts: [String]
+    /// Yarn, books, exercises.
+    public var list: [String]
+    public var steps: [String]
 
     public init(recipe: RecipeDetails? = nil, place: PlaceDetails? = nil,
-                product: ProductDetails? = nil, trip: TripDetails? = nil) {
+                product: ProductDetails? = nil, trip: TripDetails? = nil,
+                places: [PlaceDetails] = [], facts: [String] = [], list: [String] = [], steps: [String] = []) {
         self.recipe = recipe
         self.place = place
         self.product = product
         self.trip = trip
+        self.places = places
+        self.facts = facts
+        self.list = list
+        self.steps = steps
     }
 
     public static let empty = ItemDetails()
 
+    private enum CodingKeys: String, CodingKey { case recipe, place, product, trip, places, facts, list, steps }
+
+    /// Part by part, so one that another version wrote differently doesn't lose the others.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        func value<T: Decodable>(_ key: CodingKeys) -> T? { try? container.decode(T.self, forKey: key) }
+        self.init(recipe: value(.recipe), place: value(.place), product: value(.product), trip: value(.trip),
+                  places: value(.places) ?? [], facts: value(.facts) ?? [], list: value(.list) ?? [], steps: value(.steps) ?? [])
+    }
+
+    /// Without the lists that are empty.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(recipe, forKey: .recipe)
+        try container.encodeIfPresent(place, forKey: .place)
+        try container.encodeIfPresent(product, forKey: .product)
+        try container.encodeIfPresent(trip, forKey: .trip)
+        if !places.isEmpty { try container.encode(places, forKey: .places) }
+        for (key, lines) in [(CodingKeys.facts, facts), (.list, list), (.steps, steps)] where !lines.isEmpty { try container.encode(lines, forKey: key) }
+    }
+
+    /// One number JSON can't hold would lose everything else, and older versions stored some.
+    private mutating func checkCoordinates() {
+        if let place { self.place?.setCoordinate(latitude: place.latitude, longitude: place.longitude) }
+        for (index, place) in places.enumerated() { places[index].setCoordinate(latitude: place.latitude, longitude: place.longitude) }
+    }
+
     public func encoded() -> Data? {
         var clean = self
-        // One number JSON can't hold would lose everything else here.
-        clean.place?.setCoordinate(latitude: place?.latitude, longitude: place?.longitude)
+        clean.checkCoordinates()
         return try? JSONEncoder().encode(clean)
     }
 
     public static func decode(_ data: Data?) -> ItemDetails {
         guard let data, var details = try? JSONDecoder().decode(ItemDetails.self, from: data) else { return .empty }
-        if let place = details.place { details.place?.setCoordinate(latitude: place.latitude, longitude: place.longitude) } // stored by an older version
+        details.checkCoordinates()
         return details
     }
 }
