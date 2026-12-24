@@ -538,6 +538,78 @@ final class ShareMeUITests: XCTestCase {
         snapshot("104-search-nothing")
     }
 
+    func testNothingAboutSharingWhileItIsOff() {
+        launch("-sampleCollections", "-sampleSharing", "-openInvite")
+        XCTAssertTrue(app.staticTexts["collectionDay"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["join"].exists)
+        let nails = button(beginning: "Collection: Nails")
+        reveal(nails)
+        XCTAssertFalse(app.buttons["joinWithInvite"].exists)
+        XCTAssertFalse(button(beginning: "Shared collection:").exists)
+        nails.tap()
+        XCTAssertTrue(app.buttons["Collection Options"].waitForExistence(timeout: 5))
+        app.buttons["Collection Options"].tap()
+        XCTAssertTrue(app.buttons["Delete Collection"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Share With Others"].exists)
+    }
+
+    func testSharingACollection() {
+        launch("-sampleCollections", "-sampleSharing", "-features", "sharedCollections=on")
+        let nails = button(beginning: "Collection: Nails")
+        reveal(nails)
+        nails.tap()
+        XCTAssertTrue(app.buttons["Collection Options"].waitForExistence(timeout: 5))
+        app.buttons["Collection Options"].tap()
+        app.buttons["Share With Others"].tap()
+        let share = app.buttons["shareAndInvite"], name = app.textFields["sharedNameField"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        XCTAssertFalse(share.isEnabled, "nobody is asked to go without a name")
+        let done = app.switches["shareDone"].firstMatch
+        revealInItem(done)
+        XCTAssertEqual(done.value as? String, "0", "what's ticked off stays private until they say so")
+        revealInItem(name)
+        name.tap()
+        name.typeText("Ana\n")
+        share.tap()
+        XCTAssertTrue(app.staticTexts["inviteLasts"].waitForExistence(timeout: 5))
+        XCTAssertTrue(field("inviteCard").label.contains("Ana invites you to"))
+        app.buttons["inviteDone"].tap()
+
+        // It opens, and Home has it once.
+        XCTAssertTrue(app.buttons["sharedPeople"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Tried it, you"].exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        reveal(button(beginning: "Shared collection: Nails,"))
+        XCTAssertFalse(button(beginning: "Collection: Nails").exists)
+    }
+
+    func testJoiningAndLeaving() {
+        launch("-showOnboarding", "-openInvite", "-features", "sharedCollections=on")
+        let name = app.textFields["sharedNameField"], join = app.buttons["join"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertFalse(join.isEnabled)
+        revealInItem(name)
+        name.tap()
+        name.typeText("Ben\n")
+        join.tap()
+        XCTAssertTrue(app.buttons["sharedPeople"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["sharedPeople"].label.contains("With Cara"))
+
+        app.buttons["Collection Options"].tap()
+        app.buttons["Save a Copy"].tap()
+        XCTAssertTrue(field("copySaved").waitForExistence(timeout: 5))
+        app.buttons["Collection Options"].tap()
+        app.buttons["Leave"].tap()
+        let keep = app.buttons["Save a Copy and Leave"].firstMatch
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        keep.tap()
+        // One copy, however often it's saved.
+        let copy = button(beginning: "Place: The café with the blue tiles")
+        reveal(copy)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Place: The café'")).count, 1)
+        XCTAssertFalse(button(beginning: "Shared collection:").exists)
+    }
+
     /// Everything at the top of Home about a collection whose day is near, until "Not Now".
     func testCollectionLeadsHomeWhenItsDayIsNear() {
         launch("-seedSampleData", "-sampleCollections")
@@ -1272,6 +1344,135 @@ final class ShareMeUITests: XCTestCase {
             }
             app.navigationBars.buttons.element(boundBy: 0).tap()
             XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
+        }
+    }
+
+    func testDesignSharingLight() { photographSharing("light") }
+    func testDesignSharingDark() { photographSharing("dark", "-forceDarkMode") }
+    func testDesignSharingLargeText() {
+        photographSharing("large", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
+    }
+
+    /// Starting to share, inviting, and what's in a shared collection.
+    private func photographSharing(_ mode: String, _ arguments: String...) {
+        func shoot(_ name: String) {
+            sleep(1)
+            snapshot("design-\(mode)-\(name)")
+        }
+        func goBack() { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        app.launchArguments = ["-uiTesting", "-sampleCollections", "-sampleSharing", "-clock", "17:04", "-features", "sharedCollections=on"] + arguments
+        app.launch()
+        XCTAssertTrue(app.staticTexts["collectionDay"].waitForExistence(timeout: 5))
+        let trip = button(beginning: "Shared collection: Highway 1")
+        reveal(trip)
+        shoot("70-home-shared")
+        trip.tap()
+        XCTAssertTrue(app.buttons["sharedPeople"].waitForExistence(timeout: 5))
+        sleep(2) // the map draws itself
+        shoot("71-shared-map")
+        app.swipeUp()
+        shoot("72-shared-map-below")
+        let bridge = button(beginning: "3. Bixby Bridge")
+        revealInItem(bridge)
+        bridge.tap()
+        XCTAssertTrue(app.buttons["sharedDone"].waitForExistence(timeout: 5))
+        shoot("73-shared-save")
+        goBack()
+        app.buttons["invite"].tap()
+        XCTAssertTrue(app.staticTexts["inviteLasts"].waitForExistence(timeout: 5))
+        shoot("74-invite")
+        app.buttons["inviteDone"].tap()
+        app.buttons["addToShared"].tap()
+        XCTAssertTrue(app.buttons["addChosenSaves"].waitForExistence(timeout: 5))
+        shoot("75-add-saves")
+        app.buttons["Cancel"].tap()
+        app.buttons["Collection Options"].tap()
+        app.buttons["People"].tap()
+        XCTAssertTrue(app.buttons["leaveShared"].waitForExistence(timeout: 5))
+        shoot("76-people")
+        app.buttons["Remove Cara"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+        shoot("77-remove-someone")
+        app.alerts.buttons["Cancel"].tap()
+        app.buttons["leaveShared"].tap()
+        XCTAssertTrue(button(beginning: "Save a Copy and Stop").waitForExistence(timeout: 5))
+        shoot("78-stop-sharing")
+
+        // Someone else's, with their pictures still hidden, and then a list.
+        for (name, picture) in [("Nails", "79-shared-pictures"), ("Dinners", "80-shared-list")] {
+            app.terminate()
+            app.launch()
+            let card = button(beginning: "Shared collection: \(name)")
+            reveal(card)
+            card.tap()
+            XCTAssertTrue(app.buttons["sharedPeople"].waitForExistence(timeout: 5))
+            shoot(picture)
+        }
+
+        app.terminate()
+        app.launch()
+        let mine = button(beginning: "Collection: Nails")
+        reveal(mine)
+        mine.tap()
+        XCTAssertTrue(app.buttons["Collection Options"].waitForExistence(timeout: 5))
+        app.buttons["Collection Options"].tap()
+        app.buttons["Share With Others"].tap()
+        XCTAssertTrue(app.buttons["shareAndInvite"].waitForExistence(timeout: 5))
+        shoot("81-share")
+        app.swipeUp()
+        shoot("82-share-below")
+    }
+
+    func testDesignJoiningLight() { photographJoining("light") }
+    func testDesignJoiningDark() { photographJoining("dark", "-forceDarkMode") }
+    func testDesignJoiningLargeText() {
+        photographJoining("large", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
+    }
+
+    /// Joining before anything else in the app has been seen, and every state a shared collection can be in.
+    private func photographJoining(_ mode: String, _ arguments: String...) {
+        func start(_ more: String...) {
+            app.launchArguments = ["-uiTesting", "-features", "sharedCollections=on"] + more + arguments
+            app.launch()
+        }
+        func shoot(_ name: String) {
+            sleep(1)
+            snapshot("design-\(mode)-\(name)")
+        }
+        start("-showOnboarding", "-openInvite")
+        XCTAssertTrue(field("inviteCard").waitForExistence(timeout: 5))
+        shoot("83-join")
+        start("-showOnboarding", "-openInvite", "-usedInvite")
+        XCTAssertTrue(app.staticTexts["joinProblem"].waitForExistence(timeout: 5))
+        shoot("84-invite-used")
+        start()
+        let join = app.buttons["joinWithInvite"]
+        XCTAssertTrue(join.waitForExistence(timeout: 5))
+        revealInItem(join)
+        join.tap()
+        XCTAssertTrue(field("inviteField").waitForExistence(timeout: 5))
+        shoot("85-paste-invite")
+        start("-sampleSharing", "-openShared", "-tooManyInvites")
+        XCTAssertTrue(app.buttons["invite"].waitForExistence(timeout: 5))
+        app.buttons["invite"].tap()
+        XCTAssertTrue(app.staticTexts["inviteProblem"].waitForExistence(timeout: 5))
+        shoot("86-too-many-invites")
+
+        let states = ["starting", "waiting", "stranger", "lateStranger", "newKeysLate", "offline", "unsent", "refused", "tooMany", "notFound", "stopped", "needsNew",
+                      "ended", "removed", "withoutKeys", "needsUpdate"]
+        for (index, state) in states.enumerated() {
+            start("-sampleSharing", "-openShared", "-sharingState", state)
+            let notice = field("sharedNotice")
+            XCTAssertTrue(notice.waitForExistence(timeout: 5), state)
+            revealInItem(notice)
+            shoot("\(87 + index)-state-\(state)")
+            guard ["stranger", "lateStranger"].contains(state) else { continue }
+            app.buttons["Collection Options"].tap()
+            app.buttons["People"].tap()
+            XCTAssertTrue(app.buttons["leaveShared"].waitForExistence(timeout: 5))
+            // Whoever just joined gets a day to say who they are.
+            XCTAssertEqual(app.buttons["Remove someone new"].exists, state == "lateStranger")
+            shoot("\(87 + index)-state-\(state)-people")
         }
     }
 
