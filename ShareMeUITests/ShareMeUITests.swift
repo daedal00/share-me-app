@@ -110,6 +110,26 @@ final class ShareMeUITests: XCTestCase {
         snapshot("31-share-sheet-recategorized")
     }
 
+    private static let largestText = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+
+    /// A build that lost its App Group says so: when the app opens, and in the share sheet, which never says "Saved".
+    func testWithoutAnAppGroupNothingLooksSaved() {
+        for (mode, size) in [("light", [String]()), ("large", Self.largestText)] {
+            app.launchArguments = ["-uiTesting", "-noAppGroup"] + size
+            app.launch()
+            XCTAssertTrue(app.alerts["Can’t Get Shares"].waitForExistence(timeout: 5))
+            sleep(1)
+            snapshot("120-sharing-broken-\(mode)")
+
+            app.launchArguments = ["-uiTesting", "-noAppGroup", "-previewShareSheet", "-onlyALink"] + size
+            app.launch()
+            XCTAssertTrue(app.staticTexts["Couldn’t Save"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.staticTexts["Saved"].exists)
+            sleep(1)
+            snapshot("121-share-no-group-\(mode)")
+        }
+    }
+
     private func shareOnlyALink(_ arguments: String...) -> XCUIElement {
         app.launchArguments = ["-uiTesting", "-previewShareSheet", "-onlyALink"] + arguments
         app.launch()

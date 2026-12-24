@@ -60,20 +60,47 @@ extension InboxEntry {
 public struct SharedInbox: Sendable {
     public let directory: URL
 
+    /// There's no App Group, so what one process writes the other never sees. Nothing can be saved here.
+    public let isMissing: Bool
+
+    public struct Missing: Error {}
+
     public init(directory: URL) {
-        self.directory = directory
+        self.init(directory: directory, isMissing: false)
     }
 
-    /// The inbox inside an App Group container, or a local fallback (Simulator without entitlements, tests).
+    private init(directory: URL, isMissing: Bool) {
+        self.directory = directory
+        self.isMissing = isMissing
+    }
+
+    /// The inbox inside the App Group container. Without one it's `isMissing`, and still reads what's in this
+    /// process's own folder, where shares went before.
     public static func forAppGroup(_ identifier: String?) -> SharedInbox {
-        let fm = FileManager.default
+        var shared: URL?
         #if os(iOS) || os(macOS)
-        if let identifier, let container = fm.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
-            return SharedInbox(directory: container.appendingPathComponent("Inbox", isDirectory: true))
-        }
+        shared = identifier.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
         #endif
-        let fallback = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
-        return SharedInbox(directory: fallback.appendingPathComponent("ShareMeInbox", isDirectory: true))
+        return open(shared: shared?.appendingPathComponent("Inbox", isDirectory: true), own: ownFolder)
+    }
+
+    /// A folder only this process can read.
+    public static var ownFolder: URL {
+        let fm = FileManager.default
+        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
+        return support.appendingPathComponent("ShareMeInbox", isDirectory: true)
+    }
+
+    /// Shares left in `own` move to the shared folder, where the app finds them.
+    static func open(shared: URL?, own: URL) -> SharedInbox {
+        guard let shared else { return SharedInbox(directory: own, isMissing: true) }
+        let fm = FileManager.default
+        // Pictures first: an entry is never there without its own. What can't be moved stays for the next time.
+        let left = ((try? fm.contentsOfDirectory(at: own, includingPropertiesForKeys: nil)) ?? [])
+            .sorted { $0.pathExtension == "jpg" && $1.pathExtension != "jpg" }
+        if !left.isEmpty { try? fm.createDirectory(at: shared, withIntermediateDirectories: true) }
+        for file in left { try? fm.moveItem(at: file, to: shared.appendingPathComponent(file.lastPathComponent)) }
+        return SharedInbox(directory: shared)
     }
 
     private var encoder: JSONEncoder { JSONEncoder() }
@@ -86,6 +113,7 @@ public struct SharedInbox: Sendable {
     /// The picture goes first: until the entry is there too, nobody looks for it. Saving an entry again without
     /// its picture leaves that as it is.
     public func save(_ entry: InboxEntry, picture: Data? = nil) throws {
+        if isMissing { throw Missing() }
         if let picture { try write(picture, to: pictureURL(for: entry.id)) }
         do { try write(encoder.encode(entry), to: fileURL(for: entry.id)) } catch {
             if picture != nil { try? FileManager.default.removeItem(at: pictureURL(for: entry.id)) }

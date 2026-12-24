@@ -93,6 +93,14 @@ final class ShareModelTests: XCTestCase {
         XCTAssertEqual(inbox.entries().first?.parsed?.details.recipe?.ingredients.count, 2)
     }
 
+    func testMissingAppGroupNeverSaysSaved() async {
+        let inbox = SharedInbox.forAppGroup(nil)
+        let model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web))
+        await model.save(input)
+        XCTAssertEqual(model.phase, .unsaved)
+        inbox.entries().forEach { inbox.remove($0.id) }
+    }
+
     // MARK: Pictures
 
     func testPictureWithoutWordsIsSaved() async throws {

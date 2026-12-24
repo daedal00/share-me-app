@@ -22,11 +22,9 @@ struct ShareSheetView: View {
         NavigationStack {
             Group {
                 if model.phase == .failed {
-                    ContentUnavailableView("Nothing to Save", systemImage: "exclamationmark.triangle",
-                                           description: Text("\(AppInfo.name) couldn’t find a link, text or a picture it can open in what was shared."))
-                        .navigationTitle(AppInfo.name)
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.cancel() } } }
+                    problem("Nothing to Save", "\(AppInfo.name) couldn’t find a link, text or a picture it can open in what was shared.")
+                } else if model.phase == .unsaved {
+                    problem("Couldn’t Save", "\(AppInfo.name) can’t receive shares right now. Open \(AppInfo.name) and add it there instead.")
                 } else {
                     sheet
                 }
@@ -49,6 +47,13 @@ struct ShareSheetView: View {
                 if loaded == nil { failed = url }
             }
         }
+    }
+
+    private func problem(_ title: String, _ message: String) -> some View {
+        ContentUnavailableView(title, systemImage: "exclamationmark.triangle", description: Text(message))
+            .navigationTitle(AppInfo.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.cancel() } } }
     }
 
     private var sheet: some View {

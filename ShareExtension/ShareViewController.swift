@@ -43,7 +43,10 @@ final class ShareModel {
     enum Phase: Equatable {
         case reading
         case saved
+        /// There was nothing here to save.
         case failed
+        /// There was, and it couldn't be saved.
+        case unsaved
     }
 
     var phase: Phase = .reading
@@ -100,7 +103,7 @@ final class ShareModel {
                 guard !isFinished else { return }
                 // Reading takes a while and a lot of memory. Whatever happens then, the picture is safe.
                 guard store(shared.input, picture: picture) else {
-                    phase = .failed
+                    phase = .unsaved
                     return
                 }
             }
@@ -133,8 +136,12 @@ final class ShareModel {
     func save(_ input: ShareInput, picture: Data? = nil) async {
         guard !isFinished else { return }
         // 1. Save the raw share immediately: nothing is lost even if parsing is slow or fails.
-        guard input.url != nil || !(input.text ?? "").isEmpty || picture != nil || entry != nil, store(input, picture: picture) else {
+        guard input.url != nil || !(input.text ?? "").isEmpty || picture != nil || entry != nil else {
             phase = .failed
+            return
+        }
+        guard store(input, picture: picture) else {
+            phase = .unsaved
             return
         }
 

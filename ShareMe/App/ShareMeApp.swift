@@ -91,6 +91,8 @@ struct RootView: View {
     @Environment(SuggestionStore.self) private var suggestions
     @Environment(NotificationRouter.self) private var router
     @State private var sharePreview: ShareModel? = SharePreview.fromLaunchArguments()
+    // The share sheet's preview says it itself.
+    @State private var sharingIsBroken = AppConfig.inbox.isMissing && !AppConfig.hasArgument("-previewShareSheet")
     @State private var onboarding = AppConfig.isUITesting ? AppConfig.hasArgument("-showOnboarding") : !AppConfig.onboardingDone
 
     var body: some View {
@@ -123,6 +125,11 @@ struct RootView: View {
         }
         .sheet(item: $sharePreview) { model in
             ShareSheetView(model: model)
+        }
+        .alert("Can’t Get Shares", isPresented: $sharingIsBroken) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("\(AppInfo.name) can’t receive what you share from other apps. Add links and pictures here instead, and check for an update.")
         }
         .alert("Couldn’t Save", isPresented: Binding(get: { saver.showsProblem }, set: { saver.showsProblem = $0 })) {
             Button("OK", role: .cancel) {}

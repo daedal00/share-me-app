@@ -10,7 +10,13 @@ enum AppConfig {
         appGroupIdentifier.flatMap(UserDefaults.init(suiteName:)) ?? .standard
     }
 
-    static var inbox: SharedInbox { .forAppGroup(appGroupIdentifier) }
+    static var inbox: SharedInbox {
+        #if DEBUG
+        // Test builds are unsigned, so they have no App Group. `-noAppGroup` shows what a real build does then.
+        if isUITesting, !hasArgument("-noAppGroup") { return SharedInbox(directory: SharedInbox.ownFolder) }
+        #endif
+        return .forAppGroup(appGroupIdentifier)
+    }
 
     /// Nothing is kept between launches, and nobody is asked anything.
     static var isUITesting: Bool { hasArgument("-uiTesting") || isHostingUnitTests }
