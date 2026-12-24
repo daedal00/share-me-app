@@ -187,7 +187,7 @@ public struct SharedContent: Codable, Equatable, Sendable {
         result.title = SharedLimit.oneLine(title, FieldLimit.name)
         result.summary = summary.map(SharedLimit.paragraph)
         result.author = name(author)
-        result.url = link(url).flatMap { link(ShareInput.stripTracking($0.withoutInviteSecret)) }
+        result.url = link(url).flatMap { SharedLink.cleaned(ShareInput.stripTracking($0.withoutInviteSecret)).flatMap(link) }
         // Only the link says where something is from.
         result.platform = SourcePlatform.detect(from: result.url)
         result.imageURL = link(imageURL).flatMap { Self.isKnownPictureHost($0) ? $0 : nil }

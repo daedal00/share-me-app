@@ -38,6 +38,9 @@ public struct SharedOffer: Equatable, Sendable {
         public let hasMore: Bool
         /// They said yes to that.
         public let isWhole: Bool
+        public var hasLink: Bool { content.url != nil }
+        /// The link may open something that's only for this person, so they should look at it first.
+        public var hasDoubtfulLink: Bool { content.url.map { SharedLink.isDoubtful($0) } ?? false }
     }
 
     public let parts: [Part]
@@ -60,6 +63,12 @@ public struct SharedOffer: Equatable, Sendable {
         parts = Array(fitting.prefix(max(room, 0)))
         onlyPhotos = saves.count - named.count
         leftOut = named.count - parts.count
+    }
+
+    /// The links to check first, then those with something to decide.
+    public var inOrderOfCare: [Part] {
+        let links = parts.filter(\.hasDoubtfulLink), others = parts.filter { !$0.hasDoubtfulLink }
+        return links + others.filter(\.hasMore) + others.filter { !$0.hasMore }
     }
 
     public static var most: Int { SharedLimit.saves }

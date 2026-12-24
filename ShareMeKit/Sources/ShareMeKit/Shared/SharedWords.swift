@@ -124,6 +124,12 @@ public enum SharedWords {
     }
 
     /// What doesn't go, and why.
+    /// Nil when no link needs a second look.
+    public static func doubtfulLinks(_ offer: SharedOffer) -> String? {
+        let count = offer.parts.filter(\.hasDoubtfulLink).count
+        return count == 0 ? nil : count == 1 ? "One link may be meant only for you. Check it first." : "\(count) links may be meant only for you. Check them first."
+    }
+
     public static func notSent(_ offer: SharedOffer) -> [String] {
         var lines: [String] = []
         if offer.onlyPhotos > 0 { lines.append(offer.onlyPhotos == 1 ? "1 photo without a name stays with you." : "\(offer.onlyPhotos) photos without names stay with you.") }

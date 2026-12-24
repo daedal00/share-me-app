@@ -1,0 +1,101 @@
+import Foundation
+
+/// A link before others get it: without what lets someone in or says who shared it.
+enum SharedLink {
+    private static let tracking: Set<String> = ["gclid", "gbraid", "wbraid", "dclid", "msclkid", "yclid", "twclid", "ttclid", "mc_cid", "mc_eid", "mkt_tok", "_ga", "_gl",
+                                                "_hsenc", "_hsmi", "vero_id", "oly_enc_id", "ref_src", "ref_url", "mibextid", "rdid", "xmt", "usp"]
+    /// Whole words of a name: `auth` and `x-auth`, but not `author`.
+    private static let secrets: Set<String> = ["key", "apikey", "token", "auth", "authorization", "oauth", "jwt", "password", "passwd", "passcode", "pass", "pwd", "pw", "secret",
+                                               "session", "sess", "sig", "signature", "credential", "credentials", "otp", "csrf", "xsrf"]
+    /// Written in one word with something else, like `accesstoken` or `sessionid`.
+    private static let secretEnds = ["token", "password", "secret", "apikey", "authkey", "accesskey", "signature", "sessionid", "sessid"]
+    /// Often fine, and sometimes personal.
+    private static let doubtful: Set<String> = ["code", "sid", "pin", "hash", "ticket", "invite", "invitation", "email", "mail", "user", "userid", "uid", "phone", "booking",
+                                                "order", "orderid", "confirmation", "reservation", "guest", "account", "member", "resourcekey", "magic"]
+    /// What follows these in an address belongs to one person, or lets them in.
+    private static let doubtfulPaths: Set<String> = ["reset", "verify", "confirm", "confirmation", "token", "invite", "invitation", "magic", "login", "signin", "auth", "session", "unsubscribe",
+                                                     "manage", "booking", "bookings", "reservation", "reservations", "order", "orders", "account", "ticket", "tickets", "invoice", "invoices"]
+
+    /// Nil if it can't be taken apart, because then nobody knows what's in it.
+    static func cleaned(_ url: URL, depth: Int = 0) -> URL? {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        (parts.user, parts.password) = (nil, nil)
+        parts.percentEncodedQuery = parts.percentEncodedQuery.flatMap { cleaned($0, depth) }
+        // Some sites put the same things after the #.
+        parts.percentEncodedFragment = parts.percentEncodedFragment.flatMap { cleaned(fragment: $0, depth) }
+        // Written behind the page by some servers: `/cart;jsessionid=…`.
+        parts.percentEncodedPath = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false).map(withoutSession).joined(separator: "/")
+        return parts.url
+    }
+
+    /// Everything that stays is left as it's written, so the link goes on working.
+    private static func cleaned(_ query: String, _ depth: Int) -> String? {
+        let kept = query.split(separator: "&").compactMap { item -> String? in
+            guard let equals = item.firstIndex(of: "=") else { return String(item) }
+            let name = String(item[..<equals])
+            if isSecret(name) || isTracking(name) { return nil }
+            // A link in a link.
+            guard depth < 3, let text = item[item.index(after: equals)...].removingPercentEncoding, let link = URL(string: text), ShareInput.isWebLink(link) else { return String(item) }
+            guard let safe = cleaned(link, depth: depth + 1) else { return nil }
+            return safe == link ? String(item) : item[...equals] + (safe.absoluteString.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "")
+        }
+        return kept.isEmpty ? nil : kept.joined(separator: "&")
+    }
+
+    /// `auth=…`, or `/path?auth=…` in apps that keep their own addresses there.
+    private static func cleaned(fragment: String, _ depth: Int) -> String? {
+        guard fragment.contains("=") else { return fragment }
+        guard let mark = fragment.lastIndex(of: "?") else { return cleaned(fragment, depth) }
+        return fragment[..<mark] + (cleaned(String(fragment[fragment.index(after: mark)...]), depth).map { "?" + $0 } ?? "")
+    }
+
+    private static func withoutSession(_ piece: Substring) -> Substring {
+        piece.range(of: ";jsessionid=", options: .caseInsensitive).map { piece[..<$0.lowerBound] } ?? piece
+    }
+
+    /// Whether something in it may be meant for one person only. The person looks at those links before they go.
+    static func isDoubtful(_ url: URL, depth: Int = 0) -> Bool {
+        guard !PostIdentity.namesPost(url), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        let path = parts.path.split(separator: "/").map(String.init)
+        for (index, piece) in path.enumerated() where looksRandom(piece) || (index > 0 && !words(path[index - 1]).isDisjoint(with: doubtfulPaths)) { return true }
+        for item in parts.queryItems ?? [] {
+            let value = item.value ?? ""
+            if !words(item.name).isDisjoint(with: doubtful) || looksRandom(value) || value.contains("@") { return true }
+            if depth < 3, let link = URL(string: value), ShareInput.isWebLink(link), isDoubtful(link, depth: depth + 1) { return true }
+        }
+        return parts.fragment.map { looksRandom($0) || $0.contains("@") } ?? false
+    }
+
+    private static func isTracking(_ name: String) -> Bool { name.lowercased().hasPrefix("utm_") || tracking.contains(name.lowercased()) }
+
+    private static func isSecret(_ name: String) -> Bool {
+        let name = (name.removingPercentEncoding ?? name)
+        // This one only opens a file for those who have its link anyway.
+        guard name.lowercased() != "resourcekey" else { return false }
+        return !words(name).isDisjoint(with: secrets) || secretEnds.contains(where: words(name, inParts: false).joined().hasSuffix)
+    }
+
+    /// `X-Amz-Signature`, `accessToken` and `user[key]` in words.
+    private static func words(_ name: String, inParts: Bool = true) -> Set<String> {
+        var words = [""], wasSmall = false
+        for letter in name {
+            if !letter.isLetter && !letter.isNumber { if inParts { words.append("") } } else {
+                if inParts, letter.isUppercase, wasSmall { words.append("") }
+                words[words.count - 1].append(contentsOf: letter.lowercased())
+            }
+            wasSmall = letter.isLowercase
+        }
+        return Set(words.filter { !$0.isEmpty })
+    }
+
+    /// Long, and not made of words: `b7Qx9…`, or an ID in groups of digits and letters.
+    private static func looksRandom(_ text: String) -> Bool {
+        let pieces = text.split { !$0.isLetter && !$0.isNumber }
+        func isMixed(_ piece: Substring) -> Bool {
+            piece.contains(where: \.isNumber) && piece.contains(where: \.isLetter) || (piece.dropFirst().contains(where: \.isUppercase) && piece.contains(where: \.isLowercase))
+        }
+        return pieces.contains { $0.count >= 16 && isMixed($0) || $0.count >= 30 } || pieces.filter { $0.count >= 4 && isMixed($0) }.reduce(0) { $0 + $1.count } >= 20
+    }
+
+    private static let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+}

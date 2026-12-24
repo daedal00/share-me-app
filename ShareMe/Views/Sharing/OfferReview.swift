@@ -5,14 +5,14 @@ import ShareMeKit
 struct OfferReview: View {
     let saves: [SharedOffer.Save]
     let offer: SharedOffer
-    /// The pictures and texts of one's own that go with their details.
+    /// The saves that go with one's own words.
     @Binding var whole: Set<UUID>
 
     var body: some View {
-        // Those with something to decide come first.
-        let parts = offer.parts.filter(\.hasMore) + offer.parts.filter { !$0.hasMore }
+        let parts = offer.inOrderOfCare
         VStack(alignment: .leading, spacing: 14) {
             ForEach(SharedWords.sent(offer), id: \.self) { Text($0) }
+            if let check = SharedWords.doubtfulLinks(offer) { Text(check).font(.headline) }
             VStack(spacing: 0) { ForEach(parts.prefix(3)) { OfferedRow(part: $0, saves: saves, whole: $whole) } }
             if parts.count > 3 {
                 NavigationLink { OfferedList(saves: saves, ids: parts.map(\.id), whole: $whole) } label: { OptionLabel(text: "See All \(parts.count) Saves", symbol: "list.bullet") }
@@ -30,6 +30,12 @@ private struct OfferedRow: View {
     let saves: [SharedOffer.Save]
     @Binding var whole: Set<UUID>
 
+    private var hint: String {
+        if part.hasDoubtfulLink { return "Check the link" }
+        if part.isWhole { return "See what goes" }
+        return part.hasLink ? "Without the text" : "Only the name goes"
+    }
+
     var body: some View {
         NavigationLink {
             if let save = saves.first(where: { $0.id == part.id }) { OfferedSave(save: save, whole: $whole) }
@@ -38,7 +44,7 @@ private struct OfferedRow: View {
                 OfferedPicture(part: part)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(part.content.title).font(.headline).foregroundStyle(Color.ink).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
-                    Text(part.isWhole ? "See what goes" : "Only the name goes").font(.subheadline).foregroundStyle(Color.inkSecondary)
+                    Text(hint).font(.subheadline).foregroundStyle(Color.inkSecondary)
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
@@ -87,6 +93,7 @@ private struct OfferedSave: View {
             if let part = SharedOffer([save], whole: whole).parts.first {
                 VStack(alignment: .leading, spacing: 0) {
                     if part.hasMore { choice(part) }
+                    if part.hasDoubtfulLink { LinkCheck().padding(.top, part.hasMore ? 16 : 0) }
                     if part.content.imageURL != nil { OfferedPicture(part: part).padding(.top, 16) }
                     ForEach(Array(part.content.shown.enumerated()), id: \.offset) { _, shown in
                         PageSection(shown.title) {
@@ -110,11 +117,24 @@ private struct OfferedSave: View {
         let isWhole: Binding<Bool> = Binding { whole.contains(save.id) } set: { if $0 { whole.insert(save.id) } else { whole.remove(save.id) } }
         return VStack(alignment: .leading, spacing: 6) {
             Toggle("Share the details too", isOn: isWhole).switchStyle().accessibilityIdentifier("shareDetails")
-            Text(part.isWhole ? "They get everything below. It comes from your own picture or text, so read it first." : "This comes from your own picture or text, so only the name goes. Turn it on to see what else could.")
+            Text(about(part))
                 .font(.footnote)
                 .foregroundStyle(Color.inkSecondary)
         }
     }
+}
+
+private struct LinkCheck: View {
+    var body: some View {
+        Text("Check the link below. It may open something that’s only for you, like an order or an account. If so, don’t share this one.")
+            .accessibilityIdentifier("checkLink")
+    }
+}
+
+private func about(_ part: SharedOffer.Part) -> String {
+    if part.isWhole { return "They get everything below. Some of it may be your own words, so read it first." }
+    let what = part.hasLink ? "Some of the text may be your own, so only the name, link and picture go." : "This comes from your own picture or text, so only the name goes."
+    return what + " Turn it on to see what else could."
 }
 
 /// Before saves go into a collection that's shared already.

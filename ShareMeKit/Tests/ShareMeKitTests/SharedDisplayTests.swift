@@ -352,6 +352,47 @@ final class SharedOfferTests: XCTestCase {
         XCTAssertEqual(SharedWords.sent(SharedOffer([])), [])
     }
 
+    /// What lets someone in never goes, and what a page needs stays.
+    func testLinksAreCleaned() throws {
+        func sent(_ link: String) throws -> URL? { SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: try XCTUnwrap(URL(string: link), link))).url }
+        for (link, expected) in [
+            ("https://shop.example/orders/1187?key=TOKENCANARY&utm_source=x#auth=FRAGCANARY", "https://shop.example/orders/1187"),
+            ("https://user:PASSCANARY@host.example/a", "https://host.example/a"), ("https://user@host.example/a", "https://host.example/a"),
+            ("https://docs.example/d/1/edit?usp=sharing&authkey=TOKENCANARY", "https://docs.example/d/1/edit"),
+            ("https://a.example/?id=7&accessToken=CANARY&X-Amz-Signature=CANARY&PHPSESSID=CANARY&user%5Bpassword%5D=CANARY", "https://a.example/?id=7"),
+            ("https://a.example/#/cart?session=CANARY&tab=2", "https://a.example/#/cart?tab=2"), ("https://a.example/cart;jsessionid=CANARY/b?x=1", "https://a.example/cart/b?x=1"),
+            ("https://l.example/?u=https%3A%2F%2Fme%3ACANARY%40a.example%2Fb%3Ftoken%3DCANARY%26c%3D1&n=2", "https://l.example/?u=https%3A%2F%2Fa.example%2Fb%3Fc%3D1&n=2"),
+            ("https://a.example/?gclid=1&UTM_Whatever=2&page=3", "https://a.example/?page=3"),
+        ] {
+            let url = try XCTUnwrap(sent(link))
+            XCTAssertEqual(url.absoluteString, expected)
+            XCTAssertEqual(try sent(expected), url, "nothing more to take out")
+        }
+        for link in ["https://www.youtube.com/watch?v=jNQXAC9IVRw&t=30s", "https://shop.example/p/linen-jacket?variant=4021&sku=AB-12&color=dark%20red&q=a+b", "https://a.example/?author=1&keyword=b&monkey=c&keys",
+                     "https://maps.example.com/?q=Cafe&ll=40.1,-73.9", "https://a.example/news/2024/05/01/best-ramen-in-town?id=12#comments", "https://example.com/a%2Fb?c=%26&d"] {
+            XCTAssertEqual(try sent(link)?.absoluteString, link)
+        }
+    }
+
+    /// The person is asked to look at the links that may be theirs alone.
+    func testLinksThatMayBePersonalAreSaidSo() throws {
+        func isDoubtful(_ link: String) throws -> Bool { try XCTUnwrap(SharedOffer([save("A", url: link)]).parts.first).hasDoubtfulLink }
+        for link in ["https://x.example/reset/TOKENCANARY", "https://shop.example/orders/1187", "https://a.example/?email=dana@mail.example", "https://a.example/?code=1234", "https://a.example/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms",
+                     "https://a.example/v/3f2504e0-4f89-11d3-9a0c-0305e82c3301", "https://a.example/#Zm9vYmFyMTIzNDU2Nzg5", "https://hotel.example/manage/QX7", "https://drive.example/?resourcekey=0-abc", "https://l.example/?u=https%3A%2F%2Fa.example%2Freset%2Fabc"] {
+            XCTAssertTrue(try isDoubtful(link), link)
+        }
+        for link in ["https://www.youtube.com/watch?v=jNQXAC9IVRw", "https://www.instagram.com/p/C4abcDEFghijKLMNOP/", "https://a.example/recipes/best-lemon-orzo-dinner-in-25-minutes", "https://shop.example/p/jacket?variant=40211234567&sku=AB-12",
+                     "https://a.example/news/2024/05/01/ramen#comments", "https://example.com"] {
+            XCTAssertFalse(try isDoubtful(link), link)
+        }
+        let order = SharedOffer([save("B", url: "https://x.example/b"), save("Own", summary: "words"), save("A", url: "https://x.example/reset/abc")]).inOrderOfCare
+        XCTAssertEqual(order.map(\.content.title), ["A", "Own", "B"])
+        let offer = SharedOffer([save("A", url: "https://x.example/reset/abc"), save("B", url: "https://x.example/b")])
+        XCTAssertEqual(SharedWords.doubtfulLinks(offer), "One link may be meant only for you. Check it first.")
+        XCTAssertNil(SharedWords.doubtfulLinks(SharedOffer([save("B", url: "https://x.example/b")])))
+        XCTAssertTrue(offer.parts[0].content.shown.contains(SharedContent.Shown(title: "Link", lines: ["https://x.example/reset/abc"])), "the whole of it")
+    }
+
     /// Whatever is sent can be read on screen first.
     func testEverythingSentIsShown() throws {
         let place = PlaceDetails(name: "Pier", address: "1 Main St", city: "Lisbon", kind: "Café", latitude: 38.25, longitude: -9.5)

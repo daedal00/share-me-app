@@ -47,11 +47,12 @@ public struct ShareInput: Codable, Hashable, Sendable {
     }
 
     static func stripTracking(_ url: URL) -> URL {
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false), let items = components.queryItems else { return url }
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false), let items = components.percentEncodedQueryItems else { return url }
         let tracking: Set<String> = ["igsh", "igshid", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
                                      "si", "fbclid", "_r", "_t", "is_from_webapp", "sender_device", "share_app_id", "feature"]
         let kept = items.filter { !tracking.contains($0.name.lowercased()) }
-        components.queryItems = kept.isEmpty ? nil : kept
+        guard kept.count < items.count else { return url }
+        components.percentEncodedQueryItems = kept.isEmpty ? nil : kept
         return components.url ?? url
     }
 }
