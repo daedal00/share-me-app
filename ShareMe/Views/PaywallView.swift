@@ -2,9 +2,9 @@ import SwiftData
 import SwiftUI
 import ShareMeKit
 
-/// Why the paywall opened, so it can lead with what the person was trying to do. `saves` is the one time it opens by itself.
+/// Why the paywall opened, so it can lead with what the person was trying to do.
 enum PaywallReason: String, Identifiable {
-    case saves, settings, groceries, scaling, deepRead, suggestions
+    case settings, groceries, scaling, deepRead, suggestions
 
     var id: String { rawValue }
 
@@ -14,11 +14,7 @@ enum PaywallReason: String, Identifiable {
         case .scaling: return "Cook for any number"
         case .deepRead: return "Read more of what you save"
         case .suggestions: return "Just your saves"
-        case .saves, .settings:
-            switch AppConfig.interests.first {
-            case .recipe: return "Cook what you save"
-            case nil, .place, .product, .trip, .idea: return "Get more from what you save"
-            }
+        case .settings: return "Extras for recipes"
         }
     }
 }
@@ -99,10 +95,6 @@ struct PaywallView: View {
                 }
             }
             .task { await store.loadProducts() }
-            .onAppear {
-                // Seen after the fifth save, so it needn't come up by itself any more.
-                if AppConfig.savesMade >= SalesMoment.saves, !store.offers.isEmpty { AppConfig.salesScreenShown = true }
-            }
             .storeMessage(store)
         }
     }
@@ -118,7 +110,7 @@ struct PaywallView: View {
                 // What they tapped goes first.
                 ForEach(features.filter { $0.reason == reason } + features.filter { $0.reason != reason }) { TipRow(title: $0.title, detail: $0.detail) }
             }
-        case .saves, .settings, .groceries, .scaling:
+        case .settings, .groceries, .scaling:
             VStack(alignment: .leading, spacing: 14) {
                 let showsList = reason != .scaling && Features.isOn(.groceries)
                 if !typeSize.isAccessibilitySize { if showsList { GroceryExample() } else { ScalingExample() } }

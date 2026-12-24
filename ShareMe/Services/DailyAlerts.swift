@@ -70,7 +70,7 @@ enum DailyAlerts {
         guard isOn, let library = Library(context) else { return }
         var offered = DailyPick.kept(AppConfig.dailyOffers)
         let content: UNMutableNotificationContent
-        if let choice = DailyPick.another(from: library.candidates, leavingOut: library.leftOut, offered: offered), let found = library.content(for: choice) {
+        if let choice = DailyPick.another(from: library.candidates, cooks: AppConfig.cooks, leavingOut: library.leftOut, offered: offered), let found = library.content(for: choice) {
             offered.append(DailyPick.Offer(id: choice.id, date: choice.date, isAnswer: true))
             content = found
         } else {
@@ -109,8 +109,8 @@ private struct Library {
     private let items: [UUID: Item]
 
     init?(_ context: ModelContext) {
-        guard let all = try? context.fetch(FetchDescriptor<Item>()) else { return nil }
-        candidates = all.map(\.candidate)
+        guard let all = try? context.saves() else { return nil }
+        candidates = all.candidates
         leftOut = Set(all.filter { item in
             item.status == .pending || item.id == UndoableDelete.pendingID
                 || !DailyPick.isRecognizable(isLinkOnly: item.isLinkOnly || DailyPick.isUnnamedPicture(title: item.title, text: item.rawText),
@@ -120,7 +120,7 @@ private struct Library {
     }
 
     func plan(offered: [DailyPick.Offer]) -> [DailyPick.Choice] {
-        DailyPick.plan(from: candidates, leavingOut: leftOut, at: AppConfig.dailyPickTime, offered: offered,
+        DailyPick.plan(from: candidates, cooks: AppConfig.cooks, leavingOut: leftOut, at: AppConfig.dailyPickTime, offered: offered,
                        hasWeekly: AppConfig.weeklyReminder && Features.isOn(.weeklyReminder), weeklyCameToday: Reminders.weeklyCameToday,
                        reminders: AppConfig.remindersDue, now: AppConfig.now)
     }

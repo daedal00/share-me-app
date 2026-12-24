@@ -225,7 +225,7 @@ final class LibraryStoreTests: XCTestCase {
         ])
         XCTAssertEqual(fields("GroceryEntry"), ["createdAt", "id", "isChecked", "recipeID", "recipeTitle", "text"])
         XCTAssertEqual(fields("ItemCollection"), [
-            "companion", "createdAt", "dateRaw", "doneWordRaw", "id", "items", "name", "remindAt", "restingUntil", "stopOrder", "viewRaw",
+            "companion", "createdAt", "dateRaw", "doneWordRaw", "id", "items", "keepsOwnTicks", "name", "remindAt", "restingUntil", "stopOrder", "viewRaw",
         ])
     }
 }

@@ -76,13 +76,80 @@ final class CollectionTicksTests: XCTestCase {
         XCTAssertFalse(yuna.isDone(in: cards))
     }
 
+    /// Shown another way, "Have it" becomes "Been there", which would be true everywhere.
+    func testUntickingAfterTheSwitchSaysNothingAboutTheSaveElsewhere() {
+        let mine = item("Mine"), done = item("Done"), both = item("Both")
+        let list = collection("Cards", .have, [mine, done, both]), other = collection("Other", .been, [done, both])
+        for item in [mine, both] { item.markDone(true, in: list) }
+        for item in [done, both] { item.markDone(true) }
+        for style in [CollectionStyle(.map, .been), CollectionStyle(.looks, .tried)] {
+            list.style = style
+            for item in [mine, done, both] {
+                XCTAssertTrue(item.isDone(in: list), item.title)
+                item.markDone(false, in: list)
+                XCTAssertFalse(item.isDone(in: list), item.title)
+                item.markDone(true, in: list)
+            }
+            for item in [mine, done, both] { item.markDone(false, in: list) }
+            XCTAssertEqual([mine, done, both].map(\.isDone), [false, true, true])
+            XCTAssertTrue(done.isDone(in: other))
+            for item in [mine, done, both] { item.markDone(true, in: list) }
+        }
+        XCTAssertFalse(mine.isDone)
+    }
+
+    /// A packing list ticked off as such, then shown as a map: only the tick it had is its own.
+    func testAPlainListShownAsAMap() {
+        let cafe = item("Café Quill"), park = item("Park")
+        let trip = collection("Lisbon", .done, [cafe, park])
+        cafe.markDone(true, in: trip)
+        cafe.markDone(true)
+        trip.style = CollectionStyle(.map, .been)
+        cafe.markDone(false, in: trip)
+        XCTAssertFalse(cafe.isDone(in: trip))
+        XCTAssertTrue(cafe.isDone)
+        park.markDone(true, in: trip)
+        XCTAssertTrue(park.isDone, "been there is been there")
+        park.markDone(false, in: trip)
+        XCTAssertFalse(park.isDone)
+    }
+
+    func testUndoingMarkAllKeepsWhatWasTickedElsewhereSince() {
+        let yuna = item("Yuna"), sion = item("Sion")
+        let cards = collection("Cards", .have, [yuna, sion]), gifts = collection("Gifts", .have, [yuna])
+        let undo = cards.markDone([yuna, sion])
+        yuna.markDone(true, in: gifts)
+        sion.markDone(true)
+        undo()
+        XCTAssertEqual(yuna.doneIn, [gifts.id.uuidString])
+        XCTAssertFalse(yuna.isDone(in: cards))
+        XCTAssertTrue(sion.isDone)
+        XCTAssertEqual(sion.doneIn, [])
+    }
+
+    func testUndoingMarkAllWhereItCountsEverywhere() async throws {
+        let cafe = item("Café Quill"), park = item("Park")
+        let list = collection("Weekend", .been, [cafe, park]), cards = collection("Cards", .have, [cafe])
+        let undo = list.markDone([cafe, park])
+        cafe.markDone(true, in: cards)
+        // Taken back and done again by hand.
+        park.markDone(false)
+        try await Task.sleep(for: .milliseconds(5))
+        park.markDone(true)
+        undo()
+        XCTAssertFalse(cafe.isDone)
+        XCTAssertNil(cafe.doneAt)
+        XCTAssertTrue(cafe.isDone(in: cards))
+        XCTAssertTrue(park.isDone)
+        XCTAssertNotNil(park.doneAt)
+    }
+
     func testMarkingAllCanBeUndone() {
         let yuna = item("Yuna"), sion = item("Sion")
         let cards = collection("Cards", .have, [yuna, sion])
         sion.markDone(true, in: cards)
-        let before = yuna.ticks
-        yuna.markDone(true, in: cards)
-        library.undoableDelete.offer("Marked 1 as Have it", in: context) { yuna.ticks = before }
+        let takeBack = cards.markDone([yuna])
+        library.undoableDelete.offer("Marked 1 as Have it", in: context) { takeBack() }
         XCTAssertEqual(library.undoableDelete.text, "Marked 1 as Have it")
         library.undoableDelete.undo()
         XCTAssertNil(library.undoableDelete.text)

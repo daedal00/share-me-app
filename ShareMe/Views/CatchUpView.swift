@@ -23,9 +23,6 @@ struct CatchUpView: View {
     @State private var drag: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Short enough to finish in one sitting.
-    static let batch = 12
-
     var body: some View {
         NavigationStack {
             Group {

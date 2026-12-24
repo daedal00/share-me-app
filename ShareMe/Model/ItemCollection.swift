@@ -12,6 +12,9 @@ final class ItemCollection {
     /// How it's shown, and what finishing something in it is called. Nil until one of them is chosen.
     var viewRaw: String?
     var doneWordRaw: String?
+    /// It began as what someone has and wants, so its ticks stay its own however it's shown. Nil until its word changes to
+    /// one that would say something about the save itself, or back.
+    var keepsOwnTicks: Bool?
     /// When it's for, as written on a calendar (`WrittenDate`), so it's the same day after a flight. Change it with `setDate`.
     var dateRaw: String?
     /// When its reminder comes, or came. Nil unless they asked for one.
@@ -32,7 +35,31 @@ final class ItemCollection {
         get {
             CollectionStyle(viewRaw.flatMap(CollectionView.init(rawValue:)) ?? .list, doneWordRaw.flatMap(DoneWord.init(rawValue:)) ?? .done)
         }
-        set { (viewRaw, doneWordRaw) = (newValue.view.rawValue, newValue.doneWord.rawValue) }
+        set {
+            if doneWordRaw != nil, keepsOwnTicks == nil, style.doneWord.isPerCollection != newValue.doneWord.isPerCollection {
+                keepsOwnTicks = style.doneWord == .have
+            }
+            (viewRaw, doneWordRaw) = (newValue.view.rawValue, newValue.doneWord.rawValue)
+        }
+    }
+
+    /// Whether a tick in it says nothing about the save elsewhere.
+    var ticksAreItsOwn: Bool { style.doneWord.isPerCollection || keepsOwnTicks == true }
+
+    /// Ticks off several at once. What it returns takes that back, and nothing that was ticked elsewhere in the meantime.
+    @MainActor
+    func markDone(_ items: [Item]) -> @MainActor () -> Void {
+        let changes = items.map { item in
+            let before = item.ticks
+            item.markDone(true, in: self)
+            return (item: item, before: before, after: item.ticks)
+        }
+        return { [self] in
+            // Not one that was changed again since.
+            for (item, before, after) in changes where !item.isDeleted && item.modelContext != nil && item.isDone(in: self) {
+                item.takeBack(from: after, to: before, in: self)
+            }
+        }
     }
 
     private var writtenDate: WrittenDate? { dateRaw.flatMap(WrittenDate.init) }

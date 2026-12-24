@@ -10,6 +10,7 @@ struct ItemDetailView: View {
     @Environment(UndoableDelete.self) private var undoableDelete
     @Environment(\.requestReview) private var requestReview
     @Bindable var item: Item
+    let library: [Item]
     /// The back button's color, which has to suit what's behind it.
     @Binding var backTint: Color?
 
@@ -31,8 +32,9 @@ struct ItemDetailView: View {
 
     private static let steps = "steps"
 
-    init(item: Item, isCooking: Bool = false, isPlanning: Bool = false, backTint: Binding<Color?>) {
+    init(item: Item, library: [Item], isCooking: Bool = false, isPlanning: Bool = false, backTint: Binding<Color?>) {
         self.item = item
+        self.library = library
         _isCooking = State(initialValue: isCooking)
         _isPlanning = State(initialValue: isPlanning)
         _backTint = backTint
@@ -117,7 +119,7 @@ struct ItemDetailView: View {
                     if !item.isLinkOnly, let problem = item.readProblem {
                         Text(problem).foregroundStyle(Color.inkSecondary).padding(.top, 20)
                     }
-                    if item.isLinkOnly { LinkOnlySection(item: item) { recipeStart = $0 } } else { categorySection }
+                    if item.isLinkOnly { LinkOnlySection(item: item, onEdit: { recipeStart = $0 }, onName: rename) } else { categorySection }
                     // A place has it under its address. A link has nothing to be done with yet, so it's in the menu.
                     if item.category != .place, !item.isLinkOnly {
                         // Everything else ends in a line: facts, ingredients and steps.
@@ -139,7 +141,7 @@ struct ItemDetailView: View {
                     }
                 }
                 .padding(.horizontal, Metrics.margin)
-                if Features.isOn(.moreLikeThis) { MoreLikeThis(item: item) }
+                if Features.isOn(.moreLikeThis) { MoreLikeThis(item: item, library: library) }
                 SuggestionCard(item: item).padding(.horizontal, Metrics.margin).padding(.top, 24)
             }
             .foregroundStyle(Color.ink)
@@ -214,6 +216,11 @@ struct ItemDetailView: View {
     private var openLabel: String {
         if item.category == .product, item.platform == .web, let store = details.product?.store { return "View at \(store)" }
         return item.platform.openLabel
+    }
+
+    private func rename() {
+        draftTitle = item.needsName ? "" : item.nameToEdit
+        editingTitle = true
     }
 
     private func toggleDone() {
@@ -292,7 +299,7 @@ struct ItemDetailView: View {
                 Button(action: toggleDone) { Label(item.category.doneLabel, systemImage: item.isDone ? "checkmark.circle.fill" : "circle") }
             }
             Divider()
-            Button { draftTitle = item.nameToEdit; editingTitle = true } label: {
+            Button(action: rename) {
                 Label("Rename", systemImage: "pencil")
             }
             if item.category == .recipe, Features.isOn(.editDetails) {
@@ -384,7 +391,7 @@ private struct DeepReadCard: View {
                     Text("\(remaining) free this month").font(.footnote).foregroundStyle(Color.inkSecondary)
                 }
             }
-            .sheet(item: $paywall) { PaywallView(reason: $0) }
+            .paywallSheet($paywall)
             .sheet(isPresented: $asking) {
                 if let reader = deepReader.reader {
                     AIQuestionView(reader: reader) {

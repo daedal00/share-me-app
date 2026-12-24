@@ -54,13 +54,19 @@ final class ShareModel {
     var category: ItemCategory?
     /// The page hasn't said anything yet. If it can't be reached now, the app finds out later.
     var isLooking = true
+    /// The page has had its chance to say what this is, whether it could be reached or not.
+    private var hasLooked = false
     var note = ""
+    /// What they call it, if they were asked.
+    var name = ""
+    /// Nothing that was shared says what it is, so there's a question for it. It goes nowhere while there's an answer in it.
+    var asksName: Bool { hasLooked && (glance?.isUnnamed == true || !name.isEmpty) }
     var userChangedCategory = false
 
     var onFinish: () -> Void = {}
     var onCancel: () -> Void = {}
 
-    /// The post is safe, but the note and category aren't stored.
+    /// The post is safe, but the name, note and category aren't stored.
     var changesFailed = false
 
     private var entry: InboxEntry?
@@ -147,6 +153,7 @@ final class ShareModel {
         self.reading = reading
         isLooking = !reading.isFinal
         sort()
+        hasLooked = true
         if let entry = self.entry { try? inbox.save(entry) }
     }
 
@@ -175,6 +182,7 @@ final class ShareModel {
         if var entry {
             let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
             entry.note = trimmed.isEmpty ? nil : trimmed
+            entry.name = SaveName.typed(name)
             entry.categoryOverride = userChangedCategory ? category : nil
             do { try inbox.save(entry) } catch {
                 changesFailed = true

@@ -13,9 +13,56 @@ final class RediscoveryTests: XCTestCase {
         calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute, second: second))!
     }
 
-    private func picks(_ items: [Rediscovery.Candidate], _ now: Date, limit: Int = 5) -> [Rediscovery.Pick] {
-        Rediscovery.picks(from: items, now: now, calendar: calendar, limit: limit)
+    private func picks(_ items: [Rediscovery.Candidate], _ now: Date, limit: Int = 5, cooks: Bool = true) -> [Rediscovery.Pick] {
+        Rediscovery.picks(from: items, cooks: cooks, now: now, calendar: calendar, limit: limit)
     }
+
+    // MARK: Quick ways to the same answer
+
+    /// Through both changes of the clock.
+    func testDaysAreCountedLikeTheCalendarDoes() {
+        var calendar = calendar
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        for month in [1, 4, 11, 12] {
+            let now = calendar.date(from: DateComponents(year: 2026, month: month, day: 5, hour: 15))!, today = calendar.startOfDay(for: now)
+            let days = Rediscovery.WholeDays(to: today, calendar: calendar)
+            for hours in stride(from: -70, through: 24 * 90, by: 1) {
+                for seconds in [0.0, 1799] {
+                    let date = now.addingTimeInterval(Double(-hours) * 3600 + seconds)
+                    let expected = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: today).day!
+                    XCTAssertEqual(days.since(date), min(expected, Rediscovery.WholeDays.most), "\(date)")
+                }
+            }
+        }
+    }
+
+    func testTheShuffleGoesByTheIDAsItIsWritten() {
+        let day = date(22, 0)
+        for _ in 0..<50 {
+            let id = UUID()
+            var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+            for byte in "\(id.uuidString)\(Int(day.timeIntervalSince1970))".utf8 { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3 }
+            XCTAssertEqual(Rediscovery.DailyShuffle(day: day).place(of: id), Double(hash >> 40) / Double(1 << 24))
+        }
+    }
+
+    func testSectionsAreThoseOfEachDate() {
+        var calendar = calendar
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        // Early in a month, so the last seven days began in the one before.
+        for day in [1, 3, 8, 22] {
+            let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: day, hour: 1))!
+            let dates = stride(from: -30, through: 24 * 120, by: 1).map { now.addingTimeInterval(Double(-$0) * 3600) }
+            for dates in [dates, dates.shuffled()] {
+                let groups = DateSection.group(dates, now: now, calendar: calendar) { $0 }
+                XCTAssertEqual(groups.flatMap(\.items), dates)
+                for group in groups { for date in group.items { XCTAssertEqual(group.section, DateSection.of(date, now: now, calendar: calendar), "\(date)") } }
+                for (one, next) in zip(groups, groups.dropFirst()) { XCTAssertNotEqual(one.section, next.section) }
+            }
+        }
+    }
+
+    // MARK: Picks
 
     func testPlansComeFirstAndFuturePlansWait() {
         let recipe = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9))
@@ -78,6 +125,34 @@ final class RediscoveryTests: XCTestCase {
     }
 
     // MARK: Dinner
+
+    func testDinnerIsNotAskedAboutUnlessTheyChoseRecipes() {
+        let now = date(22, 17)
+        let recipes = (0..<4).map { _ in Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9)) }
+        let result = Rediscovery.picks(from: recipes, now: now, calendar: calendar)
+        XCTAssertEqual(Rediscovery.headline(for: result), "Today’s picks")
+        XCTAssertEqual(result.map(\.reason), [.neverOpened, .neverOpened], "two of a kind at most, like anything else")
+        XCTAssertEqual(picks([.init(category: .recipe, savedAt: date(22, 9))], now, cooks: false), [], "too new, like anything else")
+        // A dinner they planned themselves still has its evening.
+        let planned = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9), plannedFor: date(22, 18))
+        XCTAssertEqual(picks(recipes + [planned], now, cooks: false).first, .init(id: planned.id, reason: .tonightsDinner))
+    }
+
+    func testARecipeIsNotFirstForBeingARecipe() {
+        // The same in every way but what they are. Over many evenings, neither may be favored.
+        let days = 300, recipe = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9)), idea = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9))
+        func recipeFirst(cooks: Bool) -> Int {
+            (1...days).filter { day in
+                let evening = calendar.date(byAdding: .day, value: day, to: date(12, 17))!
+                return picks([recipe, idea], evening, cooks: cooks).first?.id == recipe.id
+            }.count
+        }
+        XCTAssertEqual(recipeFirst(cooks: true), days)
+        XCTAssertEqual(Double(recipeFirst(cooks: false)) / Double(days), 0.5, accuracy: 0.15)
+        // What does count is the same for all: here a picture and a star.
+        let nails = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9), isFavorite: true, hasPicture: true)
+        XCTAssertEqual(picks([recipe, nails], date(22, 17), cooks: false).first?.id, nails.id)
+    }
 
     func testDinnerIsOnlyAskedAboutWhenRecipesAreAFairPart() {
         let now = date(22, 17), recipe = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9), isFavorite: true, hasPicture: true)
@@ -201,7 +276,7 @@ final class RediscoveryTests: XCTestCase {
     func testRemindersAreAboutWhatIsWaiting() {
         let thursday = date(24, 18)
         func reminder(_ items: [Rediscovery.Candidate]) -> [Rediscovery.Pick] {
-            Rediscovery.reminderPicks(from: items, now: thursday, calendar: calendar)
+            Rediscovery.reminderPicks(from: items, cooks: true, now: thursday, calendar: calendar)
         }
         XCTAssertEqual(reminder([.init(category: .recipe, savedAt: date(23, 9)),
                                  .init(category: .recipe, savedAt: date(1, 9), openedAt: date(24, 17))]), [])
@@ -232,6 +307,39 @@ final class RediscoveryTests: XCTestCase {
         let recent = Rediscovery.Candidate(category: .idea, savedAt: date(20, 9))
         let planned = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9), plannedFor: date(30, 9))
         XCTAssertEqual(Rediscovery.forgotten(in: [old, opened, recent, planned, older], now: date(22, 9)), [older.id, old.id])
+    }
+
+    /// It would have won on every count, but nobody could tell what it is.
+    func testSomethingWithoutANameNeverLeads() {
+        let now = date(22, 10)
+        let unnamed = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9), isFavorite: true, hasPicture: true, isUnnamed: true)
+        let planned = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9), plannedFor: date(22, 9), isUnnamed: true)
+        let named = Rediscovery.Candidate(category: .place, savedAt: date(15, 9), openedAt: date(16, 9))
+        func leads(_ items: [Rediscovery.Candidate]) -> [UUID] {
+            let picks = picks(items, now), nameless = Set(items.filter(\.isUnnamed).map(\.id))
+            return picks.prefix(Rediscovery.leads(picks) { nameless.contains($0) }).map(\.id)
+        }
+        XCTAssertEqual(picks([unnamed, planned, named], now).map(\.id), [named.id, planned.id, unnamed.id])
+        XCTAssertEqual(leads([unnamed, planned, named]), [named.id])
+        XCTAssertEqual(leads([unnamed, planned]), [], "better nothing at the top")
+        XCTAssertEqual(picks([unnamed, planned], now).count, 2, "they're still brought up")
+    }
+
+    func testOnlyDinnersLeadTogether() {
+        let recipes = (0..<3).map { _ in Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9)) }
+        let place = Rediscovery.Candidate(category: .place, savedAt: date(1, 9))
+        let evening = picks(recipes + [place], date(22, 17)), morning = picks(recipes + [place], date(22, 9))
+        XCTAssertEqual(Rediscovery.leads(evening) { _ in false }, 3)
+        XCTAssertEqual(Rediscovery.leads(evening) { $0 == evening[1].id }, 1)
+        XCTAssertEqual(Rediscovery.leads(morning) { _ in false }, 1)
+        XCTAssertEqual(Rediscovery.leads([]) { _ in false }, 0)
+    }
+
+    func testCatchUpPromisesOneSitting() {
+        XCTAssertEqual(Rediscovery.catchUpTitle(waiting: 4), "Catch up on 4")
+        XCTAssertEqual(Rediscovery.catchUpTitle(waiting: 784), "Catch up on 12")
+        let old = (0..<784).map { _ in Rediscovery.Candidate(category: .idea, savedAt: date(1, 9)) }
+        XCTAssertEqual(Rediscovery.catchUp(in: old, now: date(22, 9), limit: Rediscovery.sitting).count, 12)
     }
 
     func testCatchUpStartsWithWhatTheNotificationNamed() {

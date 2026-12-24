@@ -367,7 +367,7 @@ final class CaptionCorpusTests: XCTestCase {
              category: [.trip, .idea], titles: ["What I packed for 2 weeks in Italy with only a carry on"], ingredients: 0, days: 14),
 
         // MARK: Ideas and noise
-        Case(id: "I01 hashtags only", text: "#cleaningtok #sundayreset #homehacks #fyp", url: "https://www.tiktok.com/@tidy/video/77", category: [.idea], titles: ["Video from TikTok"]),
+        Case(id: "I01 hashtags only", text: "#cleaningtok #sundayreset #homehacks #fyp", url: "https://www.tiktok.com/@tidy/video/77", category: [.idea], titles: ["Video by @tidy"]),
         Case(id: "I02 workout", text: """
         20 min full body dumbbell workout 🔥
         12 goblet squats

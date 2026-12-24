@@ -14,14 +14,19 @@ struct ItemCard: View {
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(Color.ink)
                 .lineLimit(2)
-            facts
-                .font(.subheadline)
-                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+            if !asksName {
+                facts
+                    .font(.subheadline)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+            }
         }
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(.rect)
     }
+
+    /// "Name it" goes where the facts would.
+    private var asksName: Bool { item.needsName && !item.isDone && !item.isFavorite }
 
     @ViewBuilder
     private var facts: some View {
@@ -58,13 +63,35 @@ private struct TightLabelStyle: LabelStyle {
     }
 }
 
-/// A card that opens its item.
+/// A card that opens its item. One without a name can be given one right here.
 struct SavedLink: View {
     let item: Item
     var height: CGFloat = 214
     var label: String?
+    @State private var naming: Item?
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            card
+            if item.needsName { nameButton }
+        }
+        .naming($naming)
+    }
+
+    private var nameButton: some View {
+        Button { naming = item } label: {
+            Text("Name it")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.accentText)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
+                .contentShape(.rect)
+        }
+        .buttonStyle(FadeStyle())
+        .accessibilityLabel("Name it: \(item.digest.glance.name)")
+        .accessibilityIdentifier("nameIt")
+    }
+
+    private var card: some View {
         NavigationLink(value: Route.item(item)) { ItemCard(item: item, height: height) }
             .buttonStyle(PressScaleStyle())
             .accessibilityElement(children: .ignore)
@@ -122,32 +149,16 @@ struct LibraryRows: View {
 
 struct FilterBar: View {
     @Binding var selection: LibraryFilter
-    let items: [Item]
-    var collections: [ItemCollection] = []
+    let tabs: [HomeContents.Tab]
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var tabs
-
-    private var categoriesInUse: [ItemCategory] {
-        AppConfig.categoryOrder.filter { category in items.contains { $0.category == category } }
-    }
+    @Namespace private var lines
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 22) {
-                    tab(.all, title: "All", count: items.count)
-                    if items.contains(where: \.isFavorite) {
-                        tab(.favorites, title: "Favorites", symbol: "star.fill", count: items.filter(\.isFavorite).count)
-                    }
-                    // What people name themselves comes before what was sorted for them.
-                    ForEach(collections) { collection in
-                        tab(.collection(collection.id), title: collection.name,
-                            count: items.filter { $0.collections?.contains { $0.id == collection.id } == true }.count)
-                    }
-                    ForEach(categoriesInUse) { category in
-                        tab(.category(category), title: category.pluralName, count: items.filter { $0.category == category }.count)
-                    }
+                    ForEach(tabs) { tab($0) }
                 }
                 .padding(.horizontal, Metrics.margin)
                 .animation(reduceMotion ? Feel.calm : Feel.select, value: selection)
@@ -159,18 +170,18 @@ struct FilterBar: View {
         .sensoryFeedback(.selection, trigger: selection)
     }
 
-    private func tab(_ filter: LibraryFilter, title: String, symbol: String? = nil, count: Int) -> some View {
-        let isSelected = selection == filter
+    private func tab(_ tab: HomeContents.Tab) -> some View {
+        let isSelected = selection == tab.filter
         return Button {
-            selection = filter
+            selection = tab.filter
         } label: {
             HStack(alignment: .top, spacing: 3) {
                 HStack(spacing: 5) {
-                    if let symbol { Image(systemName: symbol).imageScale(.small) }
-                    Text(title)
+                    if let symbol = tab.symbol { Image(systemName: symbol).imageScale(.small) }
+                    Text(tab.title)
                 }
                 .font(.display(.title2))
-                if isSelected { Text("\(count)").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Color.inkSecondary).transition(.opacity) }
+                if isSelected { Text("\(tab.count)").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Color.inkSecondary).transition(.opacity) }
             }
             .foregroundStyle(isSelected ? Color.ink : Color.inkSecondary)
             .frame(minHeight: 48)
@@ -178,9 +189,9 @@ struct FilterBar: View {
             .contentShape(.rect)
         }
         .buttonStyle(FadeStyle())
-        .id(filter)
+        .id(tab.filter)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), \(count)")
+        .accessibilityLabel("\(tab.title), \(tab.count)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
@@ -188,7 +199,7 @@ struct FilterBar: View {
     private var underline: some View {
         let isStrong = contrast == .increased
         let line = (isStrong ? Color.ink : .brand).frame(height: isStrong ? 4 : 3)
-        if reduceMotion { line } else { line.matchedGeometryEffect(id: "line", in: tabs) }
+        if reduceMotion { line } else { line.matchedGeometryEffect(id: "line", in: lines) }
     }
 }
 

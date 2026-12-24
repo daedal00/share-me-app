@@ -15,7 +15,7 @@ var knownFeatures = []string{"picks", "planning", "catchUp", "weeklyReminder", "
 	"interests", "sharedCollections"}
 
 // ParseFeatures reads "catchUp=off,suggestions=on". Features left out keep the app's own default,
-// which for instagram, pro, welcomeOffer, suggestions, interests and sharedCollections is off in the App Store build.
+// which for instagram, pro, welcomeOffer, suggestions and sharedCollections is off in the App Store build.
 func ParseFeatures(text string) (map[string]bool, error) {
 	features := map[string]bool{}
 	for _, pair := range strings.Split(text, ",") {

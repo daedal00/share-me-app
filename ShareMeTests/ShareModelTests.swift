@@ -54,6 +54,38 @@ final class ShareModelTests: XCTestCase {
         XCTAssertNil(entry.parsed)
     }
 
+    func testAsksWhatItIsOnlyWhenNothingSaysSo() async {
+        let reel = ShareInput(url: URL(string: "https://www.instagram.com/reel/C5one/"))
+        let nameless = model
+        XCTAssertFalse(nameless.asksName)
+        await nameless.save(reel)
+        XCTAssertTrue(nameless.asksName, "the page couldn’t be reached")
+        nameless.name = " Red nails\n"
+        nameless.select(.product)
+        XCTAssertTrue(nameless.asksName)
+        nameless.done()
+        XCTAssertEqual(inbox.entries().first?.name, "Red nails")
+
+        let captioned = model
+        await captioned.save(ShareInput(url: reel.url, text: "Cherry nails for spring"))
+        XCTAssertFalse(captioned.asksName)
+        web.page = Sample.recipePage
+        let read = model
+        await read.save(input)
+        XCTAssertFalse(read.asksName)
+    }
+
+    /// The question never comes up while the page may still answer it, and Done never waits for an answer.
+    func testDoneWithoutAnAnswer() async {
+        let waiting = model
+        let saving = await startSaving(waiting)
+        XCTAssertFalse(waiting.asksName)
+        waiting.done()
+        await saving.value
+        XCTAssertEqual(inbox.entries().count, 1)
+        XCTAssertNil(inbox.entries().first?.name)
+    }
+
     func testUnreachedPageIsLeftForTheApp() async {
         let model = model
         await model.save(input)

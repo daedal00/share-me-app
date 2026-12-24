@@ -154,6 +154,30 @@ final class SearchReviewTests: XCTestCase {
         return SearchIndex(documents).search(query, among: among.map { Set($0.map(\.id)) }, now: now, calendar: calendar).map { titles[$0]! }
     }
 
+    /// "Food" and "December" fit every one of them, so those that say what they are come first, however new the others are.
+    func testSavesWithoutANameComeAfterThoseWithOne() {
+        func only(_ link: String, as category: ItemCategory, note: String? = nil, in collections: [String] = [], daysAgo: Double) -> SearchDocument {
+            let item = ExtractionPipeline.parse(input: ShareInput(url: URL(string: "https://www.instagram.com/reel/\(link)/")), metadata: nil, categoryOverride: category)
+            return SearchDocument(id: UUID(), item: item, note: note, collections: collections, picture: PictureWords(things: ["food"]), dates: [now.addingTimeInterval(-daysAgo * 86_400)])
+        }
+        func first(_ query: String, _ documents: [SearchDocument]) -> [UUID] { SearchIndex(documents).search(query, now: now, calendar: calendar) }
+        let soup = ParsedItem(category: .recipe, title: "Lentil soup", platform: .instagram, rawText: "Lentils, carrots and cumin")
+        let named = SearchDocument(id: UUID(), item: soup, note: nil, collections: ["Weeknights"],
+                                   picture: PictureWords(things: ["food"]), dates: [now.addingTimeInterval(-6 * 86_400)])
+        let blank = only("C5one", as: .recipe, in: ["Weeknights"], daysAgo: 0), other = only("C5two", as: .recipe, in: ["Weeknights"], daysAgo: 1)
+        XCTAssertTrue(blank.isUnnamed)
+        XCTAssertFalse(named.isUnnamed)
+        for query in ["food", "recipe", "instagram", "weeknights", "this month", "recipe this month"] {
+            XCTAssertEqual(first(query, [blank, other, named]), [named.id, blank.id, other.id], query)
+        }
+        // Its own words count like anyone's.
+        let noted = only("C5three", as: .recipe, note: "Pasta for Ana", daysAgo: 0)
+        let pasta = SearchDocument(id: UUID(), item: ParsedItem(category: .recipe, title: "Weeknight dinner", platform: .instagram, rawText: "Pasta and peas"), note: nil, collections: [],
+                                   dates: [now.addingTimeInterval(-6 * 86_400)])
+        XCTAssertEqual(first("pasta", [pasta, noted]), [noted.id, pasta.id])
+        XCTAssertEqual(first("ana", [named, blank, noted]).first, noted.id)
+    }
+
     /// Before anything was changed for them, 32 of these 40 were in the first three (80%), and 28 of those were first.
     /// That's still the best guess at how search does with words it wasn't made for.
     func testReviewersSearches() {
