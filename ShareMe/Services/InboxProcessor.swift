@@ -310,12 +310,13 @@ final class InboxProcessor {
     }
 
     /// The item already here for the post a short link turned out to lead to. Nil if the new one has been
-    /// opened or changed in the meantime: then it stays, rather than vanish from under someone. So does one with a
-    /// picture of its own, which would be lost. Also nil if either is being deleted, since nobody asked for that one back.
+    /// opened or changed in the meantime: then it stays, rather than vanish from under someone. A name is no such
+    /// change, since the share sheet asks for one, and it goes along. An item with a picture of its own stays too,
+    /// or the picture would be lost. Also nil if either is being deleted, since nobody asked for that one back.
     private static func earlier(than item: Item, at url: URL?, in context: ModelContext) -> Item? {
         guard !PostIdentity.namesPost(item.sourceURL), PostIdentity.namesPost(url),
               !item.hasOwnPicture, item.lastOpenedAt == nil, item.plannedFor == nil, !item.isFavorite, !item.isDone,
-              !item.titleIsEdited, !item.recipeIsEdited,
+              !item.recipeIsEdited,
               item.collections?.isEmpty != false, UndoableDelete.pendingID != item.id else { return nil }
         let id = item.id
         return existing(url, in: context) { $0.id != id && $0.id != UndoableDelete.pendingID }
@@ -408,7 +409,7 @@ final class InboxProcessor {
                 // The page's own words are only news to an item that never got them.
                 let words = ReadQuality.needsCaption(earlier.parsed) ? reading.item.rawText : text
                 saveAgain(earlier, input: ShareInput(text: words.isEmpty ? nil : words), note: item.note,
-                          category: item.categoryIsChosen ? item.category : nil, at: item.createdAt, in: context)
+                          name: item.titleIsEdited ? item.title : nil, category: item.categoryIsChosen ? item.category : nil, at: item.createdAt, in: context)
                 // The short link may have waited offline while the post was saved another way.
                 earlier.firstSavedAt = [earlier.firstSavedAt, item.firstSavedAt].compactMap { $0 }.min()
                 // Goes last: its note, text and category are with the earlier one by now.

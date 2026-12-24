@@ -185,6 +185,27 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertFalse(library.context.hasChanges)
     }
 
+    /// Naming it in the share sheet is no reason to keep a second save of the same post. Neither name is lost.
+    func testNamedShortLinkToASavedPostBecomesOneSave() async throws {
+        let post = URL(string: "https://www.tiktok.com/@ana/video/123")!, short = URL(string: "https://vm.tiktok.com/ZTabc/")!
+        for olderName in [nil, "Sunday bars"] {
+            let library = try TestLibrary()
+            library.web.page = LinkMetadata(url: post, description: "Lemon bars")
+            library.processor.add(ShareInput(url: post), into: library.context)
+            await library.settle()
+            let first = try library.onlyItem()
+            if let olderName { first.rename(to: olderName) }
+
+            try library.inbox.save(InboxEntry(input: ShareInput(url: short), name: "For Ana"))
+            library.processor.drain(into: library.context)
+            await library.settle()
+            let item = try library.onlyItem()
+            XCTAssertEqual(item.id, first.id)
+            XCTAssertEqual(item.title, olderName ?? "For Ana")
+            XCTAssertEqual(item.note, olderName == nil ? nil : "For Ana")
+        }
+    }
+
     func testShortLinkSomeoneMarkedIsNotMergedAway() async throws {
         let library = try TestLibrary()
         let post = URL(string: "https://www.tiktok.com/@ana/video/123")!, short = URL(string: "https://vm.tiktok.com/ZTabc/")!
