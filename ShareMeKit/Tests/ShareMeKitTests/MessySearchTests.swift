@@ -80,7 +80,7 @@ final class MessySearchTests: XCTestCase {
         let score = Self.score(Self.experiment), bare = Self.score(Self.bare)
         print("MESSY experiment: \(score.found) of 30 in the first five, \(score.others) other saves in the first three; bare links \(bare.found) of 10")
         score.misses.forEach { print("MESSY   miss \($0)") }
-        XCTAssertGreaterThanOrEqual(score.found, 20)
+        XCTAssertGreaterThanOrEqual(score.found, 27)
     }
 
     /// Only the numbers: seeing which ones miss would be the start of tuning for them.
@@ -96,6 +96,24 @@ final class MessySearchTests: XCTestCase {
         let shown = results.reduce(0) { $0 + min(3, $1.result.keys.count) }
         print("MESSY no answer: \(sure.count) of \(results.count) look sure \(sure), \(shown) wrong saves in the first three")
         XCTAssertEqual(sure, [])
+    }
+
+    /// The aim is 50 ms a search in a release build. A debug build is many times slower, so this only catches what's far off.
+    func testThreeThousandSavesAreQuick() {
+        let saves = (0..<3000).map { Self.saves[$0 % Self.saves.count] }
+        var start = Date()
+        let index = SearchIndex(Self.documents(saves, saves.map { _ in UUID() }))
+        let building = Date().timeIntervalSince(start)
+        let searches = (Self.experiment + Self.bare + Self.held).map(\.words) + Self.nothing
+        var slowest = 0.0, total = 0.0
+        for words in searches {
+            start = Date()
+            _ = index.find(words, now: SearchLibrary.now, calendar: SearchLibrary.calendar)
+            let time = Date().timeIntervalSince(start)
+            (slowest, total) = (max(slowest, time), total + time)
+        }
+        print("MESSY speed: 3000 saves built in \(Int(building * 1000)) ms, a search \(total / Double(searches.count) * 1000) ms, the slowest of \(searches.count) \(slowest * 1000) ms")
+        XCTAssertLessThan(slowest, 2)
     }
 }
 #endif
