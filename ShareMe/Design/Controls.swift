@@ -63,12 +63,12 @@ struct OptionLabel: View {
     @ScaledMetric(relativeTo: .body) private var size: CGFloat = 19
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 12) {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: isBold ? .semibold : .regular))
                 .foregroundStyle(symbolColor ?? color)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(minWidth: 36, alignment: .leading)
+                .frame(minWidth: 24, alignment: .leading)
                 .accessibilityHidden(true)
             Text(text).font(isBold ? .headline : .body).foregroundStyle(color).multilineTextAlignment(.leading)
             Spacer(minLength: 8)

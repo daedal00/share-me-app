@@ -20,6 +20,7 @@ struct SharedCollectionPage: View {
     @Environment(\.modelContext) private var context
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(Sharing.self) private var sharing
     @Environment(LibrarySaver.self) private var saver
     @Environment(UndoableDelete.self) private var undoableDelete
@@ -255,7 +256,8 @@ struct SharedCollectionPage: View {
                 Button { sheet = .saves } label: { ActionLabel("Add Your Saves", symbol: "plus") }
                     .buttonStyle(.main)
                     .accessibilityIdentifier("addToShared")
-                if shared.canInvite { Button("Invite") { sheet = .invite }.buttonStyle(besideMain).accessibilityLabel("Invite Someone").accessibilityIdentifier("invite") }
+                // With large text two buttons leave no room for the saves. It's in the menu and under People too.
+                if shared.canInvite, !typeSize.isAccessibilitySize { Button("Invite") { sheet = .invite }.buttonStyle(besideMain).accessibilityLabel("Invite Someone").accessibilityIdentifier("invite") }
             } else {
                 copyButton(shared)
             }

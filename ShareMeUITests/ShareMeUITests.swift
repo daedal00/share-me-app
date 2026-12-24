@@ -1588,6 +1588,13 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    /// The button beside the main one, or with large text the menu.
+    private func openInvite() {
+        if app.buttons["invite"].waitForExistence(timeout: 3) { return app.buttons["invite"].tap() }
+        app.buttons["Collection Options"].tap()
+        app.buttons["Invite Someone"].tap()
+    }
+
     func testDesignSharingLight() { photographSharing("light") }
     func testDesignSharingDark() { photographSharing("dark", "-forceDarkMode") }
     func testDesignSharingLargeText() {
@@ -1626,7 +1633,7 @@ final class ShareMeUITests: XCTestCase {
         shoot("106-report-save")
         app.buttons["Cancel"].tap()
         goBack()
-        app.buttons["invite"].tap()
+        openInvite()
         XCTAssertTrue(app.staticTexts["inviteLasts"].waitForExistence(timeout: 5))
         shoot("74-invite")
         app.buttons["inviteDone"].tap()
@@ -1736,8 +1743,8 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(field("inviteField").waitForExistence(timeout: 5))
         shoot("85-paste-invite")
         start("-sampleSharing", "-openShared", "-tooManyInvites")
-        XCTAssertTrue(app.buttons["invite"].waitForExistence(timeout: 5))
-        app.buttons["invite"].tap()
+        XCTAssertTrue(app.buttons["sharedPeople"].waitForExistence(timeout: 5))
+        openInvite()
         XCTAssertTrue(app.staticTexts["inviteProblem"].waitForExistence(timeout: 5))
         shoot("86-too-many-invites")
 

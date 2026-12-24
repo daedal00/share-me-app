@@ -89,7 +89,8 @@ struct PeopleSheet: View {
                 Spacer(minLength: 0)
             }
             .accessibilityElement(children: .combine)
-            trailing()
+            // Under the name, not under the circle.
+            trailing().padding(.leading, typeSize.isAccessibilitySize ? 52 : 0)
         }
         .padding(.vertical, 12)
         .frame(minHeight: 64)
