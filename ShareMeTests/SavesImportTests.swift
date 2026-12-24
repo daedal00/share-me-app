@@ -144,6 +144,66 @@ final class SavesImportTests: XCTestCase {
         XCTAssertEqual(try collections().map(\.name).sorted(), ["Nails", "Road trip"], "one was there, and one has something in it")
     }
 
+    /// The one whose address is `D<number>x`.
+    private func saved(_ number: Int) throws -> Item { try XCTUnwrap(library.items().first { $0.sourceURLString?.contains("/D\(number)x/") == true }) }
+
+    private func left() throws -> [String] { try library.items().compactMap { $0.sourceURL?.lastPathComponent }.sorted() }
+
+    private func collection(_ name: String) throws -> ItemCollection { try XCTUnwrap(collections().first { $0.name == name }) }
+
+    func testUndoKeepsWhatThePersonFiledOrTookOut() async throws {
+        await imports.start(saves(6, in: ["Nails", "Road trip"]), in: library.context)
+        let wedding = ItemCollection(name: "Wedding")
+        library.context.insert(wedding)
+        // Into one of their own, into one the import also uses, out of one, and out and back.
+        try saved(0).file(in: wedding)
+        try saved(1).file(in: try collection("Nails"))
+        try saved(2).takeOut(of: try collection("Nails"))
+        try saved(3).takeOut(of: try collection("Road trip"))
+        try saved(3).file(in: try collection("Road trip"))
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try left(), ["D0x", "D1x", "D2x", "D3x"])
+    }
+
+    func testUndoKeepsWhatIsOnTheGroceryListOrPutOff() async throws {
+        await imports.start(saves(3), in: library.context)
+        library.context.insert(GroceryEntry(text: "1 lemon", recipe: try saved(0)))
+        library.context.insert(GroceryEntry(text: "Milk"))
+        try saved(1).rest()
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try left(), ["D0x", "D1x"])
+    }
+
+    func testUndoKeepsWhatWasInADeletedCollection() async throws {
+        await imports.start(saves(4, in: ["Nails", "Road trip"]), in: library.context)
+        let deleting = UndoableDelete(saver: library.saver)
+        deleting.delete(try collection("Nails"), isShared: false, in: library.context)
+        deleting.commit(in: library.context)
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try left(), ["D0x", "D2x"])
+    }
+
+    func testUndoLeavesAFilingThePersonMadeTheirOwn() async throws {
+        let own = addOwn("Chrome nails", at: "https://www.instagram.com/reel/D0x/")
+        let other = addOwn("Gel nails", at: "https://www.instagram.com/reel/D2x/"), wedding = ItemCollection(name: "Wedding")
+        library.context.insert(wedding)
+        other.file(in: wedding)
+        await imports.start(saves(3, in: ["Nails"]), in: library.context)
+        own.takeOut(of: try collection("Nails"))
+        own.file(in: try collection("Nails"))
+        await imports.undo(in: library.context)
+        XCTAssertEqual(own.collections?.map(\.name), ["Nails"], "put back by hand")
+        XCTAssertEqual(other.collections?.map(\.name), ["Wedding"], "what the import did is undone")
+    }
+
+    func testUndoKeepsACollectionThePersonRenamed() async throws {
+        await imports.start(saves(4, in: ["Nails", "Road trip"]), in: library.context)
+        try collection("Nails").name = "Summer nails"
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try library.items().count, 0)
+        XCTAssertEqual(try collections().map(\.name), ["Summer nails"])
+    }
+
     // MARK: Home
 
     func testDoesNotBuryHome() async throws {

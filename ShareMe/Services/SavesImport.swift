@@ -38,6 +38,8 @@ final class SavesImport {
         fileprivate(set) var filings: Set<Filing> = []
         /// Collections it made.
         fileprivate(set) var made: Set<UUID> = []
+        /// The names it gave them.
+        fileprivate(set) var madeNames: [UUID: String]?
 
         var isFinished: Bool { done >= total }
     }
@@ -162,6 +164,7 @@ final class SavesImport {
             // First what it takes to undo this, in case the app is closed in between. What's done twice is only counted once.
             self.job?.filings = next.filings
             self.job?.made = next.made
+            self.job?.madeNames = next.madeNames
             write()
             // The person has been told. It goes on when the app is opened again, or when they ask.
             guard saver.save(context) else { return }
@@ -195,25 +198,28 @@ final class SavesImport {
     // MARK: Undo
 
     /// Takes out what the last import added. Saves the person has done something with since then stay, and so do the
-    /// collections they're in.
+    /// collections they're in, and those they renamed.
     func undo(in context: ModelContext) async {
-        guard let job, !isRunning, !isUndoing, let library = try? context.saves() else { return }
+        guard let job, !isRunning, !isUndoing, let library = try? context.saves(), let groceries = try? context.fetch(FetchDescriptor<GroceryEntry>()) else { return }
         isUndoing = true
         defer { isUndoing = false }
         let collections = (try? context.fetch(FetchDescriptor<ItemCollection>())) ?? []
         let byID = Dictionary(collections.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let filings = Dictionary(grouping: job.filings, by: \.save)
         for item in library {
-            for filing in filings[item.id] ?? [] { if let collection = byID[filing.collection] { item.takeOut(of: collection) } }
+            for filing in filings[item.id] ?? [] where !item.handFiled.contains(filing.collection.uuidString) {
+                if let collection = byID[filing.collection] { item.takeOut(of: collection, byHand: false) }
+            }
         }
-        let unwanted = library.filter { $0.importID == job.id && !$0.wasWorkedOn }
+        let onList = Set(groceries.compactMap(\.recipeID))
+        let unwanted = library.filter { $0.importID == job.id && !$0.wasWorkedOn && !onList.contains($0.id) }
         for start in stride(from: 0, to: unwanted.count, by: Self.step) {
             let part = unwanted[start..<min(start + Self.step, unwanted.count)].filter { !$0.isDeleted && $0.modelContext != nil }
             UndoableDelete.erase(part, in: context, saver: saver)
             try? await Task.sleep(for: .milliseconds(20))
         }
         for id in job.made {
-            guard let collection = byID[id], !collection.isDeleted, collection.modelContext != nil else { continue }
+            guard let collection = byID[id], !collection.isDeleted, collection.modelContext != nil, collection.name == job.madeNames?[id] else { continue }
             if collection.items?.isEmpty != false, collection.dateRaw == nil { context.delete(collection) }
         }
         // Otherwise it can be tried again.
@@ -252,7 +258,7 @@ private struct Shelf {
             let isOwn = item.importID == job.id
             job.count(isNew: isOwn)
             for home in homes where item.collections?.contains(where: { $0.id == home.id }) != true {
-                item.file(in: home)
+                item.file(in: home, byHand: false)
                 if !isOwn { job.note(item, in: home) }
             }
             return
@@ -285,7 +291,10 @@ private struct Shelf {
 private extension SavesImport.Job {
     mutating func count(isNew: Bool) { if isNew { added += 1 } else { here += 1 } }
     mutating func note(_ item: Item, in collection: ItemCollection) { filings.insert(SavesImport.Filing(save: item.id, collection: collection.id)) }
-    mutating func note(made collection: ItemCollection) { made.insert(collection.id) }
+    mutating func note(made collection: ItemCollection) {
+        made.insert(collection.id)
+        madeNames = (madeNames ?? [:]).merging([collection.id: collection.name]) { _, new in new }
+    }
 }
 
 extension Item {
@@ -293,6 +302,7 @@ extension Item {
     var wasWorkedOn: Bool {
         titleIsEdited || recipeIsEdited || categoryIsChosen || isFavorite || isDoneAnywhere || plannedFor != nil || note?.nonEmpty != nil
             || wordsAreAdded || !checkedIngredients.isEmpty || servingsScale != 1 || createdAt != firstSavedAt
+            || !handFiled.isEmpty || restingUntil != nil
     }
 
     /// Came in with many others, and nothing says what it is. It's kept apart from what was saved here, and out of picks and
