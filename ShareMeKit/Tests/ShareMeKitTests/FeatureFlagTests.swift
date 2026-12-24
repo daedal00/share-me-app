@@ -16,7 +16,7 @@ final class FeatureFlagTests: XCTestCase {
     /// What someone gets from the App Store before our service has said anything, or if there isn't one.
     func testReleaseDefaults() {
         let release = FeatureSet(build: .release)
-        XCTAssertEqual(Feature.allCases.filter { !release.isOn($0) }, [.instagram, .pro, .welcomeOffer, .suggestions, .sharedCollections])
+        XCTAssertEqual(Feature.allCases.filter { !release.isOn($0) }, [.instagram, .instagramImport, .pro, .welcomeOffer, .suggestions, .sharedCollections])
         XCTAssertFalse(FeatureSet(build: .release, hosted: [.interests: false]).isOn(.interests), "it can still be turned off")
         XCTAssertEqual(FeatureSet(), release, "forgetting to say which build it is must not turn anything on")
         XCTAssertEqual(Feature.allCases.filter { !FeatureSet(build: .development).isOn($0) }, [.welcomeOffer, .suggestions, .sharedCollections])
@@ -30,6 +30,12 @@ final class FeatureFlagTests: XCTestCase {
         }
         // Their server may not have Instagram set up.
         XCTAssertFalse(FeatureSet(build: .release, hosted: [.instagram: true], own: [.instagram: false]).isOn(.instagram))
+    }
+
+    /// Reading a file on the phone needs nothing from our service, so anyone's own server may turn it on.
+    func testBringingSavesWaitsInRelease() {
+        XCTAssertTrue(FeatureSet(build: .release, hosted: [.instagramImport: true]).isOn(.instagramImport))
+        XCTAssertTrue(FeatureSet(build: .release, own: [.instagramImport: true]).isOn(.instagramImport))
     }
 
     func testSharingNeedsCollections() {

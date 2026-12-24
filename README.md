@@ -110,11 +110,11 @@ Parts of the app can be shown or hidden without an App Store release. Set `SHARE
 SHAREME_FEATURES="catchUp=off,suggestions=on"
 ```
 
-The names are `picks`, `planning`, `catchUp`, `weeklyReminder`, `dailyPick`, `playPosts`, `moreLikeThis`, `collections`, `editDetails`, `groceries`, `instagram`, `deepRead`, `pro`, `welcomeOffer`, `suggestions`, `interests` and `sharedCollections`. A misspelled name stops the server from starting.
+The names are `picks`, `planning`, `catchUp`, `weeklyReminder`, `dailyPick`, `playPosts`, `moreLikeThis`, `collections`, `editDetails`, `groceries`, `instagram`, `instagramImport`, `deepRead`, `pro`, `welcomeOffer`, `suggestions`, `interests` and `sharedCollections`. A misspelled name stops the server from starting.
 
 | | App Store and TestFlight builds | Development builds |
 |---|---|---|
-| `instagram`, `pro` | Off until our server turns them on | On |
+| `instagram`, `instagramImport`, `pro` | Off until our server turns them on | On |
 | `welcomeOffer`, `suggestions`, `sharedCollections` | Off until our server turns them on | Off |
 | Everything else | On | On |
 
