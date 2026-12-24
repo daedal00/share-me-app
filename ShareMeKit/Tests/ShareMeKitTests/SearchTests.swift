@@ -371,6 +371,18 @@ final class SearchTests: XCTestCase {
         XCTAssertEqual(Set(found), Set(SearchLibrary.saves.filter { (3...9).contains($0.daysAgo) }.map(\.key)))
     }
 
+    func testPicturesAreReadWhenThePhoneCanSpareIt() {
+        func rest(charging: Bool = false, battery: Double = 0.8, saving: Bool = false, hot: Bool = false) -> Double? {
+            PictureReadingPace.rest(isCharging: charging, battery: battery, isSavingPower: saving, isHot: hot)
+        }
+        XCTAssertEqual(rest(), 1)
+        XCTAssertEqual(rest(battery: -1), 1, "unknown, as in the simulator")
+        XCTAssertNil(rest(battery: 0.2))
+        XCTAssertEqual(rest(charging: true, battery: 0.2), 0.1)
+        XCTAssertNil(rest(charging: true, hot: true))
+        XCTAssertNil(rest(saving: true))
+    }
+
     func testColorNames() {
         func picture(_ inside: (UInt8, UInt8, UInt8), on outside: (UInt8, UInt8, UInt8), size: Int) -> [String] {
             var pixels: [UInt8] = []

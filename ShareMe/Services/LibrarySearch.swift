@@ -15,61 +15,105 @@ final class LibrarySearch {
     /// Nil until the library has been read once.
     private var index: SearchIndex?
     @ObservationIgnored private let pictures: ImageStore
-    @ObservationIgnored private var isReadingPictures = false
-    /// Pictures saved before search could look into them are read a few at a time, to go easy on the battery.
-    private static let picturesAtOnce = 60
-
     init(pictures: ImageStore = .shared) { self.pictures = pictures }
 
-    /// The items that fit, best first. All of them for nothing.
+    /// The items that fit, best first, compared only with each other. All of them for nothing.
     func results(for query: String, in items: [Item]) -> [Item] {
         guard !query.isEmpty else { return items }
         guard let index else { return items.filter { $0.searchableText.localizedCaseInsensitiveContains(query) } }
         let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return index.search(query).compactMap { byID[$0] }
+        return index.search(query, among: Set(byID.keys)).compactMap { byID[$0] }
     }
 
     /// Takes in what changed. Called whenever the search page appears, and when what it lists changes.
+    ///
+    /// Items are copied here on the main thread, a few milliseconds at a time: one that's deleted while another thread
+    /// reads it would crash the app. Everything slow is done with the copies, elsewhere.
     func refresh(_ items: [Item]) async {
-        let words = await pictures.words(for: items.map(\.id))
-        var documents: [SearchDocument] = []
-        documents.reserveCapacity(items.count)
-        for (number, item) in items.enumerated() {
-            // Lets the keyboard come up in the meantime.
-            if number % 100 == 99 { await Task.yield() }
-            guard !Task.isCancelled else { return }
+        let clock = ContinuousClock()
+        var copies: [SearchableItem] = [], start = clock.now
+        copies.reserveCapacity(items.count)
+        for item in items {
+            if clock.now - start > .milliseconds(4) {
+                // Lets the keyboard come up and the list scroll.
+                try? await Task.sleep(for: .milliseconds(2))
+                guard !Task.isCancelled else { return }
+                start = clock.now
+            }
             guard !item.isDeleted, item.modelContext != nil else { continue }
-            documents.append(item.searchDocument(picture: words[item.id] ?? PictureWords()))
+            copies.append(SearchableItem(item))
         }
-        let old = index
-        let ready = await Task.detached(priority: .userInitiated) { [documents] in
+        let old = index, pictures = pictures
+        let ready = await Task.detached(priority: .userInitiated) { [copies] in
+            let words = pictures.words(for: copies.map(\.id))
             var index = old ?? SearchIndex()
-            index.update(documents)
+            index.update(copies.map { $0.document(picture: words[$0.id] ?? PictureWords()) })
             return index
         }.value
         guard !Task.isCancelled else { return }
         index = ready
-        readPictures(of: items.map(\.id).filter { words[$0] == nil })
     }
 
-    /// What's found is used the next time the page appears, so results don't move under a finger.
-    private func readPictures(of ids: [UUID]) {
-        guard !isReadingPictures, !ids.isEmpty else { return }
-        isReadingPictures = true
-        Task {
-            var read = 0
-            for id in ids where read < Self.picturesAtOnce {
-                if await pictures.readWords(of: id) != nil { read += 1 }
+    /// Reads pictures saved before search could look into them, one after the other, until all are done or this is
+    /// cancelled. What's found is used the next time the search page appears, so results don't move under a finger.
+    func readOldPictures() async {
+        // Launching comes first.
+        try? await Task.sleep(for: .seconds(5))
+        guard !Task.isCancelled else { return }
+        let pictures = pictures
+        let ids = await Task.detached(priority: .utility) { pictures.unread() }.value
+        guard !ids.isEmpty else { return }
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        defer { UIDevice.current.isBatteryMonitoringEnabled = false }
+        for id in ids {
+            var rest = Self.rest
+            while rest == nil, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                rest = Self.rest
             }
-            isReadingPictures = false
+            guard !Task.isCancelled else { return }
+            if await pictures.readWords(of: id) != nil { try? await Task.sleep(for: .seconds(rest ?? 1)) }
         }
+    }
+
+    private static var rest: Double? {
+        let device = UIDevice.current, process = ProcessInfo.processInfo
+        return PictureReadingPace.rest(isCharging: device.batteryState == .charging || device.batteryState == .full, battery: Double(device.batteryLevel),
+                                       isSavingPower: process.isLowPowerModeEnabled, isHot: [.serious, .critical].contains(process.thermalState))
     }
 }
 
-extension Item {
+/// What search needs of an item, free of the library, so it can be worked on away from the main thread.
+private struct SearchableItem: Sendable {
+    let id: UUID
+    private let category: ItemCategory
+    private let platform: SourcePlatform
+    private let title, rawText: String
+    private let summary, note, author, source: String?
+    private let details: Data?
+    private let collections: [String]
+    private let dates: [Date]
+
     @MainActor
-    func searchDocument(picture: PictureWords) -> SearchDocument {
-        SearchDocument(id: id, item: parsed, note: note, collections: (collections ?? []).map(\.name), picture: picture, dates: [createdAt, firstSavedAt].compactMap { $0 })
+    init(_ item: Item) {
+        id = item.id
+        category = item.category
+        platform = item.platform
+        title = item.title
+        rawText = item.rawText
+        summary = item.summary
+        note = item.note
+        author = item.author
+        source = item.sourceURLString
+        details = item.detailsData
+        collections = (item.collections ?? []).map(\.name)
+        dates = [item.createdAt, item.firstSavedAt].compactMap { $0 }
+    }
+
+    func document(picture: PictureWords) -> SearchDocument {
+        let parsed = ParsedItem(category: category, title: title, summary: summary, author: author, platform: platform, sourceURL: source.flatMap(URL.init(string:)),
+                                rawText: rawText, details: ItemDetails.decode(details))
+        return SearchDocument(id: id, item: parsed, note: note, collections: collections, picture: picture, dates: dates)
     }
 }
 

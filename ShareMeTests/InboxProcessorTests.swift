@@ -468,6 +468,7 @@ final class InboxProcessorTests: XCTestCase {
         library.context.insert(item)
         library.context.insert(other)
         try store.keep(Sample.photo(width: 300, height: 200), for: item.id)
+        XCTAssertEqual(store.unread(), [item.id])
         // The simulator may not see things, but it can always tell colors.
         let words = await store.readWords(of: item.id)
         XCTAssertEqual(words?.colors, ["red"], "the system's pink is nearly red")
@@ -484,9 +485,21 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(search.results(for: "plum", in: [item, other]).map(\.id), [other.id])
         XCTAssertEqual(search.results(for: "plum", in: [item]).count, 0, "deleted since")
 
+        // What's in a collection is only compared with the rest of it.
+        let nails = ItemCollection(name: "Nails for June")
+        library.context.insert(nails)
+        item.note = "wild flowers"
+        item.file(in: nails)
+        let better = Item(title: "Beach flowers")
+        library.context.insert(better)
+        await search.refresh([item, other, better])
+        XCTAssertEqual(search.results(for: "nails june", in: [item, other, better]).map(\.id), [item.id])
+        XCTAssertEqual(search.results(for: "beach flowers", in: [item, other, better]).first?.id, better.id)
+        XCTAssertEqual(search.results(for: "beach flowers", in: [item]).map(\.id), [item.id])
+
         await store.remove(item.id)
-        let left = await store.words(for: [item.id])
-        XCTAssertTrue(left.isEmpty)
+        XCTAssertTrue(store.words(for: [item.id]).isEmpty)
+        XCTAssertEqual(store.unread(), [])
     }
 
     func testPictureThatIsGoneStillSavesTheNote() async throws {
