@@ -19,7 +19,7 @@ func TestInboxOverHTTP(t *testing.T) {
 	}
 	defer db.Close()
 	s := &Server{Verifier: fakeVerifier{}, Limits: Limits{PerMinute: 100},
-		Instagram: &Instagram{Username: "olmi.app", Inbox: db, Webhook: &instagram.Webhook{Inbox: db}}}
+		Instagram: &Instagram{Username: "olmisaves", Inbox: db, Webhook: &instagram.Webhook{Inbox: db}}}
 	call := func(method, path, body, proof string) (int, map[string]any) {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		if proof != "" {
@@ -47,7 +47,7 @@ func TestInboxOverHTTP(t *testing.T) {
 	}
 	// Typed the way the chat shows it, in lowercase.
 	status, link := call("POST", "/v1/inbox/connection", `{"code":" `+strings.ToLower(code[:4]+" "+code[4:])+`"}`, "app-1")
-	if status != 200 || link["username"] != "olmi.app" {
+	if status != 200 || link["username"] != "olmisaves" {
 		t.Fatalf("connection = %d %v", status, link)
 	}
 	_, _ = db.Enqueue("ig", store.InboxEntry{ID: "A", CreatedAt: time.Now(), URL: "https://www.instagram.com/reel/x/", ReelID: "17900000000000001"})

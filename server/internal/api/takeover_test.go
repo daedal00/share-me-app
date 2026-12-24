@@ -32,7 +32,7 @@ func newInboxWorld(t *testing.T) *inboxWorld {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return &inboxWorld{t, &Server{Verifier: fakeVerifier{}, Logger: quiet, Limits: Limits{PerMinute: 1000}, Instagram: &Instagram{
-		Username: "olmi.app", Inbox: db, Webhook: &instagram.Webhook{AppSecret: "secret", Inbox: db, Logger: quiet, Go: func(f func()) { f() }}}}, db}
+		Username: "olmisaves", Inbox: db, Webhook: &instagram.Webhook{AppSecret: "secret", Inbox: db, Logger: quiet, Go: func(f func()) { f() }}}}, db}
 }
 
 func (w *inboxWorld) call(who, method, path, body string) (int, string) {
