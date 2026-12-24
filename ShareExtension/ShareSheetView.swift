@@ -98,7 +98,8 @@ struct ShareSheetView: View {
         .modifier(ClearBar(scheme: look.scheme))
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button { model.cancel() } label: { BarWord(word: "Cancel", look: look) }
+                // Once it's stored, this removes it, and says so.
+                Button { model.cancel() } label: { BarWord(word: model.phase == .saved ? "Don’t Save" : "Cancel", look: look) }
             }
         }
     }

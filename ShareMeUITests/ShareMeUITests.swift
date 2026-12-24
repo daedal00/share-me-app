@@ -101,6 +101,7 @@ final class ShareMeUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.textFields["whatIsIt"].exists, "it has a name")
+        XCTAssertTrue(app.buttons["Don’t Save"].exists, "it’s stored, and this takes it back")
         snapshot("30-share-sheet")
         let place = app.buttons["Place"]
         place.tap()

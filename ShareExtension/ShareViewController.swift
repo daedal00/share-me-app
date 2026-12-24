@@ -150,6 +150,11 @@ final class ShareModel {
         }
         savedPictures = stored.count
         missedPictures = missed
+        // Stored is saved: Done works while their text is still being read.
+        if entry != nil {
+            sort()
+            phase = .saved
+        }
         var text: String?
         for (provider, id) in isAlone ? stored : [] {
             guard let data = try? await Self.imageData(from: provider) else { continue }

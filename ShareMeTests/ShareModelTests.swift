@@ -257,6 +257,23 @@ final class ShareModelTests: XCTestCase {
         XCTAssertEqual(quick, "Lemon bars")
     }
 
+    func testDoneWorksWhileThePictureIsStillBeingRead() async {
+        var done: () -> Void = {}
+        var phase: ShareModel.Phase?
+        var model: ShareModel!
+        model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web)) { _ in
+            phase = model.phase
+            model.note = "for Ana"
+            done()
+            return "Almond, milky pink"
+        }
+        done = { model.done() }
+        await model.start(with: [item(photoProvider(width: 700), photoProvider(width: 800))])
+        XCTAssertEqual(phase, .saved, "stored, so Done is on")
+        XCTAssertEqual(inbox.entries().map(\.note), ["for Ana", "for Ana"])
+        XCTAssertEqual(pictureFiles, 2)
+    }
+
     /// Much the way Photos hands one over.
     func testPictureFromAnotherAppIsRead() async throws {
         let model = model
