@@ -65,14 +65,19 @@ struct OlmiIcon: View {
         Canvas { context, size in
             context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(OlmiDrawing.lemon))
             context.scaleBy(x: size.width / OlmiDrawing.side, y: size.height / OlmiDrawing.side)
-            OlmiDrawing.seal(in: context, holds: true)
+            // Only the head, a little larger and lower than in the drawing.
+            var head = context
+            head.translateBy(x: 512, y: 130)
+            head.scaleBy(x: 1.08, y: 1.08)
+            head.translateBy(x: -512, y: -90)
+            OlmiDrawing.seal(in: head, holds: false)
             context.fill(OlmiDrawing.waves, with: .color(Color(hex: 0x0F4A5A)))
         }
         .accessibilityHidden(true)
     }
 }
 
-/// The numbers are the app icon's, on a square of 1024.
+/// On a square of 1024, with the same numbers as the app icon's pictures.
 private enum OlmiDrawing {
     static let side: CGFloat = 1024
     static let lemon = Color(hex: 0xF6CF45)
@@ -126,13 +131,13 @@ private enum OlmiDrawing {
     }
 
     static let waves = Path { path in
-        path.move(to: CGPoint(x: -20, y: 868))
-        for index in 0..<7 {
-            let x = CGFloat(index) * 171 - 20, y: CGFloat = index.isMultiple(of: 2) ? 822 : 914
-            path.addCurve(to: CGPoint(x: x + 171, y: 868), control1: CGPoint(x: x + 57, y: y), control2: CGPoint(x: x + 114, y: y))
+        path.move(to: CGPoint(x: -60, y: 760))
+        for index in 0..<5 {
+            let x = CGFloat(index) * 256 - 60, y: CGFloat = index.isMultiple(of: 2) ? 726 : 794
+            path.addCurve(to: CGPoint(x: x + 256, y: 760), control1: CGPoint(x: x + 85, y: y), control2: CGPoint(x: x + 171, y: y))
         }
-        path.addLine(to: CGPoint(x: 1177, y: side))
-        path.addLine(to: CGPoint(x: -20, y: side))
+        path.addLine(to: CGPoint(x: 1220, y: side))
+        path.addLine(to: CGPoint(x: -60, y: side))
         path.closeSubpath()
     }
 

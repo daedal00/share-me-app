@@ -4,7 +4,7 @@ import XCTest
 final class RemoteInboxTests: XCTestCase {
     func testPostsBecomeInboxEntries() throws {
         let inbox = try RemoteInbox.decode(Data("""
-        {"username":"shareme","connected":true,"entries":[
+        {"username":"olmi.app","connected":true,"entries":[
           {"id":"0F4C2B1A-0000-5000-8000-000000000001","createdAt":"2026-12-22T09:00:00.123Z","url":"https://www.instagram.com/reel/C4orzo/?igsh=abc","text":"Lemon orzo","note":"friday"},
           {"id":"0F4C2B1A-0000-5000-8000-000000000002","createdAt":"2026-12-22T09:00:01Z","text":"Miso noodles\\n\\nIngredients\\n8 oz spaghetti\\n2 tbsp miso\\n\\nMethod\\n1. Boil the spaghetti until tender."},
           {"id":"0F4C2B1A-0000-5000-8000-000000000003","createdAt":"2026-12-22T09:00:02Z","url":"tel:123"},
