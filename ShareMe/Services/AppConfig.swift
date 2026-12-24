@@ -91,7 +91,7 @@ enum AppConfig {
     // MARK: Daily Pick
 
     /// UI tests start over each time.
-    private static let perInstall: UserDefaults = {
+    static let perInstall: UserDefaults = {
         let name = "defaults-in-tests"
         guard isUITesting, let test = UserDefaults(suiteName: name) else { return sharedDefaults }
         test.removePersistentDomain(forName: name)

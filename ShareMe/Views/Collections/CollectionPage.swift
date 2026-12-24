@@ -19,7 +19,11 @@ extension ItemCollection {
         let saves = (items ?? []).filter { !$0.isDeleted && $0.id != deleted }
         switch style.view {
         case .looks, .list: return saves.sorted { $0.createdAt > $1.createdAt }
-        case .haveWant, .map: return saves.sorted { $0.createdAt < $1.createdAt }
+        // Saving something again doesn't move it.
+        case .haveWant: return saves.sorted { ($0.firstSavedAt ?? $0.createdAt) < ($1.firstSavedAt ?? $1.createdAt) }
+        case .map:
+            let byAge = saves.sorted { ($0.firstSavedAt ?? $0.createdAt) < ($1.firstSavedAt ?? $1.createdAt) }
+            return ChosenOrder.arranged(byAge, by: stopOrder) { $0.id.uuidString }
         }
     }
 
@@ -35,6 +39,7 @@ struct CollectionPage: View {
     @Environment(\.modelContext) private var context
     @Environment(\.openURL) private var openURL
     @Environment(InboxProcessor.self) private var processor
+    @Environment(PictureImport.self) private var imports
     @Environment(UndoableDelete.self) private var undoableDelete
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -47,7 +52,6 @@ struct CollectionPage: View {
     @State private var screen = Viewport()
     @State private var heroIsPast = false
     @State private var isStarting: Bool
-    @State private var adding = PictureImport()
     @State private var choosingPhotos = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var addingLink = false
@@ -76,6 +80,8 @@ struct CollectionPage: View {
     }
 
     private var style: CollectionStyle { collection.style }
+    private var adding: PictureImport.Status? { imports.status(of: collection) }
+    private var isAdding: Bool { adding?.isRunning == true }
 
     private var content: some View {
         let saves = collection.saves(without: undoableDelete.pending?.id)
@@ -97,6 +103,7 @@ struct CollectionPage: View {
                     look = LookStart(id: first.id)
                 }
             }
+            .onDisappear { imports.forget(collection.id) }
             .modifier(CollectionPresentations(collection: collection, sheet: $sheet, look: $look, addingLink: $addingLink))
             .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: 30, selectionBehavior: .ordered, matching: .images)
             .onChange(of: photos) { _, chosen in
@@ -117,7 +124,7 @@ struct CollectionPage: View {
             } message: {
                 Text("Everything in it stays in your library.")
             }
-            .sensoryFeedback(.success, trigger: adding.isRunning) { was, isRunning in was && !isRunning }
+            .sensoryFeedback(.success, trigger: isAdding) { was, isRunning in was && !isRunning }
     }
 
     /// Bars over a map need a light or a dark backing, like the map itself.
@@ -196,17 +203,17 @@ struct CollectionPage: View {
 
     @ViewBuilder
     private var added: some View {
-        if adding.isRunning {
+        if let adding, adding.isRunning {
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
                 Text(adding.progress)
             }
             .padding(.top, 16)
             .accessibilityElement(children: .combine)
-        } else if let outcome = adding.outcome {
-            let isGood = outcome.failed == 0
+        } else if let outcome = adding?.outcome {
+            let isGood = outcome.isComplete
             Label {
-                Text(isGood && style.view == .haveWant ? "\(outcome.message). Tap the ones you have." : outcome.message)
+                Text(outcome.added == outcome.count && style.view == .haveWant ? "\(outcome.message). Tap the ones you have." : outcome.message)
             } icon: {
                 Image(systemName: isGood ? "checkmark" : "exclamationmark.circle").fontWeight(.semibold).foregroundStyle(isGood ? Color.done : .accentText)
             }
@@ -235,9 +242,9 @@ struct CollectionPage: View {
             }
             ActionBar {
                 if saves.isEmpty {
-                    Button(action: addPictures) { ActionLabel("Add From Your Photos", symbol: "photo.on.rectangle", isBusy: adding.isRunning, spinner: .white) }
+                    Button(action: addPictures) { ActionLabel("Add From Your Photos", symbol: "photo.on.rectangle", isBusy: isAdding, spinner: .white) }
                         .buttonStyle(.main)
-                        .busy(adding.isRunning)
+                        .busy(isAdding)
                         .accessibilityIdentifier("addPictures")
                     if isStarting {
                         Button("Skip") {
@@ -271,7 +278,8 @@ struct CollectionPage: View {
             if saves.allSatisfy(\.isDone) {
                 addMenu(.main)
             } else {
-                ShareLink(item: wantList(saves)) { ActionLabel("Send Want List", symbol: "square.and.arrow.up") }
+                let list = WantList(collection, saves: saves)
+                ShareLink(item: list, message: Text(list.text), preview: SwiftUI.SharePreview("\(collection.name), still looking for")) { ActionLabel("Send Want List", symbol: "square.and.arrow.up") }
                     .buttonStyle(.main)
                     .accessibilityIdentifier("sendWantList")
                 addMenu(besideMain)
@@ -296,7 +304,7 @@ struct CollectionPage: View {
         Menu { addOptions } label: { ActionLabel("Add") }
             .menuStyle(.button)
             .buttonStyle(look)
-            .busy(adding.isRunning)
+            .busy(isAdding)
             .accessibilityIdentifier("addToCollection")
     }
 
@@ -304,12 +312,6 @@ struct CollectionPage: View {
     private var addOptions: some View {
         Button(action: addPictures) { Label("From Your Photos", systemImage: "photo.on.rectangle") }
         Button { addingLink = true } label: { Label("A Link or Note", systemImage: "link") }
-    }
-
-    private func wantList(_ saves: [Item]) -> String {
-        // Numbered as they are on the page.
-        let wanted = saves.enumerated().filter { !$0.element.isDone }
-        return CollectionText.wantList(name: collection.name, wanted: wanted.map { ($0.element.isUnnamed ? "Photo \($0.offset + 1)" : $0.element.title, $0.element.note) })
     }
 
     // MARK: Toolbar
@@ -337,6 +339,12 @@ struct CollectionPage: View {
             Label("Show As", systemImage: "square.grid.2x2")
         }
         .pickerStyle(.menu)
+        if style.view == .haveWant, collection.items?.contains(where: { !$0.isDone }) == true {
+            Button(action: haveAll) { Label("Mark All as \(style.doneWord.label)", systemImage: "checkmark.circle") }
+        }
+        if style.view == .map, collection.items?.filter({ $0.digest.details.place?.latitude != nil }).count ?? 0 > 1 {
+            Button { sheet = .order } label: { Label("Change the Order", systemImage: "arrow.up.arrow.down") }
+        }
         Divider()
         addOptions
         Button { sheet = .date(isAsking: false) } label: {
@@ -359,6 +367,13 @@ struct CollectionPage: View {
         withAnimation(reduceMotion ? Feel.calm : Feel.select) { collection.style = .showing(view, name: collection.name) }
     }
 
+    /// Quicker than one at a time, when all of them were just added.
+    private func haveAll() {
+        withAnimation(reduceMotion ? Feel.calm : .snappy) {
+            for item in collection.saves(without: undoableDelete.pending?.id) where !item.isDone { item.markDone(true) }
+        }
+    }
+
     private func addPictures() {
         #if DEBUG
         // The system's picker runs outside the app, where a test can't rely on what's in it.
@@ -372,8 +387,8 @@ struct CollectionPage: View {
 
     private func add<Source>(_ sources: [Source], load: @escaping (Source) async -> Data?) {
         Task {
-            await adding.add(sources, to: collection, with: processor, in: context, load: load)
-            guard isStarting, adding.outcome?.added ?? 0 > 0 else { return }
+            await imports.add(sources, to: collection, with: processor, in: context, load: load)
+            guard isStarting, !collection.isDeleted, collection.modelContext != nil, adding?.outcome.added ?? 0 > 0 else { return }
             isStarting = false
             // Long enough to see that they arrived.
             try? await Task.sleep(for: .seconds(1.2))
@@ -393,12 +408,14 @@ enum CollectionSheet: Identifiable, Equatable {
     case date(isAsking: Bool)
     case place(Item)
     case map
+    case order
 
     var id: String {
         switch self {
         case .date: return "date"
         case .place(let item): return item.id.uuidString
         case .map: return "map"
+        case .order: return "order"
         }
     }
 
@@ -424,6 +441,7 @@ private struct CollectionPresentations: ViewModifier {
                 case .date(let isAsking): CollectionDateSheet(collection: collection, isAsking: isAsking)
                 case .place(let item): PlacePrompt(item: item)
                 case .map: StopsMapSheet(collection: collection)
+                case .order: StopOrderSheet(collection: collection)
                 }
             }
             .sheet(isPresented: $addingLink) { AddLinkSheet(collection: collection) }

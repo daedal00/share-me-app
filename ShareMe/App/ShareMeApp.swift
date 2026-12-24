@@ -9,6 +9,7 @@ struct ShareMeApp: App {
     @State private var deepReader: DeepReader
     @State private var processor: InboxProcessor
     @State private var saver: LibrarySaver
+    @State private var imports = PictureImport()
     @State private var undoableDelete: UndoableDelete
     @State private var instagram: InstagramInbox
     @State private var router: NotificationRouter
@@ -59,6 +60,7 @@ struct ShareMeApp: App {
             .environment(store)
             .environment(deepReader)
             .environment(processor)
+            .environment(imports)
             .environment(saver)
             .environment(undoableDelete)
             .environment(instagram)

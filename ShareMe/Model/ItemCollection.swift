@@ -18,6 +18,8 @@ final class ItemCollection {
     var dateHasTime: Bool = false
     /// Who it's with, or for, in the person's own words.
     var companion: String?
+    /// The ids of its stops, in the order they were put in. Empty until someone does.
+    var stopOrder: [String] = []
     /// Set by "Not Now": keeps it from leading Home until then.
     var restingUntil: Date?
 

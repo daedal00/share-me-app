@@ -18,6 +18,8 @@ public struct CollectionStyle: Hashable, Sendable {
         if let interest = InterestFinder.interest(named: name) { return CollectionStyle(interest.view, interest.doneWord) }
         if places.matches(name) { return CollectionStyle(.map, .been) }
         if food.matches(name) { return CollectionStyle(.list, .made) }
+        if homes.matches(name) { return CollectionStyle(.looks, .been) }
+        if idols.matches(name) || (cards.matches(name) && !otherCards.matches(name)) { return CollectionStyle(.haveWant, .have) }
         if clothes.matches(name) { return CollectionStyle(.looks, .tried) }
         return CollectionStyle(.list, .done)
     }
@@ -41,6 +43,11 @@ public struct CollectionStyle: Hashable, Sendable {
     /// Ahead of the interests, or cafés would be about coffee. "Beach outfits" is about outfits, so beaches come after.
     private static let visits = words("restaurants?|cafes|cafés|hotels?|museums?|places to (?:go|eat|visit|see|stay)|restaurantes?|hoteles|맛집|카페")
     private static let food = words("recipes?|dinners?|lunch(?:es)?|breakfasts?|meals?|meal prep|cooking|recetas?|cenas?|레시피|요리")
+    private static let homes = words("apartments?|flats?|houses|house ?hunting|apartamentos?|pisos?|casas|아파트|집 ?구하기")
+    private static let cards = words("(?:trading ?)?cards")
+    private static let otherCards = words("(?:gift|business|birthday|credit|greeting|flash|christmas|holiday|thank you|wedding|place|invitation) cards")
+    /// Only as the whole name: "twice" and "seventeen" are words too.
+    private static let idols = Pattern(#"^\s*(?:seventeen|svt|new ?jeans|blackpink|stray ?kids|skz|bts|twice|txt|enhypen|aespa|itzy|ateez|le ?sserafim|ive|nct(?: ?(?:127|dream))?|exo|red ?velvet|\(?g\)?i-?dle|세븐틴|뉴진스|블랙핑크|방탄소년단|스트레이 ?키즈|트와이스|에스파|아이브)\s*$"#)
     private static let clothes = words("clothes|clothing|fashion|shoes|dress(?:es)?|bags?|ropa|zapatos|옷|패션|신발|가방")
 
     /// "Sam" in "Road trip with Sam".
@@ -49,7 +56,7 @@ public struct CollectionStyle: Hashable, Sendable {
         return found?.isEmpty == false ? found : nil
     }
 
-    private static let with = Pattern(#"\S\s+with\s+(.+)$"#)
+    private static let with = Pattern(#"\S\s+with\s+(?!(?:an?|no)\s)(.+)$"#)
 }
 
 extension InterestFinder {
@@ -168,10 +175,12 @@ public enum CollectionText {
         }
     }
 
-    /// What someone sends to a friend or a trading group.
-    public static func wantList(name: String, wanted: [(name: String, detail: String?)]) -> String {
+    /// What someone sends to a friend or a trading group, beside a picture that shows all of it.
+    public static func wantList(name: String, wanted: [(name: String, detail: String?)], unnamed: Int = 0) -> String {
+        if wanted.isEmpty { return unnamed == 1 ? "\(name), still looking for this one" : "\(name), still looking for these \(unnamed)" }
         let lines = wanted.map { want in "• " + [want.name, want.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ") }
-        return ([name + ", still looking for:"] + lines).joined(separator: "\n")
+        let more = unnamed > 0 ? ["• \(unnamed) more, in the picture"] : []
+        return ([name + ", still looking for:"] + lines + more).joined(separator: "\n")
     }
 
     /// "Nails with Dani", unless the name says so already.

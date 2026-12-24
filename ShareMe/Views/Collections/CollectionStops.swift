@@ -114,6 +114,39 @@ struct StopsMapSheet: View {
     }
 }
 
+/// The order they'd be visited in, with the handles people know from other lists.
+struct StopOrderSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let collection: ItemCollection
+    @State private var stops: [Stop]
+
+    init(collection: ItemCollection) {
+        self.collection = collection
+        _stops = State(initialValue: Stop.all(in: collection.saves()).filter { $0.number != nil })
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(stops) { stop in Text(stop.name).font(.headline).foregroundStyle(Color.ink) }
+                    .onMove { stops.move(fromOffsets: $0, toOffset: $1) }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("Order of Stops")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        withAnimation(.snappy) { collection.stopOrder = stops.map(\.id.uuidString) }
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct StopRows: View {
     let collection: ItemCollection
     let stops: [Stop]
@@ -180,6 +213,7 @@ struct PlacePrompt: View {
     @State private var name: String
     @State private var isLooking = false
     @State private var problem: String?
+    @State private var search: Task<Void, Never>?
     @FocusState private var focused: Bool
 
     init(item: Item) {
@@ -222,6 +256,7 @@ struct PlacePrompt: View {
             }
         }
         .onAppear { focused = true }
+        .onDisappear { search?.cancel() }
         .onChange(of: name) { problem = nil }
     }
 
@@ -229,9 +264,17 @@ struct PlacePrompt: View {
         guard !trimmed.isEmpty, !isLooking else { return }
         let name = trimmed
         isLooking = true
-        Task {
+        search = Task {
+            let found = await InboxProcessor.located(PlaceDetails(name: name, kind: item.details.place?.kind))
+            isLooking = false
+            // Closed in the meantime, so nothing should change.
+            guard !Task.isCancelled, !item.isDeleted, item.modelContext != nil else { return }
+            guard let found else {
+                problem = "Couldn’t find that. Check the name and your connection, or add its town."
+                return
+            }
             var details = item.details
-            details.place = PlaceDetails(name: name, kind: details.place?.kind)
+            details.place = found
             item.details = details
             // A picture is filed as nothing in particular until someone says where it is.
             if item.category == .idea {
@@ -239,10 +282,7 @@ struct PlacePrompt: View {
                 item.categoryIsChosen = true
             }
             if item.isUnnamed { item.rename(to: name) }
-            await InboxProcessor.resolveCoordinates(for: item)
-            isLooking = false
-            guard !item.isDeleted, item.modelContext != nil else { return }
-            if item.details.place?.latitude != nil { dismiss() } else { problem = "Couldn’t find that. Check the name, or add its town." }
+            dismiss()
         }
     }
 }

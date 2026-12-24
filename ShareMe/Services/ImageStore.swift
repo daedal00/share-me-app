@@ -103,6 +103,15 @@ actor ImageStore {
         try picture.write(to: file(id, "jpg"), options: .atomic)
     }
 
+    /// Whether one of these is the same picture. Small copies of the same photo come out the same, byte for byte.
+    nonisolated func isKept(_ picture: Data, among ids: [UUID]) -> Bool {
+        ids.contains { id in
+            let stored = file(id, "jpg")
+            guard (try? stored.resourceValues(forKeys: [.fileSizeKey]))?.fileSize == picture.count else { return false }
+            return (try? Data(contentsOf: stored)) == picture
+        }
+    }
+
     nonisolated private func file(_ id: UUID, _ ending: String) -> URL { folder.appendingPathComponent("\(id.uuidString).\(ending)") }
 
     private func download(_ url: URL, to id: UUID) async -> Picture? {

@@ -118,6 +118,7 @@
 		D3F1B599FFE8D265E37C3778 /* Sample-motel.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 07683D4963B96D56240A59AD /* Sample-motel.jpg */; };
 		D520237071E3C1BB9A88D455 /* Sample-lighthouse.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 5D8BD360D6BDD859E548C592 /* Sample-lighthouse.jpg */; };
 		D65626B1ED53DDED1ED60F83 /* PlanMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BD0E81E4F92EC9BE7E6ED04 /* PlanMenu.swift */; };
+		D8C478C23352DC0A1AF15926 /* WantList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AF43FD136B3B7998455B354 /* WantList.swift */; };
 		DA58A5DB68115F9C6FAF5CAA /* ClockStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C432D789F3E2615EDFC0385 /* ClockStyle.swift */; };
 		DA929976AE29443C27AD5116 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E691F9D8CEC6307A34CC8BBB /* LibraryView.swift */; };
 		DBB332A0153DF77DAD283BED /* Sample-nail-tortoise.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 2504C63BD827715693D7867A /* Sample-nail-tortoise.jpg */; };
@@ -201,6 +202,7 @@
 		31DB68E3763866735861C7E8 /* Reminders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Reminders.swift; sourceTree = "<group>"; };
 		348023B7FDCC451DAAC7C4D4 /* GroceryEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroceryEntry.swift; sourceTree = "<group>"; };
 		36BE198BCEBD53773EC5768C /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
+		3AF43FD136B3B7998455B354 /* WantList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WantList.swift; sourceTree = "<group>"; };
 		3D772DAB59D9F16261FE4FEC /* ServerClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerClient.swift; sourceTree = "<group>"; };
 		3E5BE92D832E4F48CD1D620D /* Sample-card-sion.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-card-sion.jpg"; sourceTree = "<group>"; };
 		3EE1AA4139332E45C89A2E44 /* CategorySections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategorySections.swift; sourceTree = "<group>"; };
@@ -354,6 +356,7 @@
 				E811A52AD08A3F6F15642513 /* CollectionStops.swift */,
 				7CBE2147F84BF0B7029444B2 /* LookViewer.swift */,
 				7B4576119D5706E5555616ED /* StartCollection.swift */,
+				3AF43FD136B3B7998455B354 /* WantList.swift */,
 			);
 			path = Collections;
 			sourceTree = "<group>";
@@ -897,6 +900,7 @@
 				6A546B1F4EBB02AA8C155194 /* Theme.swift in Sources */,
 				8AB6F448AC61555AEEC435A7 /* TrialReminder.swift in Sources */,
 				94E2427871363C3B176F37D7 /* UndoableDelete.swift in Sources */,
+				D8C478C23352DC0A1AF15926 /* WantList.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

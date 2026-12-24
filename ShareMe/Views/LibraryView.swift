@@ -43,6 +43,7 @@ struct LibraryView: View {
     @Environment(NotificationRouter.self) private var router
     @Environment(DeepReader.self) private var deepReader
     @Environment(LibrarySaver.self) private var saver
+    @Environment(PictureImport.self) private var imports
     @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Item.createdAt, order: .reverse) private var allItems: [Item]
     @Query private var groceries: [GroceryEntry]
@@ -102,6 +103,7 @@ struct LibraryView: View {
                 .modifier(sheets)
                 .modifier(DailyPickPrompt(items: items, isIdle: isIdle && paywall == nil, movement: movement,
                                           isAsking: $isAskingDailyPick, showing: $showingDailyPick))
+                .modifier(InterruptedPictures(collections: collections) { path = [.collection($0, .page)] })
                 .modifier(SalesPrompt(isIdle: isIdle && !isAskingDailyPick, movement: movement, paywall: $paywall))
                 .tint(Color.accentText)
                 .animation(.snappy, value: filter)
@@ -282,7 +284,7 @@ struct LibraryView: View {
     /// Home is showing and nothing is going on.
     private var isIdle: Bool {
         let isCovered = showingAdd || startingCollection || showingSettings || showingGroceries || showingInstagram || showingAIQuestion || organizing != nil || catchingUp != nil
-        return isShown && !isCovered && filter == .all && undoableDelete.pending == nil && !processor.isProcessing && !deepReader.isWaitingForAnswer
+        return isShown && !isCovered && imports.interrupted.isEmpty && filter == .all && undoableDelete.pending == nil && !processor.isProcessing && !deepReader.isWaitingForAnswer
     }
 
     private func catchUp(startingWith named: [UUID] = []) {

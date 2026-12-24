@@ -1,48 +1,143 @@
-import Foundation
 import SwiftData
+import SwiftUI
+import UIKit
 import ShareMeKit
 
-/// Adds pictures to a collection one after the other, each as a save of its own. One that can't be opened or stored
-/// doesn't stop the rest.
+/// Adds pictures to collections one after the other, each as a save of its own. It belongs to the app and not to a page,
+/// so leaving the page doesn't stop it, and coming back shows how far it is. Pictures the app was closed on are counted, to
+/// say so the next time.
 @MainActor
 @Observable
 final class PictureImport {
-    struct Outcome: Equatable {
-        var added = 0
-        var failed = 0
+    struct Status: Equatable {
+        var total = 0
+        var outcome = AddedPictures()
 
-        var message: String {
-            let pictures = added == 1 ? "1 picture added" : "\(added) pictures added"
-            if failed == 0 { return pictures }
-            let problem = failed == 1 ? "1 couldn’t be opened or stored" : "\(failed) couldn’t be opened or stored"
-            return added == 0 ? problem : "\(pictures), \(problem)"
-        }
+        var isRunning: Bool { outcome.count < total }
+        var progress: String { "Adding \(min(outcome.count + 1, total)) of \(total)…" }
     }
 
-    private(set) var isRunning = false
-    private(set) var total = 0
-    private(set) var outcome: Outcome?
+    /// How many pictures the app was closed on, by collection. Kept until the person has seen it.
+    private(set) var interrupted: [UUID: Int]
+    private var statuses: [UUID: Status] = [:]
+    @ObservationIgnored private var last: Task<Void, Never>?
+    @ObservationIgnored private let defaults: UserDefaults
+    private static let key = "unfinishedPictures"
 
-    var progress: String { "Adding \(min((outcome?.added ?? 0) + (outcome?.failed ?? 0) + 1, total)) of \(total)…" }
+    init(defaults: UserDefaults = AppConfig.perInstall) {
+        self.defaults = defaults
+        let left = defaults.dictionary(forKey: Self.key) as? [String: Int] ?? [:]
+        interrupted = Dictionary(uniqueKeysWithValues: left.compactMap { id, count in UUID(uuidString: id).map { ($0, count) } })
+    }
 
+    func status(of collection: ItemCollection) -> Status? { statuses[collection.id] }
+
+    /// Returns when these are done. A second batch waits for the first.
     /// `load` gets one picture at a time, because 30 photos at full size wouldn't fit in memory.
     func add<Source>(_ sources: [Source], to collection: ItemCollection, with processor: InboxProcessor, in context: ModelContext,
-                     load: (Source) async -> Data?) async {
-        guard !isRunning, !sources.isEmpty else { return }
-        (isRunning, total, outcome) = (true, sources.count, Outcome())
-        defer { isRunning = false }
+                     load: @escaping (Source) async -> Data?) async {
+        guard !sources.isEmpty else { return }
+        let id = collection.id
+        if statuses[id]?.isRunning == true { statuses[id]?.total += sources.count } else { statuses[id] = Status(total: sources.count) }
+        remember()
+        let earlier = last
+        let task = Task {
+            await earlier?.value
+            await run(sources, to: collection, id: id, with: processor, in: context, load: load)
+        }
+        last = task
+        await task.value
+    }
+
+    private func run<Source>(_ sources: [Source], to collection: ItemCollection, id: UUID, with processor: InboxProcessor, in context: ModelContext,
+                             load: (Source) async -> Data?) async {
+        let time = BackgroundTime("Adding pictures")
+        var new: [(item: Item, picture: Data)] = []
         for source in sources {
-            var isAdded = false
-            if let data = await load(source) {
-                let small = await Task.detached(priority: .userInitiated) { PictureLoader.ownCopy(of: data) }.value
-                let text = await ScreenshotReader.text(in: data)
-                // Deleted in the meantime.
-                guard !collection.isDeleted, collection.modelContext != nil else { return }
-                if let small { isAdded = processor.add(small, text: text, to: collection, into: context) }
+            var small: Data?
+            if let data = await load(source) { small = await Task.detached(priority: .userInitiated) { PictureLoader.ownCopy(of: data) }.value }
+            // If the collection was deleted in the meantime, they're still pictures someone chose to keep.
+            func home() -> ItemCollection? { collection.isDeleted || collection.modelContext == nil ? nil : collection }
+            if let small {
+                var isRepeat = false
+                if let home = home() { isRepeat = await processor.isKept(small, in: home) }
+                if isRepeat {
+                    statuses[id]?.outcome.repeated += 1
+                } else if let item = processor.add(small, to: home(), into: context) {
+                    statuses[id]?.outcome.added += 1
+                    new.append((item, small))
+                } else {
+                    statuses[id]?.outcome.unstored += 1
+                }
+            } else {
+                statuses[id]?.outcome.unopened += 1
             }
-            if isAdded { outcome?.added += 1 } else { outcome?.failed += 1 }
+            remember()
+        }
+        // Reading takes longest, and every picture is safe by now.
+        Task {
+            for (item, picture) in new {
+                guard let text = await ScreenshotReader.text(in: picture), !item.isDeleted, item.modelContext != nil else { continue }
+                processor.addCaption(text, to: item, in: context)
+            }
+            time.end()
         }
     }
 
-    func forget() { if !isRunning { outcome = nil } }
+    /// Once it has been seen. One that's still going stays.
+    func forget(_ collection: UUID) {
+        if statuses[collection]?.isRunning == false { statuses[collection] = nil }
+    }
+
+    func forgetInterrupted() {
+        interrupted = [:]
+        remember()
+    }
+
+    /// Written before and after every picture, because nothing says when the app is about to be closed.
+    private func remember() {
+        let running = statuses.filter(\.value.isRunning).mapValues { $0.total - $0.outcome.count }
+        let left = running.merging(interrupted, uniquingKeysWith: +)
+        if left.isEmpty {
+            defaults.removeObject(forKey: Self.key)
+        } else {
+            defaults.set(Dictionary(uniqueKeysWithValues: left.map { ($0.key.uuidString, $0.value) }), forKey: Self.key)
+        }
+    }
+}
+
+/// Asks iOS for a little longer after the app is left.
+@MainActor
+private final class BackgroundTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init(_ name: String) {
+        // iOS calls this on the main thread, and closes an app that doesn't end what it asked for.
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in MainActor.assumeIsolated { self?.end() } }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+
+/// Says, the next time the app opens, that it was closed before every picture was in.
+struct InterruptedPictures: ViewModifier {
+    @Environment(PictureImport.self) private var imports
+    let collections: [ItemCollection]
+    let onOpen: (ItemCollection) -> Void
+
+    func body(content: Content) -> some View {
+        let count = imports.interrupted.values.reduce(0, +)
+        let collection = collections.first { imports.interrupted[$0.id] != nil }
+        content.alert(count == 1 ? "1 Picture Wasn’t Added" : "\(count) Pictures Weren’t Added",
+                      isPresented: Binding { !imports.interrupted.isEmpty } set: { if !$0 { imports.forgetInterrupted() } }) {
+            if let collection { Button("Open \(collection.name)") { onOpen(collection) } }
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("\(AppInfo.name) was closed too early. Choose them again: the ones already there are skipped.")
+        }
+    }
 }

@@ -18,6 +18,9 @@ final class CollectingTests: XCTestCase {
         check(["Recipes", "Weeknight dinners"], .list, .made)
         check(["Books", "Books to read"], .list, .read)
         check(["Movies", "Films to watch"], .list, .watched)
+        check(["NewJeans cards", "Seventeen", "trading cards"], .haveWant, .have)
+        check(["Apartments", "House hunting"], .looks, .been)
+        check(["Credit cards", "Seventeen again", "Think twice"], .list, .done)
         check(["Asdf", "Mia", "", "🙂", "Things I love"], .list, .done)
     }
 
@@ -33,6 +36,7 @@ final class CollectingTests: XCTestCase {
         XCTAssertEqual(CollectionStyle.companion(in: "Dinner with Ana and Leo "), "Ana and Leo")
         XCTAssertNil(CollectionStyle.companion(in: "Nails"))
         XCTAssertNil(CollectionStyle.companion(in: "With love"))
+        XCTAssertNil(CollectionStyle.companion(in: "Wedding with a view"))
         XCTAssertEqual(CollectionText.title(name: "Nails", companion: "Dani"), "Nails with Dani")
         XCTAssertEqual(CollectionText.title(name: "Road trip with Sam", companion: "sam"), "Road trip with Sam")
         XCTAssertEqual(CollectionText.title(name: "Nails", companion: nil), "Nails")
@@ -52,6 +56,9 @@ final class CollectingTests: XCTestCase {
     func testWantList() {
         XCTAssertEqual(CollectionText.wantList(name: "Photocards", wanted: [("Yuna", "Sunrise"), ("Sion", nil), ("Mina", "")]),
                        "Photocards, still looking for:\n• Yuna, Sunrise\n• Sion\n• Mina")
+        XCTAssertEqual(CollectionText.wantList(name: "Photocards", wanted: [("Yuna", nil)], unnamed: 2), "Photocards, still looking for:\n• Yuna\n• 2 more, in the picture")
+        XCTAssertEqual(CollectionText.wantList(name: "Photocards", wanted: [], unnamed: 3), "Photocards, still looking for these 3")
+        XCTAssertEqual(CollectionText.wantList(name: "Photocards", wanted: [], unnamed: 1), "Photocards, still looking for this one")
     }
 
     // MARK: Dates

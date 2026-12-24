@@ -119,7 +119,7 @@ struct CollectionDateSheet: View {
                         .padding(.top, 8)
                 }
                 if choice != .none { time.padding(.top, 14) }
-                Text(isTrip ? "Who’s coming?" : "Who’s it for, or with?").font(.display(.title3)).foregroundStyle(Color.ink).padding(.top, 24)
+                Text(isTrip ? "Who are you going with?" : "Who’s it for, or with?").font(.display(.title3)).foregroundStyle(Color.ink).padding(.top, 24)
                 TextField("Only me", text: $companion, prompt: .hint("Only me"))
                     .focused($focused)
                     .submitLabel(.done)
@@ -127,6 +127,7 @@ struct CollectionDateSheet: View {
                     .accessibilityIdentifier("companionField")
                     .fieldStyle(isFocused: focused)
                     .padding(.top, 12)
+                Text("Only you see this. Nobody is told or invited.").font(.footnote).foregroundStyle(Color.inkSecondary).padding(.top, 8)
                 Button(choice == .none ? "Done" : "Save the Date", action: save).buttonStyle(.main).padding(.top, 20).accessibilityIdentifier("saveDate")
                 Button(isAsking ? "Skip" : "Cancel") { dismiss() }.buttonStyle(WordButtonStyle(color: .ink)).padding(.top, 6).accessibilityIdentifier("skipDate")
                 if choice != .none {

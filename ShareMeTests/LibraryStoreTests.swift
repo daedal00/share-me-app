@@ -128,6 +128,7 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertNil(collection.date)
         XCTAssertFalse(collection.dateHasTime)
         XCTAssertNil(collection.companion)
+        XCTAssertEqual(collection.stopOrder, [])
         collection.style = CollectionStyle(.looks, .tried)
         collection.setDate(.now, hasTime: true)
         try container.mainContext.save()
@@ -141,6 +142,7 @@ final class LibraryStoreTests: XCTestCase {
             let collection = ShareMe.ItemCollection(name: "Nails", style: CollectionStyle(.looks, .tried))
             collection.setDate(date, hasTime: true)
             collection.companion = "Dani"
+            collection.stopOrder = ["b", "a"]
             container.mainContext.insert(collection)
             try container.mainContext.save()
         }
@@ -150,6 +152,7 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(collection.date, date)
         XCTAssertTrue(collection.dateHasTime)
         XCTAssertEqual(collection.companion, "Dani")
+        XCTAssertEqual(collection.stopOrder, ["b", "a"])
         collection.setDate(date)
         XCTAssertEqual(collection.date, Calendar.current.startOfDay(for: date))
         XCTAssertFalse(collection.dateHasTime)
@@ -217,7 +220,7 @@ final class LibraryStoreTests: XCTestCase {
         ])
         XCTAssertEqual(fields("GroceryEntry"), ["createdAt", "id", "isChecked", "recipeID", "recipeTitle", "text"])
         XCTAssertEqual(fields("ItemCollection"), [
-            "companion", "createdAt", "date", "dateHasTime", "doneWordRaw", "id", "items", "name", "restingUntil", "viewRaw",
+            "companion", "createdAt", "date", "dateHasTime", "doneWordRaw", "id", "items", "name", "restingUntil", "stopOrder", "viewRaw",
         ])
     }
 }
