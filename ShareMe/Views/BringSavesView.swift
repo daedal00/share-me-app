@@ -1,4 +1,5 @@
 import ShareMeKit
+import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -12,6 +13,8 @@ struct BringSavesView: View {
     @State private var isChoosing = false
     @State private var isNaming = false
     @State private var confirmingUndo = false
+    /// What "Name a Few" can go through, less those that turn out to have a name.
+    @Query(filter: #Predicate<Item> { $0.importID != nil && !$0.titleIsEdited }) private var imported: [Item]
 
     var body: some View {
         NavigationStack {
@@ -129,10 +132,12 @@ struct BringSavesView: View {
     private func finished(_ job: SavesImport.Job) -> some View {
         PageTitle(job.added == 1 ? "1 save is here" : "\(job.added) saves are here", Self.summary(job))
         VStack(spacing: 0) {
-            Button { isNaming = true } label: { ActionLabel("Name a Few", symbol: "pencil") }
-                .buttonStyle(.main)
-                .accessibilityIdentifier("nameAFew")
-                .padding(.bottom, 8)
+            if imported.contains(where: \.needsName) {
+                Button { isNaming = true } label: { ActionLabel("Name a Few", symbol: "pencil") }
+                    .buttonStyle(.main)
+                    .accessibilityIdentifier("nameAFew")
+                    .padding(.bottom, 8)
+            }
             Button(action: choose) { OptionLabel(text: "Choose Another File", symbol: "doc") }
                 .buttonStyle(.option)
                 .accessibilityIdentifier("chooseExport")

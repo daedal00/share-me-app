@@ -1668,6 +1668,22 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["homeNameAFew"].exists)
     }
 
+    func testNoNamingIsOfferedWhenEverySaveHasAName() {
+        openBringing()
+        scroll(to: app.buttons["chooseExport"])
+        app.buttons["chooseExport"].tap()
+        XCTAssertTrue(app.buttons["bringSaves"].waitForExistence(timeout: 5))
+        // The ones without a caption are in this collection, or in none.
+        for row in ["Lisbon in May", "Not in a collection"] {
+            let choice = button(beginning: row)
+            scroll(to: choice)
+            choice.tap()
+        }
+        app.buttons["bringSaves"].tap()
+        XCTAssertTrue(app.buttons["undoImport"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["nameAFew"].exists)
+    }
+
     func testBringingSavesCanBeHidden() {
         launch("-features", "instagramImport=off")
         XCTAssertTrue(app.staticTexts[Self.emptyTitle].waitForExistence(timeout: 5))
