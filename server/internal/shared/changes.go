@@ -27,8 +27,9 @@ type Page struct {
 	Last      int64    `json:"last"`
 	HasMore   bool     `json:"hasMore"`
 	IsFull    bool     `json:"isFull"`
-	IsWaiting bool     `json:"isWaiting"` // for the owner's phone to confirm the keys after a restore
-	Forgotten int64    `json:"forgotten"` // the last removal that's no longer known
+	IsWaiting bool     `json:"isWaiting"`           // for the owner's phone to confirm the keys after a restore
+	Forgotten int64    `json:"forgotten"`           // the last removal that's no longer known
+	NeedsKeys bool     `json:"needsKeys,omitempty"` // only for the owner, until the keys change
 	Members   []string `json:"members"`
 	Changes   []Change `json:"changes"`
 	// IsAhead means that the phone has had more than there is. It takes a restore that nobody told the server about.
@@ -64,7 +65,7 @@ func (s *Store) Changes(who Who, at Position) (*Page, error) {
 			after = 0
 		}
 		page = &Page{Run: s.run, KeyNumber: m.KeyNumber, Keys: string(b.Bucket(bucketKeys).Get([]byte(member))), After: after, Last: max(m.Last, after),
-			IsFull: isFull, IsWaiting: m.Run != s.run, Forgotten: m.Swept,
+			IsFull: isFull, IsWaiting: m.Run != s.run, Forgotten: m.Swept, NeedsKeys: m.NeedsKeys && member == m.Owner,
 			IsAhead: after > m.Last && at.Run == s.run, Members: []string{}, Changes: []Change{}}
 		for id := range m.Members {
 			page.Members = append(page.Members, id)

@@ -115,6 +115,8 @@ type meta struct {
 	// was restored since, and someone who had been removed may be back in.
 	Run    string    `json:"run"`
 	Opened time.Time `json:"opened"`
+	// NeedsKeys means that someone who had the latest keys may have gone. The owner's phone may never have seen them.
+	NeedsKeys bool `json:"needsKeys,omitempty"`
 }
 
 type stored struct {
@@ -410,11 +412,12 @@ func (s *Store) erase(tx *bolt.Tx, b *bolt.Bucket, collection string, m *meta) e
 // Leave ends one person's access at once. Their phone sends whatever it wants removed first. The owner can't leave,
 // because nobody else could remove anyone; they can stop sharing.
 func (s *Store) Leave(who Who) error {
-	return s.tellImportant(s.change(who, false, func(_ *bolt.Tx, b *bolt.Bucket, m *meta, member string) error {
+	return s.tellImportant(s.change(who, false, func(tx *bolt.Tx, b *bolt.Bucket, m *meta, member string) error {
 		if member == m.Owner {
 			return ErrBad
 		}
-		return m.drop(b, member, s.Now(), true)
+		m.NeedsKeys = true
+		return errors.Join(m.drop(b, member, s.Now(), true), cancelOpenInvites(tx, b))
 	}))
 }
 
@@ -428,6 +431,7 @@ func (s *Store) Remove(who Who, person string) error {
 		if _, ok := m.Members[person]; !ok {
 			return nil
 		}
+		m.NeedsKeys = true
 		return errors.Join(m.drop(b, person, s.Now(), false), cancelInvites(tx, b))
 	}))
 }
@@ -444,13 +448,14 @@ func (s *Store) Pause(who Who, person string) error {
 }
 
 // Confirm says, after a restore, that the owner's phone knows of no later keys than these. Only then is anything else
-// taken, because someone who was removed may be back in.
+// taken, because someone who was removed may be back in. New keys come next: someone may have joined after the backup
+// and gone again, and nobody would know.
 func (s *Store) Confirm(who Who, keyNumber int64) error {
 	return s.change(who, true, func(_ *bolt.Tx, _ *bolt.Bucket, m *meta, _ string) error {
 		if keyNumber != m.KeyNumber {
 			return ErrOldKey
 		}
-		m.Run = s.run
+		m.Run, m.NeedsKeys = s.run, true
 		return nil
 	})
 }
@@ -530,7 +535,7 @@ func (s *Store) ChangeKeys(who Who, c KeyChange) error {
 				return err
 			}
 		}
-		m.KeyNumber, m.Run = c.KeyNumber, s.run
+		m.KeyNumber, m.Run, m.NeedsKeys = c.KeyNumber, s.run, c.IsRepeat // these aren't new, see Confirm
 		return cancelInvites(tx, b)
 	}))
 }

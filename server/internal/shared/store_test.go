@@ -418,7 +418,79 @@ func TestInvitesFromBeforeARestoreAreClosed(t *testing.T) {
 		fails(t, accept(s, "used", "cara"), ErrNotFound)
 		fails(t, accept(s, "cancelled", "cara"), ErrNotFound)
 	}
-	ok(t, join(s, "cara"))
+	fails(t, join(s, "cara"), ErrOldKey)
+	ok(t, newKeys(s, 2, nil, "ana"))
+	_, err := s.AddInvite(as("ana"), withKey(newInvite("cara"), 2))
+	ok(t, err)
+	ok(t, accept(s, "cara", "cara"))
+}
+
+func withKey(in Invite, number int64) Invite {
+	in.KeyNumber = number
+	return in
+}
+
+func newKeys(s *Store, number int64, removes []string, stays ...string) error {
+	c := KeyChange{KeyNumber: number, Messages: map[string]string{}}
+	for _, name := range stays {
+		c.Messages[id(name)] = sealed(1073)
+	}
+	for _, name := range removes {
+		c.Remove = append(c.Remove, id(name))
+	}
+	return s.ChangeKeys(as("ana"), c)
+}
+
+// The owner's phone may never have seen whoever left.
+func TestNewKeysAreAskedForUntilTheyCome(t *testing.T) {
+	t.Parallel()
+	s, c, path := start(t, "ben", "eve", "dan")
+	needsKeys := func(want bool) {
+		t.Helper()
+		if got := fetch(t, s, "ana", 0).NeedsKeys; got != want {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+		if fetch(t, s, "ben", 0).NeedsKeys {
+			t.Fatal("only the owner can do something about it")
+		}
+	}
+	needsKeys(false)
+	_, err := s.AddInvite(as("ana"), newInvite("open"))
+	ok(t, err)
+	ok(t, s.Leave(as("eve")))
+	needsKeys(true)
+
+	// Eve has the keys that an invite would give. Dan may not have had his answer yet.
+	fails(t, accept(s, "open", "fay"), ErrNotFound)
+	fails(t, join(s, "gus"), ErrOldKey)
+	ok(t, accept(s, "dan", "dan"))
+
+	ok(t, s.Close())
+	s = open(t, path, "", c)
+	needsKeys(true)
+	fails(t, newKeys(s, 2, nil, "ana", "ben"), ErrChanged)
+	needsKeys(true)
+	ok(t, newKeys(s, 2, nil, "ana", "ben", "dan"))
+	needsKeys(false)
+
+	ok(t, s.Remove(as("ana"), id("eve"))) // gone already
+	needsKeys(false)
+	ok(t, s.Remove(as("ana"), id("dan")))
+	needsKeys(true)
+	ok(t, newKeys(s, 3, nil, "ana", "ben"))
+	needsKeys(false)
+
+	// Someone may have joined after the backup and gone again. Repeated keys aren't new.
+	ok(t, s.Backup(path+".backup"))
+	ok(t, s.Close())
+	s = open(t, path+".backup", "", c)
+	needsKeys(false)
+	ok(t, s.Confirm(as("ana"), 3))
+	needsKeys(true)
+	ok(t, s.ChangeKeys(as("ana"), KeyChange{KeyNumber: 4, IsRepeat: true, Messages: map[string]string{id("ana"): sealed(1073), id("ben"): sealed(1073)}}))
+	needsKeys(true)
+	ok(t, newKeys(s, 5, nil, "ana", "ben"))
+	needsKeys(false)
 }
 
 func TestBackupWhileWriting(t *testing.T) {

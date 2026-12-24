@@ -11,6 +11,9 @@ public struct SharedEntry: Identifiable, Sendable {
         case keysRefused
         /// Nobody can be removed the usual way any more. The owner can `startAgain`.
         case needsNewCollection
+        /// Only for the owner. Someone has left, but whoever is in `strangers` holds up the new keys, and nobody can be invited until
+        /// then. That passes once they say who they are. If they don't, the owner can remove them: `planRemoval(of: strangers, from:)`.
+        case strangersHoldUpKeys
         /// It isn't shared, because the person has started too many this month. Waiting until the next is all there is.
         case tooManyStarted
     }
@@ -34,6 +37,8 @@ public actor SharedClient {
         var collection: SharedCollection?
         /// Who the server lets in, from its last page.
         var members: Set<SharedID> = []
+        /// From the same page.
+        var serverNeedsKeys = false
         var next = SharedOutcome.Next.nothing
         var needsNewCollection = false
     }
@@ -124,8 +129,7 @@ public actor SharedClient {
         return entries.compactMap { id, entry in
             guard let collection = entry.collection else { return nil }
             let access = entry.pass.access
-            return SharedEntry(id: id, collection: collection, access: access, isStarted: entry.pass.isStarted, problem: entry.problem,
-                               strangers: access.isOwner && !entry.members.isEmpty ? entry.members.subtracting(collection.present(access)) : [])
+            return SharedEntry(id: id, collection: collection, access: access, isStarted: entry.pass.isStarted, problem: entry.problem, strangers: entry.strangers)
         }.sorted { $0.id.uuidString < $1.id.uuidString }
     }
 
@@ -197,6 +201,12 @@ public actor SharedClient {
         try store.remove(collection)
         entries[id]?.collection = nil
         if entry.pass.goodbye?.isOver ?? true { try drop(id) }
+    }
+
+    /// One the server hasn't heard of.
+    func discard(_ id: UUID) throws {
+        if let collection = entries[id]?.collection { try store.remove(collection) }
+        try drop(id)
     }
 
     private func drop(_ id: UUID) throws {
@@ -344,7 +354,7 @@ public actor SharedClient {
                 }
                 // The owner hasn't seen the new person, who has only just joined. New keys can wait; the removal can't.
                 if hasNewcomer(id) { try await endAccess(id) } else { try await changeKeys(id, removing: []) }
-            case .nothing where someoneLeft(id): try await changeKeys(id, removing: [])
+            case .nothing where shouldChangeKeys(id): try await changeKeys(id, removing: [])
             case .nothing: break
             case .leaveAgain, .stopAgain:
                 try startGoodbye(id)
@@ -406,6 +416,7 @@ public actor SharedClient {
                 return next
             }
             entries[id]?.members = page.members
+            entries[id]?.serverNeedsKeys = page.needsKeys
             entries[id]?.next = next
             if next != .repeatKeyChange { repeats = min(repeats, 1) }
             switch next {
@@ -575,12 +586,25 @@ public actor SharedClient {
 }
 
 extension SharedClient.Entry {
+    /// In, but they haven't said who they are, and the owner hasn't decided to remove them. Empty for everyone else.
+    var strangers: Set<SharedID> {
+        guard let collection, pass.access.isOwner else { return [] }
+        return members.subtracting(collection.present(pass.access)).subtracting((pass.access.pending?.departed ?? [:]).keys)
+    }
+
+    /// Someone has gone who has the latest keys.
+    var needsKeys: Bool {
+        guard let collection, pass.access.isOwner, !members.isEmpty else { return false }
+        return serverNeedsKeys || pass.access.pending != nil || !collection.present(pass.access).isSubset(of: members)
+    }
+
     var problem: SharedEntry.Problem? {
         guard let collection, collection.status == .active else { return nil }
         if pass.hadTooMany { return .tooManyStarted }
         if collection.isMissing { return .notFound }
         if collection.timesRefused >= 4 { return .keysRefused }
         if needsNewCollection { return .needsNewCollection }
+        if needsKeys, !strangers.isEmpty { return .strangersHoldUpKeys }
         return next == .waitForOwner ? .waitingForOwner : nil
     }
 }

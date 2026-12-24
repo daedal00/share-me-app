@@ -478,6 +478,182 @@ final class SharedClientTests: XCTestCase {
         XCTAssertFalse(members.contains(cara))
     }
 
+    /// Eve gets the keys and leaves before her phone has said who she is.
+    func testNewKeysWhenSomeoneNobodySawLeaves() async throws {
+        let (ana, id, others) = try await shared("Ben")
+        let collection = try await collection(ana, id), eve = SharedID()
+        await routes.with(collection) { $0.state.members.insert(eve); $0.state.members.remove(eve); $0.state.needsKeys = true }
+        // An invite would hand out the keys that Eve has.
+        await routes.answer("/keys", nil)
+        await assertFails(.unreachable) { try await ana.client.sync(id) }
+        await assertFails(.waiting) { try await ana.client.invite(to: id) }
+        try await ana.syncLater(id)
+        try await others[0].phone.syncLater(others[0].id)
+        for (phone, its) in [(ana, id), others[0]] {
+            let entry = try await phone.entry(its)
+            XCTAssertEqual(entry.access.keyNumber, 2)
+            XCTAssertNil(entry.problem)
+        }
+        // Once is enough.
+        try await ana.syncLater(id)
+        let number = try await ana.entry(id).access.keyNumber
+        XCTAssertEqual(number, 2)
+        _ = try await ana.client.invite(to: id)
+    }
+
+    /// Someone never says who they are, and that must not keep the keys as they are unnoticed.
+    func testStrangersWhoHoldUpNewKeysAreShown() async throws {
+        let (ana, id, others) = try await shared("Ben", "Zoe")
+        let collection = try await collection(ana, id), stranger = SharedID()
+        let me = try await person(ana, id), ben = try await person(others[0].phone, others[0].id)
+        await routes.with(collection) { _ = $0.state.members.insert(stranger) }
+        try await ana.client.sync(id)
+        var entry = try await ana.entry(id)
+        XCTAssertNil(entry.problem, "nobody has left yet")
+        XCTAssertEqual(entry.strangers, [stranger])
+
+        try await others[1].phone.client.leave(others[1].id)
+        try await ana.syncLater(id)
+        entry = try await ana.entry(id)
+        XCTAssertEqual(entry.problem, .strangersHoldUpKeys)
+        XCTAssertEqual(entry.access.keyNumber, 1)
+        await assertFails(.waiting) { try await ana.client.invite(to: id) }
+        let invites = await routes.count("/invites"), bens = try await others[0].phone.entry(others[0].id)
+        XCTAssertEqual(invites, 2, "only the first two")
+        XCTAssertNil(bens.problem, "only the owner can do something about it")
+
+        let plan = try await ana.client.planRemoval(of: entry.strangers, from: id)
+        XCTAssertEqual(plan.strangers, [stranger])
+        let paused = await routes.with(collection) { $0.state.paused }
+        XCTAssertEqual(paused, [stranger])
+        try await ana.client.remove(plan, from: id)
+        entry = try await ana.entry(id)
+        XCTAssertNil(entry.problem)
+        XCTAssertEqual(entry.access.keyNumber, 2)
+        let members = await members(collection)
+        XCTAssertEqual(members, [me, ben])
+    }
+
+    /// If they do say who they are, the keys change by themselves.
+    func testNewKeysOnceTheNewcomerIsKnown() async throws {
+        let (ana, id, others) = try await shared("Ben")
+        let guest = phone(), invite = try await ana.client.invite(to: id).invite
+        let its = try await guest.client.join(invite, myName: "Cara", on: site)
+        try await others[0].phone.client.leave(others[0].id)
+        try await ana.syncLater(id)
+        var entry = try await ana.entry(id)
+        XCTAssertEqual(entry.problem, .strangersHoldUpKeys)
+        try await guest.client.sync(its)
+        try await ana.syncLater(id)
+        try await guest.syncLater(its)
+        entry = try await ana.entry(id)
+        XCTAssertNil(entry.problem)
+        for number in [entry.access.keyNumber, try await guest.entry(its).access.keyNumber] { XCTAssertEqual(number, 2) }
+    }
+
+    // MARK: Starting one's own
+
+    /// The owner has lost their phone, so nobody can invite or remove any more.
+    func testAnyoneCanStartTheirOwn() async throws {
+        let (ana, id, others) = try await shared("Ben", "Cara")
+        let (ben, his) = others[0]
+        try await ana.client.setInfo(id, view: "looks", doneWord: "Cooked")
+        try await ana.add("Lemon orzo", to: id)
+        try await ana.client.sync(id)
+        try await ben.client.sync(his)
+        let before = try await ben.entry(his), orzo = try XCTUnwrap(before.collection.saves(for: before.access).first)
+        try await ben.client.write(.done(orzo.id, true, at: clock.now), to: his)
+        try await ben.add("Tacos", to: his) // not sent yet
+        let old = try await ben.entry(his)
+
+        await routes.forgetAsked()
+        let own = try await ben.client.startOwn(from: his, on: site)
+        let asked = await routes.asked.count
+        XCTAssertEqual(asked, 0, "it needs no one")
+        ben.reopen()
+        let entry = try await ben.entry(own)
+        XCTAssertTrue(entry.access.isOwner)
+        XCTAssertEqual(entry.collection.info(for: entry.access), .info(name: "Dinners", view: "looks", doneWord: "Cooked"))
+        XCTAssertEqual(entry.collection.members(for: entry.access).map(\.name), ["Ben"])
+        let saves = entry.collection.saves(for: entry.access)
+        XCTAssertEqual(Set(saves.map { "\($0.content.title) \($0.isDone)" }), ["Lemon orzo true", "Tacos false"])
+        XCTAssertTrue(Set(saves.map(\.id)).isDisjoint(with: old.collection.saves(for: old.access).map(\.id)))
+        XCTAssertNotEqual(entry.access.collection, old.access.collection)
+        XCTAssertNotEqual(entry.access.me.id, old.access.me.id)
+        let tokens = Set(ben.secrets.stored.compactMap { if case .pass(let pass) = $0 { pass.token.text } else { nil } })
+        XCTAssertEqual(tokens.count, 2)
+        let after = try await ben.entry(his)
+        XCTAssertEqual(after.collection, old.collection, "nothing happens to the old one")
+
+        // Now Ben invites.
+        try await ben.client.sync(own)
+        let guest = phone(), hers = try await join(guest, "Cara", ben, own), titles = try await guest.titles(hers)
+        XCTAssertEqual(Set(titles), ["Lemon orzo", "Tacos"])
+    }
+
+    func testStartingOnesOwnWhenTheOldOneIsOver() async throws {
+        let (ana, id, others) = try await shared("Ben", "Cara", "Dan", "Eve")
+        try await ana.add("Lemon orzo", to: id)
+        try await ana.client.sync(id)
+        for (phone, its) in others { try await phone.client.sync(its) }
+        let ben = try await person(others[0].phone, others[0].id)
+        try await ana.client.remove(ana.client.planRemoval(of: [ben], from: id), from: id)
+        await assertFails(.removed) { try await others[0].phone.syncLater(others[0].id) }
+        try await others[1].phone.client.leave(others[1].id)
+        await routes.answer("/changes", SharedReply(status: 404))
+        await assertFails(.notFound) { try await others[2].phone.syncLater(others[2].id) }
+        try await ana.client.leave(id)
+        await assertFails(.ended) { try await others[3].phone.syncLater(others[3].id) }
+        for (phone, its) in others {
+            let own = try await phone.client.startOwn(from: its, on: site), titles = try await phone.titles(own)
+            XCTAssertEqual(titles, ["Lemon orzo"])
+            try await phone.client.sync(own)
+            _ = try await phone.client.invite(to: own)
+        }
+    }
+
+    /// A backup brings the file to a new phone, but not the keys.
+    func testStartingOnesOwnWithoutTheKeys() async throws {
+        let (ana, id, _) = try await shared("Ben")
+        try await ana.add("Lemon orzo", to: id)
+        try await ana.client.sync(id)
+        let old = try await collection(ana, id)
+        try ana.secrets.set(nil, for: id.uuidString)
+        ana.reopen()
+        let own = try await ana.client.startOwn(fromWithoutKeys: old, myName: "Ana", on: site)
+        try await ana.client.sync(own)
+        ana.reopen()
+        let entry = try await ana.entry(own), without = await ana.client.withoutKeys
+        XCTAssertEqual(entry.collection.saves(for: entry.access).map(\.content.title), ["Lemon orzo"])
+        XCTAssertTrue(entry.access.isOwner)
+        XCTAssertNotEqual(entry.collection.id, old)
+        XCTAssertEqual(without.map(\.id), [old])
+        do { _ = try await ana.client.startOwn(fromWithoutKeys: SharedID(), myName: "Ana", on: site); XCTFail("it worked") } catch {}
+    }
+
+    func testAFailedCopyLeavesNothing() async throws {
+        let (_, _, others) = try await shared("Ben")
+        let (ben, his) = others[0]
+        try await ben.add("Tacos", to: his)
+        // The new keys are stored, the new collection too, and then the phone is full.
+        let writes = PretendSwitch()
+        var store = SharedStore(directory: ben.directory)
+        let write = store.write
+        let counted = Counter()
+        store.write = { data, url in
+            if !writes.isOn, counted.next() > 1 { throw SharedFailure.failed }
+            try write(data, url)
+        }
+        let client = SharedClient(store: store, secrets: ben.secrets, transport: routes, isOn: { true }, now: { [clock] in clock.now })
+        _ = try await client.all()
+        writes.isOn = false
+        await assertFails(.failed) { try await client.startOwn(from: his, on: site) }
+        let ids = try await client.all().map(\.id)
+        XCTAssertEqual(ids, [his])
+        XCTAssertEqual(ben.secrets.stored.count, 1)
+        XCTAssertEqual(ben.files.count, 1)
+    }
+
     // MARK: 7. Refused keys
 
     func testRefusedKeysAreShown() async throws {
@@ -960,4 +1136,10 @@ struct Between: SharedTransport {
 
 extension SharedClient {
     func pretend(_ id: UUID, _ work: @Sendable (inout SharedCollection) -> Void) throws { try change(id) { collection, _ in work(&collection) } }
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func next() -> Int { lock.withLock { count += 1; return count } }
 }

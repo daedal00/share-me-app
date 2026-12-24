@@ -159,6 +159,98 @@ final class SharedRealServerTests: XCTestCase {
         XCTAssertEqual(titles.count, 8)
     }
 
+    /// Someone who has only asked for the keys.
+    private func joinQuietly(_ ana: ClientPhone, _ id: UUID) async throws -> (phone: ClientPhone, id: UUID) {
+        let invite = try await ana.client.invite(to: id).invite, guest = phone()
+        return (guest, try await guest.client.join(invite, myName: "Eve", on: server.url))
+    }
+
+    func testNewKeysWhenSomeoneNobodySawLeaves() async throws {
+        let ana = phone(), id = try await ana.client.start(name: "Secret dinners", myName: "Anastasia", on: server.url)
+        try await ana.client.sync(id)
+        let ben = try await join("Benedict", ana, id), open = try await ana.client.invite(to: id).invite
+        let eve = try await joinQuietly(ana, id)
+        try await eve.phone.client.leave(eve.id)
+        await assertFails(.notFound) { try await self.phone().client.look(open, on: self.server.url) }
+
+        // Also when the server starts again meanwhile.
+        try await server.stop()
+        try await server.start()
+        try await ben.phone.syncLater(ben.id, 90)
+        let before = try await ben.phone.entry(ben.id)
+        XCTAssertEqual(before.access.keyNumber, 1)
+        try await ana.add("Lemon orzo", to: id)
+        for _ in 0..<2 { _ = try await settle([(ana, id), ben]) }
+        for (phone, its) in [(ana, id), ben] {
+            let entry = try await phone.entry(its)
+            XCTAssertEqual(entry.access.keyNumber, 2)
+        }
+        _ = try await join("Cara", ana, id)
+    }
+
+    func testStrangersWhoHoldUpNewKeys() async throws {
+        let ana = phone(), id = try await ana.client.start(name: "Secret dinners", myName: "Anastasia", on: server.url)
+        try await ana.client.sync(id)
+        let ben = try await join("Benedict", ana, id), zoe = try await join("Zoe", ana, id)
+        try await ana.syncLater(id, 90)
+        let eve = try await joinQuietly(ana, id)
+        try await zoe.phone.client.leave(zoe.id)
+        try await ana.syncLater(id, 90)
+        let entry = try await ana.entry(id)
+        XCTAssertEqual(entry.problem, .strangersHoldUpKeys)
+        await assertFails(.waiting) { try await ana.client.invite(to: id) }
+        try await ana.client.remove(ana.client.planRemoval(of: entry.strangers, from: id), from: id)
+        await assertFails(.removed) { try await eve.phone.syncLater(eve.id, 90) }
+        _ = try await settle([(ana, id), ben])
+        let after = try await ana.entry(id)
+        XCTAssertEqual(after.access.keyNumber, 2)
+        XCTAssertEqual(after.collection.present(after.access).count, 2)
+    }
+
+    /// Whoever joined after the backup and left again is no longer known to anyone, but still has the keys.
+    func testNewKeysAfterARestore() async throws {
+        let ana = phone(), id = try await ana.client.start(name: "Secret dinners", myName: "Anastasia", on: server.url)
+        try await ana.client.sync(id)
+        let ben = try await join("Benedict", ana, id)
+        try await ana.syncLater(id, 90)
+        try await server.stop()
+        let backup = try Data(contentsOf: server.data)
+        try await server.start()
+        let eve = try await joinQuietly(ana, id)
+        try await eve.phone.client.leave(eve.id)
+        try await server.stop()
+        try backup.write(to: server.data)
+        try await server.start(restored: "again")
+        for _ in 0..<2 { _ = try await settle([(ana, id), ben]) }
+        let entry = try await ben.phone.entry(ben.id)
+        XCTAssertEqual(entry.access.keyNumber, 2, "once")
+    }
+
+    func testLostPhones() async throws {
+        let ana = phone(), id = try await ana.client.start(name: "Secret dinners", myName: "Anastasia", on: server.url)
+        try await ana.add("Lemon orzo", to: id)
+        try await ana.client.sync(id)
+        let ben = try await join("Benedict", ana, id), cara = try await join("Cara", ana, id)
+
+        // Ben's: a new invite for his new phone, and the old one is removed.
+        let old = try await ben.phone.entry(ben.id).access.me.id, new = try await join("Benedict", ana, id)
+        try await ana.syncLater(id, 90)
+        try await ana.client.remove(ana.client.planRemoval(of: [old], from: id), from: id)
+        var titles = try await settle([(ana, id), new, cara])
+        XCTAssertEqual(titles, ["Lemon orzo false"])
+        await assertFails(.removed) { try await ben.phone.syncLater(ben.id, 90) }
+
+        // Ana's: Cara starts her own and invites Ben to it.
+        let own = try await cara.phone.client.startOwn(from: cara.id, on: server.url)
+        let invite = try await cara.phone.client.invite(to: own).invite
+        let bens = try await new.phone.client.join(invite, myName: "Benedict", on: server.url)
+        try await new.phone.add("Tacos", to: bens)
+        titles = try await settle([(new.phone, bens), (cara.phone, own)])
+        XCTAssertEqual(Set(titles), ["Lemon orzo false", "Tacos false"])
+        titles = try await settle([(ana, id), new, cara])
+        XCTAssertEqual(titles, ["Lemon orzo false"], "the old one goes on")
+    }
+
     /// With sharing off the routes aren't there, and that changes nothing here.
     func testSharingSwitchedOff() async throws {
         let ana = phone(), id = try await ana.client.start(name: "Secret dinners", myName: "Anastasia", on: server.url)
