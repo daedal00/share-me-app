@@ -93,13 +93,42 @@ public struct InstagramExport: Equatable, Sendable {
     static let mostCollections = 500
     static let largestFile = 60_000_000
 
+    /// Values in one file. Twenty thousand saves as Instagram writes them, each with thirty hashtags, saved and in a collection,
+    /// are about eight and a half million.
+    static let mostValues = 10_000_000
+    static let longestList = 100_000
+
+    /// How many values are in it, near enough, and no further than one past `mostValues`. Small values take far more memory
+    /// than they do in the file, so they're counted before it's read. UTF-8 only.
+    static func values(in data: Data) -> Int {
+        data.withUnsafeBytes { bytes in
+            var count = 0, isInText = false, isEscaped = false
+            for byte in bytes {
+                if isInText {
+                    if isEscaped { isEscaped = false } else if byte == 0x5C { isEscaped = true } else if byte == 0x22 { isInText = false }
+                } else if byte == 0x22 { isInText = true } else if byte == 0x2C || byte == 0x5B || byte == 0x7B {
+                    count += 1
+                    if count > mostValues { break }
+                }
+            }
+            return count
+        }
+    }
+
     // MARK: Files
 
     /// Reads the zip, or files from inside it, together. Throws a `Problem`.
     public static func read(_ files: [URL]) throws -> InstagramExport {
-        var found: [(name: String, data: Data)] = [], problem: Problem?
+        var found: [(name: String, data: Data)] = [], problem: Problem?, left = largestFile
         for file in files.prefix(20) {
-            do { found += try contents(of: file) } catch { problem = problem ?? (error as? Problem ?? .damaged) }
+            do {
+                let parts = try contents(of: file, limit: left)
+                left -= parts.reduce(0) { $0 + $1.data.count }
+                found += parts
+            } catch Problem.tooLarge {
+                // Part of what was chosen isn't what was meant.
+                throw Problem.tooLarge
+            } catch { problem = problem ?? (error as? Problem ?? .damaged) }
         }
         do { return try read(found) } catch {
             // What's wrong with one file says more than that the others have nothing in them.
@@ -107,27 +136,27 @@ public struct InstagramExport: Equatable, Sendable {
         }
     }
 
-    private static func contents(of file: URL) throws -> [(name: String, data: Data)] {
+    private static func contents(of file: URL, limit: Int) throws -> [(name: String, data: Data)] {
         guard let handle = try? FileHandle(forReadingFrom: file) else { throw Problem.damaged }
         defer { try? handle.close() }
         let start = (try? handle.read(upToCount: 4)) ?? Data()
         if start.starts(with: [0x50, 0x4B]) {
-            do { return try contents(of: try ZipReader(handle)) } catch ZipReader.Failure.tooLarge { throw Problem.tooLarge } catch ZipReader.Failure.unsupported { throw Problem.tooLarge }
+            do { return try contents(of: try ZipReader(handle), limit: limit) } catch ZipReader.Failure.tooLarge { throw Problem.tooLarge } catch ZipReader.Failure.unsupported { throw Problem.tooLarge }
         }
         guard let size = try? handle.seekToEnd() else { throw Problem.damaged }
-        guard size <= largestFile else { throw Problem.tooLarge }
+        guard size <= limit else { throw Problem.tooLarge }
         try handle.seek(toOffset: 0)
         return [(file.lastPathComponent, try handle.readToEnd() ?? Data())]
     }
 
     /// Only the files about saves. An export can have everything someone ever did in it, and that's none of our business.
-    private static func contents(of zip: ZipReader) throws -> [(name: String, data: Data)] {
+    private static func contents(of zip: ZipReader, limit: Int) throws -> [(name: String, data: Data)] {
         let about = zip.entries.filter { $0.size > 0 && $0.name.lowercased().contains("saved") }
         let wanted = about.filter { $0.name.lowercased().hasSuffix(".json") }.prefix(20)
         if wanted.isEmpty {
             throw about.contains { $0.name.lowercased().hasSuffix(".html") } ? Problem.webPage : Problem.noSaves
         }
-        var left = largestFile
+        var left = limit
         return try wanted.map { entry in
             let data = try zip.contents(of: entry, limit: left)
             left -= data.count
@@ -141,6 +170,15 @@ public struct InstagramExport: Equatable, Sendable {
             switch file.data.first(where: { !($0 <= 0x20 || [0xEF, 0xBB, 0xBF].contains($0)) }) {
             case UInt8(ascii: "<"): problem = problem ?? .webPage
             case UInt8(ascii: "{"), UInt8(ascii: "["):
+                // Another encoding would hide values from the count.
+                guard !file.data.contains(0) else {
+                    problem = problem ?? .damaged
+                    continue
+                }
+                guard values(in: file.data) <= mostValues else {
+                    problem = problem ?? .tooLarge
+                    continue
+                }
                 // Refuses anything nested hundreds deep, so going through it can't go too far down.
                 guard let json = try? JSONSerialization.jsonObject(with: file.data) else {
                     problem = problem ?? .damaged
@@ -213,7 +251,8 @@ private struct Reader {
             return
         }
         guard let list = json as? [Any] else { return }
-        let entries = list.map { item -> (json: Any, entry: Entry) in
+        if list.count > InstagramExport.longestList { export.isCut = true }
+        let entries = list.prefix(InstagramExport.longestList).map { item -> (json: Any, entry: Entry) in
             var entry = Entry()
             Self.look(at: item, key: "", into: &entry, depth: 0)
             return (item, entry)

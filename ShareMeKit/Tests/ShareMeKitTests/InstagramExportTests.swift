@@ -316,6 +316,46 @@ final class InstagramExportTests: XCTestCase {
         XCTAssertEqual(try InstagramExport.read([("a.html", Data("<html>".utf8)), ("saved_posts.json", Data(posts(post("C1a")).utf8))]).saves.count, 1)
     }
 
+    // MARK: Limits
+
+    /// Small values take far more memory once read than in the file, so there's an end to how many are read.
+    func testAFileWithTooManyValuesIsNotRead() {
+        let many = "[" + String(repeating: "1,", count: 10_000_001) + "1]"
+        XCTAssertEqual(problem { try read(many) }, .tooLarge)
+        // What's written inside a text is no value.
+        let commas = #"{"title":"\#(String(repeating: #",[{\""#, count: 4_000_000))"}"#
+        XCTAssertEqual(try read(posts(commas, post("C1a"))).saves.count, 1)
+    }
+
+    /// Twenty thousand, each with a caption and as many hashtags as a post can have, saved and in a collection.
+    func testRoomForAsManySavesAsWeTake() throws {
+        let records = (0..<100).map { record("C\($0)x", caption: "Chrome, {nails} [and] more", tags: (0..<30).map { "tag\($0)" }) }
+        let files = [try text(records.map { ["timestamp": 1_700_000_000, "media": [Any](), "label_values": $0] as [String: Any] }),
+                     try savedCollections([("Nails", records)])]
+        let each = files.map { InstagramExport.values(in: Data($0.utf8)) }.reduce(0, +)
+        XCTAssertLessThan(each * (InstagramExport.mostSaves / records.count), InstagramExport.mostValues * 9 / 10)
+    }
+
+    /// Only as UTF-8, which is what Instagram writes and what the values can be counted in.
+    func testOtherEncodingsAreNotRead() {
+        let wide = posts(post("C1a")).data(using: .utf16LittleEndian)!
+        XCTAssertEqual(problem { try InstagramExport.read([("saved_posts.json", wide)]) }, .damaged)
+    }
+
+    func testOnlySoMuchOfAListIsLookedAt() throws {
+        let export = try read(#"{"saved_saved_media":[\#(post("C1a")),\#(String(repeating: "1,", count: 100_000))1]}"#)
+        XCTAssertEqual(export.saves.count, 1)
+        XCTAssertTrue(export.isCut)
+    }
+
+    /// As a zip's files together have one limit.
+    func testLooseFilesShareOneSizeLimit() throws {
+        let half = posts(post("C1a")) + String(repeating: " ", count: 35_000_000)
+        let files = [try write(Data(half.utf8), "saved_posts.json"), try write(Data(half.utf8), "saved_collections.json")]
+        XCTAssertEqual(problem { try InstagramExport.read(files) }, .tooLarge)
+        XCTAssertEqual(try InstagramExport.read([files[0]]).saves.count, 1)
+    }
+
     // MARK: Zip
 
     func testZip() throws {
