@@ -83,6 +83,23 @@ enum SharedLink {
         return parts.fragment.map { looksRandom($0) || $0.contains("@") } ?? false
     }
 
+    /// Whether the page was opened with a key, which may make what it says only this person's.
+    static func opensWithSecret(_ url: URL, depth: Int = 0) -> Bool {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return true }
+        if parts.user != nil || parts.password != nil || parts.percentEncodedPath.split(separator: "/").contains(where: { withoutSession($0) != $0 }) { return true }
+        for text in [parts.percentEncodedQuery, parts.percentEncodedFragment].compactMap({ $0 }) {
+            for item in text.split(whereSeparator: { $0 == "&" || $0 == "?" }) {
+                // By the same names as what's taken out, before and after any ;.
+                for part in [item] + item.split(separator: ";") {
+                    guard let equals = part.firstIndex(of: "=") else { continue }
+                    if isSecret(String(part[..<equals])) { return true }
+                    if depth < 3, let value = part[part.index(after: equals)...].removingPercentEncoding, let link = URL(string: value), ShareInput.isWebLink(link), opensWithSecret(link, depth: depth + 1) { return true }
+                }
+            }
+        }
+        return false
+    }
+
     private static func isDoubtful(path: String) -> Bool {
         let path = path.split(whereSeparator: { $0 == "/" || $0 == "?" }).map(String.init)
         // An e-mail address, not a profile like `/@name`.

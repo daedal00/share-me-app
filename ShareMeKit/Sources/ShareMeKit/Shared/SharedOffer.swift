@@ -16,7 +16,10 @@ public struct SharedOffer: Equatable, Sendable {
         }
 
         /// Some of it comes from a picture or a text of theirs, and not from a post that others can open too.
-        var isPrivate: Bool { hasOwnPicture || item.origin != .page || !ShareInput.isWebLink(item.sourceURL) }
+        var isPrivate: Bool { hasOwnPicture || item.origin != .page || !ShareInput.isWebLink(item.sourceURL) || hasOwnLink }
+
+        /// The page may have been opened as this person, so what it says may be only for them.
+        private var hasOwnLink: Bool { item.sourceURL.map(SharedOffer.isOwnLink) ?? false }
 
         /// There's no name and nothing was read from it, so without the photo there's nothing to send.
         var isOnlyPhoto: Bool {
@@ -27,8 +30,8 @@ public struct SharedOffer: Equatable, Sendable {
         /// The name they gave it, or one that says nothing. A link they saved goes too, with the page's own title and picture.
         var withoutOwnWords: SharedContent {
             if !hasOwnPicture, let link = item.sourceURL, ShareInput.isWebLink(link) {
-                let title = hasOwnName ? item.title : item.pageTitle ?? ExtractionPipeline.placeholderTitle(for: link)
-                return SharedContent(ParsedItem(category: .idea, title: title, imageURL: item.imageURL, platform: item.platform, sourceURL: link))
+                let title = hasOwnName ? item.title : (hasOwnLink ? nil : item.pageTitle) ?? ExtractionPipeline.placeholderTitle(for: link)
+                return SharedContent(ParsedItem(category: .idea, title: title, imageURL: hasOwnLink ? nil : item.imageURL, platform: item.platform, sourceURL: link))
             }
             return SharedContent(ParsedItem(category: .idea, title: hasOwnName ? item.title : hasOwnPicture ? "A picture" : "A note", platform: .text))
         }
@@ -45,7 +48,7 @@ public struct SharedOffer: Equatable, Sendable {
         public let isWhole: Bool
         public var hasLink: Bool { content.url != nil }
         /// The link may open something that's only for this person, so they should look at it first.
-        public var hasDoubtfulLink: Bool { content.url.map { SharedLink.isDoubtful($0) } ?? false }
+        public let hasDoubtfulLink: Bool
     }
 
     public let parts: [Part]
@@ -61,9 +64,11 @@ public struct SharedOffer: Equatable, Sendable {
         let named = saves.filter { !$0.isOnlyPhoto }
         let fitting = named.compactMap { save -> Part? in
             let all = try? SharedContent(save.item).fitted().content
-            guard save.isPrivate else { return all.map { Part(id: save.id, content: $0, isDone: save.isDone, hasMore: false, isWhole: true) } }
+            guard save.isPrivate else { return all.map { Part(id: save.id, content: $0, isDone: save.isDone, hasMore: false, isWhole: true, hasDoubtfulLink: false) } }
             let some = save.withoutOwnWords, isWhole = all != nil && whole.contains(save.id)
-            return Part(id: save.id, content: isWhole ? all ?? some : some, isDone: save.isDone, hasMore: all != nil && all != some, isWhole: isWhole || (some.url != nil && all == some))
+            // Judged by the link as they saved it: what was taken out of it still opened the page.
+            return Part(id: save.id, content: isWhole ? all ?? some : some, isDone: save.isDone, hasMore: all != nil && all != some, isWhole: isWhole || (some.url != nil && all == some),
+                        hasDoubtfulLink: some.url != nil && save.item.sourceURL.map(SharedOffer.isOwnLink) == true)
         }
         parts = Array(fitting.prefix(max(room, 0)))
         onlyPhotos = saves.count - named.count
@@ -77,6 +82,11 @@ public struct SharedOffer: Equatable, Sendable {
     }
 
     public static var most: Int { SharedLimit.saves }
+
+    /// Whether this link held a key, or may be meant for one person only. Who shared it, or which advert it came from, doesn't count.
+    public static func isOwnLink(_ link: URL) -> Bool {
+        SharedLink.opensWithSecret(link) || SharedLink.cleaned(ShareInput.stripTracking(link)).map { SharedLink.isDoubtful($0) } ?? true
+    }
 
     public var done: Int { parts.filter(\.isDone).count }
 

@@ -425,6 +425,37 @@ final class SharedOfferTests: XCTestCase {
         XCTAssertNil(old.origin)
     }
 
+    /// A link that opened the page as this person makes what the page says theirs: neither its title nor its picture goes unasked.
+    func testAPageOpenedWithAPrivateLinkKeepsItsWordsHere() throws {
+        func part(_ link: String, hasOwnName: Bool = false, whole: Bool = false) throws -> (part: SharedOffer.Part, json: String) {
+            let item = ExtractionPipeline.parse(input: ShareInput(url: try XCTUnwrap(URL(string: link), link)),
+                                                metadata: LinkMetadata(title: "Room 412 for Dana", imageURL: URL(string: "https://i.ytimg.com/CANARY.jpg")))
+            let id = UUID(), offer = SharedOffer([SharedOffer.Save(id: id, item: item, hasOwnName: hasOwnName, hasOwnPicture: false, isDone: false)], whole: whole ? [id] : [])
+            let part = try XCTUnwrap(offer.parts.first)
+            return (part, String(decoding: try JSONEncoder().encode(part.content), as: UTF8.self))
+        }
+        for link in ["https://hotel.example/stay?token=KEY1", "https://dana:KEY1@hotel.example/stay", "https://hotel.example/stay#access_token=KEY1",
+                     "https://hotel.example/stay;jsessionid=KEY1", "https://hotel.example/stay?a=1;session=KEY1", "https://l.example/?u=https%3A%2F%2Fhotel.example%2Fstay%3Ftoken%3DKEY1",
+                     "https://hotel.example/orders/1", "https://hotel.example/reset/abc"] {
+            let (part, json) = try part(link)
+            XCTAssertFalse(json.contains("Dana") || json.contains("CANARY") || json.contains("KEY1"), "\(link): \(json)")
+            XCTAssertEqual(part.content.title, "\(part.content.url?.host ?? "")".replacingOccurrences(of: "www.", with: ""), link)
+            XCTAssertTrue(part.hasMore && !part.isWhole, link)
+        }
+        let order = try part("https://hotel.example/orders/1")
+        XCTAssertTrue(order.part.hasDoubtfulLink)
+        XCTAssertTrue(try part("https://hotel.example/orders/1", whole: true).json.contains("Dana"), "once they say so")
+        XCTAssertEqual(try part("https://hotel.example/stay?token=KEY1", hasOwnName: true).part.content.title, "Room 412 for Dana", "the name they typed")
+        // Who shared it, or which advert it came from, lets nobody in.
+        for link in ["https://hotel.example/stay", "https://hotel.example/stay?utm_source=x&page=2",
+                     "https://hotel.example/stay?gclid=Cj0KCQiAhc7yBRDnARIsAGdIPzXyZ8fGq1&fbclid=IwAR0q9XyZabcDEF123456ghiJKL7890",
+                     "https://hotel.example/stay#utm_source=Cj0KCQiAhc7yBRDnARIsAGdIPzXyZ8fGq1"] {
+            let (part, json) = try part(link)
+            XCTAssertTrue(json.contains("Dana") && json.contains("CANARY"), "\(link): \(json)")
+            XCTAssertTrue(part.isWhole && !part.hasMore, link)
+        }
+    }
+
     /// What lets someone in never goes, and what a page needs stays.
     func testLinksAreCleaned() throws {
         func sent(_ link: String) throws -> URL? { SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: try XCTUnwrap(URL(string: link), link))).url }
