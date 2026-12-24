@@ -126,7 +126,8 @@ struct SearchView: View {
         .searchable(text: $text, isPresented: $isActive, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(collection.map { "Search \($0.name)" } ?? "Names, places, notes, any word"))
         .sheet(item: $organizing) { CollectionPicker(item: $0) }
         .sheet(item: $looking) { NameAFewView(only: $0.ids) }
-        .task(id: [organizing?.id] + items.map(\.id)) { await LibrarySearch.shared.refresh(items) }
+        // Again when one gets a name, so the same search finds it at once.
+        .task(id: [organizing?.id] + items.map(\.id) + items.filter(\.titleIsEdited).map(\.id)) { await LibrarySearch.shared.refresh(items) }
     }
 }
 

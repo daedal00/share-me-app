@@ -217,6 +217,11 @@ final class ShareMeUITests: XCTestCase {
         field.tap()
         field.typeText("Chrome nails\n")
         app.navigationBars["2 of 8"].buttons["Done"].tap()
+        // The same search, still typed, finds it at once. It's the only one with the words, so it's the first.
+        XCTAssertTrue(button(beginning: "Idea: Chrome nails.").waitForExistence(timeout: 5))
+        XCTAssertTrue(look.waitForNonExistence(timeout: 3), "the results are good now")
+        sleep(1)
+        snapshot("122-search-finds-it")
     }
 
     func testDarkModeLibrary() {
