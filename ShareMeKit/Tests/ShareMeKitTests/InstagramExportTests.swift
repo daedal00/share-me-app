@@ -267,6 +267,37 @@ final class InstagramExportTests: XCTestCase {
         XCTAssertEqual(export.saves.last?.caption, "nails")
     }
 
+    // MARK: What a save says
+
+    func testACaptionSaysWhatItIs() throws {
+        let recipe = "Lemon orzo\n\nIngredients\n1 cup orzo\n2 cups broth\n1 lemon\n\nMethod\n1. Toast the orzo.\n2. Add broth and simmer."
+        let export = try read(savedPosts(record("C1a", caption: recipe), record("C2b", caption: "Chrome tips 💅 ask for a milky base #nails", tags: ["nails", "chrome"]),
+                                         record("C3c"), record("C4d", tags: ["pottery"])))
+        let parsed = export.saves.map(\.parsed)
+        XCTAssertEqual(parsed.map(\.title), ["Lemon orzo", "Chrome tips", "Reel by @mina.nails", "Reel by @mina.nails"])
+        XCTAssertEqual(parsed[0].category, .recipe)
+        XCTAssertEqual(parsed[0].details.recipe?.ingredients.count, 3)
+        XCTAssertEqual(parsed[1].rawText, "Chrome tips 💅 ask for a milky base #nails\n\n#chrome", "each hashtag once")
+        XCTAssertEqual(parsed[2].rawText, "")
+        XCTAssertEqual(parsed[3].rawText, "#pottery")
+        XCTAssertEqual(parsed.map(\.author), Array(repeating: "@mina.nails", count: 4))
+        XCTAssertEqual(parsed.map(\.sourceURL), export.saves.map(\.url))
+        XCTAssertEqual(parsed.map(\.platform), Array(repeating: .instagram, count: 4))
+    }
+
+    func testWithoutItsCollectionsASaveKeepsTheRest() throws {
+        let export = try InstagramExport.read([("saved_collections.json", Data(try savedCollections([("Nails", [record("C1a", caption: "one", tags: ["nails"])])]).utf8))])
+        let save = try XCTUnwrap(export.saves.first?.unfiled)
+        XCTAssertEqual(save.collections, [])
+        XCTAssertEqual([save.caption, save.author, save.hashtags.first], ["one", "mina.nails", "nails"])
+    }
+
+    func testALinkInACaptionIsNotTheSave() throws {
+        let save = try XCTUnwrap(read(savedPosts(record("C1a", caption: "https://example.com/shop"))).saves.first)
+        XCTAssertEqual(save.parsed.sourceURL, save.url)
+        XCTAssertEqual(save.parsed.title, "Reel by @mina.nails")
+    }
+
     // MARK: Files that aren't it
 
     func testSaysWhatIsWrong() {

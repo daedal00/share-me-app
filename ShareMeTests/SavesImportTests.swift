@@ -175,6 +175,84 @@ final class SavesImportTests: XCTestCase {
         XCTAssertFalse(HomeContents.sections(all, in: .all, columns: 2, now: now).contains { $0.isAside })
     }
 
+    // MARK: With captions
+
+    private let orzo = "Lemon orzo\n\nIngredients\n1 cup orzo\n2 cups broth\n1 lemon\n\nMethod\n1. Toast the orzo.\n2. Add broth and simmer."
+
+    private func saves(captioned captions: [String?], in collections: [String] = [], hashtags: [String] = []) -> [InstagramExport.Save] {
+        captions.enumerated().map { number, caption in
+            InstagramExport.Save(url: URL(string: "https://www.instagram.com/reel/W\(number)x/")!, savedAt: now.addingTimeInterval(Double(-number - 10) * 3600),
+                                 author: "mina.makes", collections: collections, caption: caption, hashtags: caption == nil ? hashtags : [])
+        }
+    }
+
+    private func item(_ number: Int) throws -> Item { try XCTUnwrap(library.items().first { $0.sourceURLString?.contains("W\(number)x") == true }) }
+
+    func testCaptionsAreTheSavesWords() async throws {
+        await imports.start(saves(captioned: [orzo, "Chrome tips 💅 ask for a milky base #nails", nil], in: ["Nails"], hashtags: ["pottery"]), in: library.context)
+        let recipe = try item(0), tips = try item(1), tagged = try item(2)
+        XCTAssertEqual([recipe.title, tips.title, tagged.title], ["Lemon orzo", "Chrome tips", "Reel by @mina.makes"])
+        XCTAssertEqual(recipe.category, .recipe)
+        XCTAssertEqual(recipe.details.recipe?.ingredients.count, 3)
+        XCTAssertEqual(tips.rawText, "Chrome tips 💅 ask for a milky base #nails")
+        XCTAssertEqual(tagged.rawText, "#pottery")
+        XCTAssertEqual([recipe, tips, tagged].map(\.author), Array(repeating: "@mina.makes", count: 3))
+        XCTAssertEqual([recipe, tips, tagged].map { $0.collections?.map(\.name) }, Array(repeating: ["Nails"], count: 3), "as they filed it")
+        XCTAssertEqual(try collections().count, 1)
+        XCTAssertNil(recipe.readAt)
+        XCTAssertEqual(library.web.requests, 0)
+    }
+
+    /// The caption came with it. The picture still has to be fetched.
+    func testACaptionedSaveIsReadWhenOpenedAndKeepsItsTypedName() async throws {
+        await imports.start(saves(captioned: ["Chrome tips for short nails"]), in: library.context)
+        let save = try item(0)
+        save.rename(to: "Zebra")
+        library.web.page = LinkMetadata(url: save.sourceURL!, title: "Something else entirely", description: "Something else entirely, step by step.")
+        library.processor.readImported(save, in: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 1)
+        XCTAssertEqual(save.title, "Zebra")
+        XCTAssertTrue(save.rawText.contains("Chrome tips for short nails"))
+    }
+
+    /// The page stays usable, and the captions are written to disk once and not at every step.
+    func testThousandsWithCaptions() async throws {
+        let many = saves(captioned: (0..<3_000).map { "\(orzo)\n\nNumber \($0). " + String(repeating: "A few more words about it. ", count: 30) })
+        var longest = 0.0, isDone = false
+        let watch = Task {
+            var last = Date.now
+            while !isDone {
+                try? await Task.sleep(for: .milliseconds(10))
+                longest = max(longest, Date.now.timeIntervalSince(last))
+                last = .now
+            }
+        }
+        let start = Date.now
+        await imports.start(many, in: library.context)
+        isDone = true
+        await watch.value
+        print("3,000 with captions: \(Date.now.timeIntervalSince(start)) s, longest hold \(longest) s")
+        XCTAssertLessThan(Date.now.timeIntervalSince(start), 120)
+        XCTAssertLessThan(longest, 1)
+        XCTAssertEqual(try library.items().count, 3_000)
+        XCTAssertEqual(try item(2_999).title, "Lemon orzo")
+    }
+
+    func testGoesOnWithItsCaptions() async throws {
+        let count = SavesImport.step * 3, context = library.context
+        let many = saves(captioned: Array(repeating: "Chrome tips for short nails", count: count))
+        let running = Task { await imports.start(many, in: context) }
+        while (imports.job?.done ?? 0) < SavesImport.step { try await Task.sleep(for: .milliseconds(2)) }
+        let halfway = try Data(contentsOf: file)
+        imports.stop()
+        await running.value
+        XCTAssertFalse(String(decoding: halfway, as: UTF8.self).contains("Chrome tips"), "not written again at every step")
+        try halfway.write(to: file)
+        await SavesImport(saver: library.saver, file: file).resume(in: context)
+        XCTAssertEqual(try library.items().filter { $0.title == "Chrome tips for short nails" }.count, count)
+    }
+
     // MARK: Reading
 
     func testIsReadWhenOpenedAndKeepsItsNameIfThereIsNothing() async throws {

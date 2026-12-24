@@ -153,7 +153,7 @@ struct BringSavesView: View {
 
     private static func summary(_ job: SavesImport.Job) -> String {
         let known = job.here == 0 ? "" : job.here == 1 ? " 1 was here already." : " \(job.here) were here already."
-        return "They’re at the end of your library, under From Instagram, and in their collections.\(known) They stay out of picks and reminders until they have a name."
+        return "They’re in your library by the date you saved them, and in their collections.\(known) Any without a name wait at the end, under From Instagram, out of picks and reminders."
     }
 }
 
@@ -169,7 +169,7 @@ private struct ChooseSaves: View {
     private var hasCollections: Bool { Features.isOn(.collections) && !found.export.collections.isEmpty }
 
     private var chosen: [InstagramExport.Save] {
-        guard hasCollections else { return found.export.saves.map { InstagramExport.Save(url: $0.url, savedAt: $0.savedAt, author: $0.author) } }
+        guard hasCollections else { return found.export.saves.map(\.unfiled) }
         return found.export.choosing(Set(found.export.collections).subtracting(left), loose: !leavesLoose)
     }
 
@@ -235,10 +235,10 @@ private struct ChooseSaves: View {
     }
 }
 
-/// So nobody waits for captions to appear.
+/// So nobody waits for pictures to appear.
 private struct NotInTheFile: View {
     var body: some View {
-        Text("Instagram’s file has links, dates and account names. It has no captions or pictures, so your saves start out as “Reel by @name”. \(AppInfo.name) looks for more when you open one. The file is read on your iPhone and isn’t sent anywhere.")
+        Text("Instagram’s file has links, dates, account names and captions, but no pictures. A save without a caption starts out as “Reel by @name”. \(AppInfo.name) looks for more when you open one. The file is read on your iPhone and isn’t sent anywhere.")
             .font(.footnote)
             .foregroundStyle(Color.inkSecondary)
             .fixedSize(horizontal: false, vertical: true)

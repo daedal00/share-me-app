@@ -262,7 +262,7 @@ final class InboxProcessor {
     /// Reads a save that came from Instagram's file, now that someone is looking at it. Once each time the app is opened, since
     /// Instagram may say no.
     func readImported(_ item: Item, in context: ModelContext) {
-        guard item.importID != nil, item.readAt == nil, item.status == .parsed, item.rawText.isEmpty, item.sourceURL != nil,
+        guard item.importID != nil, item.readAt == nil, item.status == .parsed, item.sourceURL != nil,
               opened.insert(item.id).inserted else { return }
         reparse(item, in: context)
     }

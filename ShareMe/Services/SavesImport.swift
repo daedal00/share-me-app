@@ -5,6 +5,7 @@ import ShareMeKit
 /// Brings in what someone saved on Instagram, from the file Instagram gave them. It belongs to the app and not to a page, so
 /// leaving the page doesn't stop it. It's on disk too, so being closed doesn't either.
 ///
+/// A save's caption is its words, and they're read here the same way as anything shared, so it has a name and can be found.
 /// Nothing is fetched: hundreds of pages at once is no way to treat a site, and most would be refused. A post is read when
 /// it's opened. See `InboxProcessor.readImported`.
 @MainActor
@@ -25,7 +26,8 @@ final class SavesImport {
     struct Job: Codable, Equatable {
         /// Every save it added has this as its `importID`.
         let id: UUID
-        /// What's to be brought in. Emptied at the end.
+        /// What's to be brought in. Emptied at the end. On disk it has a file of its own: with all its captions it's too much
+        /// to write again at every step.
         fileprivate(set) var saves: [InstagramExport.Save]
         fileprivate(set) var total: Int
         fileprivate(set) var done = 0
@@ -53,13 +55,21 @@ final class SavesImport {
 
     @ObservationIgnored private let file: URL
     @ObservationIgnored private let saver: LibrarySaver
+    private var list: URL { file.deletingPathExtension().appendingPathExtension("list.json") }
     @ObservationIgnored private var stops = false
 
     init(saver: LibrarySaver, file: URL? = nil) {
         self.saver = saver
         let folder = AppConfig.isUITesting ? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString) : URL.applicationSupportDirectory
         self.file = file ?? folder.appendingPathComponent("saves-import.json")
-        job = (try? Data(contentsOf: self.file)).flatMap { try? JSONDecoder().decode(Job.self, from: $0) }
+        job = Self.stored(Job.self, at: self.file)
+        guard let job, !job.isFinished else {
+            try? FileManager.default.removeItem(at: list)
+            return
+        }
+        if job.saves.isEmpty { self.job?.saves = Self.stored([InstagramExport.Save].self, at: list) ?? [] }
+        // Without all that was to come, what's in is all there will be.
+        if self.job?.saves.count != job.total { finish() }
     }
 
     // MARK: Reading the file
@@ -109,6 +119,7 @@ final class SavesImport {
         guard !isRunning, !isUndoing, !saves.isEmpty else { return }
         found = nil
         job = Job(id: UUID(), saves: saves, total: saves.count)
+        store(saves, at: list)
         write()
         await run(in: context)
     }
@@ -143,8 +154,11 @@ final class SavesImport {
         }
         var shelf = Shelf(library, collections, for: job)
         while var next = self.job, !next.isFinished, !stops {
-            let part = next.saves[next.done..<min(next.done + Self.step, next.saves.count)]
-            for save in part { shelf.put(save, into: context, &next) }
+            let part = Array(next.saves[next.done..<min(next.done + Self.step, next.saves.count)])
+            // Away from the page: thousands of captions take a while to go through.
+            let read = await Task.detached(priority: .userInitiated) { part.map { $0.words == nil ? nil : $0.parsed } }.value
+            if stops { break }
+            for (save, parsed) in zip(part, read) { shelf.put(save, parsed, into: context, &next) }
             // First what it takes to undo this, in case the app is closed in between. What's done twice is only counted once.
             self.job?.filings = next.filings
             self.job?.made = next.made
@@ -161,12 +175,21 @@ final class SavesImport {
     }
 
     private func write() {
-        guard let job else {
-            try? FileManager.default.removeItem(at: file)
+        guard var kept = job else {
+            for url in [file, list] { try? FileManager.default.removeItem(at: url) }
             return
         }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? JSONEncoder().encode(job).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        kept.saves = []
+        store(kept, at: file)
+    }
+
+    private func store(_ value: some Encodable, at url: URL) {
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(value).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    private static func stored<Value: Decodable>(_ type: Value.Type, at url: URL) -> Value? {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(type, from: $0) }
     }
 
     // MARK: Undo
@@ -222,7 +245,7 @@ private struct Shelf {
 
     private static func key(_ name: String) -> String { name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
-    mutating func put(_ save: InstagramExport.Save, into context: ModelContext, _ job: inout SavesImport.Job) {
+    mutating func put(_ save: InstagramExport.Save, _ read: ParsedItem?, into context: ModelContext, _ job: inout SavesImport.Job) {
         let homes = save.collections.map { collection($0, in: context, &job) }
         if let item = saves[save.key], !item.isDeleted, item.modelContext != nil {
             // Its own, when the app was closed before this was written down.
@@ -237,6 +260,8 @@ private struct Shelf {
         let item = Item(createdAt: save.savedAt ?? AppConfig.now, platform: .instagram, title: save.title, sourceURL: save.url, status: .parsed)
         item.author = save.author.map { $0.contains(" ") ? $0 : "@\($0)" }
         item.importID = job.id
+        // Nothing was reached, so it's still read when opened.
+        if let read { item.apply(read, reachedLink: false) }
         context.insert(item)
         if !homes.isEmpty { item.collections = homes }
         saves[save.key] = item

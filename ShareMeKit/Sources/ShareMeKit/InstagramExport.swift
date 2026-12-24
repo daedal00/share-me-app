@@ -29,7 +29,27 @@ public struct InstagramExport: Equatable, Sendable {
             return "\(ExtractionPipeline.kind(of: url, on: .instagram)) by \(author.contains(" ") ? "" : "@")\(author)"
         }
 
+        /// The same, in no collection.
+        public var unfiled: Save {
+            var save = self
+            save.collections = []
+            return save
+        }
+
         public var key: String { PostIdentity.key(for: url) ?? url.absoluteString }
+
+        /// The caption, and any hashtags it doesn't have in it. Nil if the file has neither.
+        public var words: String? {
+            let written = caption?.lowercased() ?? ""
+            let tags = hashtags.map { "#\($0)" }.filter { !written.contains($0.lowercased()) }.joined(separator: " ")
+            let words = [caption, tags].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+            return words.isEmpty ? nil : words
+        }
+
+        /// What it is, going by its words alone, the same way as anything shared here. Nothing is fetched.
+        public var parsed: ParsedItem {
+            ExtractionPipeline.parse(input: ShareInput(url: url, text: words), metadata: LinkMetadata(url: url, author: author))
+        }
     }
 
     /// Why there's nothing to bring in, in words to show.
