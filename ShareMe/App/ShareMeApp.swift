@@ -145,6 +145,7 @@ struct RootView: View {
                 processor.drain(into: context)
                 Task { await collectFromInstagram() }
                 PictureReader.stalls.startOver()
+                ScreenshotReader.stalls.startOver()
                 Task { await imports.readAgain(with: processor, in: context) }
                 DailyAlerts.clearDelivered()
                 CollectionAlerts.refresh(in: context)

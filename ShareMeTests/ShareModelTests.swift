@@ -287,6 +287,24 @@ final class ShareModelTests: XCTestCase {
         XCTAssertEqual(answer, "read")
     }
 
+    /// Every stuck reading holds a thread. The limit still has to work when they're all held.
+    func testLimitHoldsWhenManyReadingsAreStuck() async {
+        let hold = DispatchSemaphore(value: 0)
+        let all = expectation(description: "every one gave up")
+        all.expectedFulfillmentCount = 90
+        for _ in 0..<90 {
+            Task.detached {
+                _ = await FirstAnswer<String>.within(0.2, orElse: {}) {
+                    hold.wait()
+                    return nil
+                }
+                all.fulfill()
+            }
+        }
+        await fulfillment(of: [all], timeout: 15)
+        for _ in 0..<90 { hold.signal() }
+    }
+
     /// A few stuck readings stop new ones, until one is good or the app comes back.
     func testStalledReadingsAreCountedAfresh() async {
         let stalls = Stalls()
@@ -294,6 +312,12 @@ final class ShareModelTests: XCTestCase {
         XCTAssertFalse(stalls.mayTry)
         stalls.startOver()
         XCTAssertTrue(stalls.mayTry)
+    }
+
+    func testScreenshotsAreLeftAloneAfterSeveralStalls() async {
+        for _ in 0..<3 { _ = await ScreenshotReader.reading(in: Sample.photo(), limit: 0) }
+        XCTAssertFalse(ScreenshotReader.stalls.mayTry)
+        ScreenshotReader.stalls.startOver()
     }
 
     /// Much the way Photos hands one over.

@@ -5,6 +5,8 @@ import ShareMeKit
 
 /// Reads the text in a screenshot, on the phone. Shared by the app and the share extension.
 enum ScreenshotReader {
+    static let stalls = Stalls()
+
     /// Nil if there's no text, or if `reading` had none to give.
     static func text(in data: Data, limit: TimeInterval = 20) async -> String? {
         await reading(in: data, limit: limit).flatMap { $0.isEmpty ? nil : $0 }
@@ -14,10 +16,14 @@ enum ScreenshotReader {
     /// run: then it's worth another time. Usually it takes one or two, but the first time the system loads what it
     /// needs, which can stall. Nobody should wait for that: the picture is saved already.
     static func reading(in data: Data, limit: TimeInterval = 20) async -> String? {
+        guard stalls.mayTry else { return nil }
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
-        return await FirstAnswer<String>.within(limit, orElse: { request.cancel() }) {
+        let text = await FirstAnswer<String>.within(limit, orElse: {
+            stalls.stalled()
+            request.cancel()
+        }) {
             // Small enough for a share sheet's memory, and still easy to read.
             guard let image = PictureLoader.thumbnail(of: data, maximumPixels: 2400) else { return "" }
             guard (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil else { return nil }
@@ -27,10 +33,12 @@ enum ScreenshotReader {
                 .compactMap { $0.topCandidates(1).first?.string }
             return ScreenshotText.caption(from: lines)
         }
+        if text != nil { stalls.startOver() }
+        return text
     }
 }
 
-/// Where time limits are counted.
+/// Where time limits are counted. A queue of its own, so stuck work can't keep them from being counted.
 enum ReadingClock {
     static let queue = DispatchQueue(label: "reading-clock")
 }
