@@ -156,12 +156,16 @@ final class ShareMeUITests: XCTestCase {
     /// Each picture is a save of its own, and the sheet says how many there are.
     func testSharingSeveralPictures() {
         for (mode, size) in [("light", [String]()), ("large", Self.largestText)] {
-            for (argument, shot, line, count) in [("-sharePictures", "124-share-pictures", "3 pictures saved", 3),
-                                                  ("-onePictureFails", "125-share-one-missed", "2 of 3 pictures saved", 2)] {
+            for (argument, shot, line, count) in [("-sharePictures", "124-share-pictures", "Saved", 3),
+                                                  ("-onePictureFails", "125-share-one-missed", "2 of 3 saved", 2)] {
                 app.launchArguments = ["-uiTesting", "-previewShareSheet", argument] + size
                 app.launch()
                 XCTAssertTrue(app.staticTexts[line].waitForExistence(timeout: 10))
                 XCTAssertFalse(app.textFields["whatIsIt"].exists, "one name wouldn’t fit them all")
+                XCTAssertTrue(app.staticTexts["\(count) pictures"].exists)
+                XCTAssertTrue(app.staticTexts["Save all as"].exists)
+                XCTAssertTrue(app.staticTexts["Note for all"].exists)
+                if count == 2 { XCTAssertTrue(text(containing: "to see which one is missing, then share it again").exists) }
                 sleep(1)
                 snapshot("\(shot)-\(mode)")
                 guard size.isEmpty else { continue }
