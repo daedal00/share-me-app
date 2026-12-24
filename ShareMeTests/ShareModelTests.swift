@@ -122,6 +122,24 @@ final class ShareModelTests: XCTestCase {
         return item
     }
 
+    /// The system's text reader can stall. Nobody waits for it longer than its limit, and a late answer changes nothing.
+    func testReadingThatStallsIsGivenUp() async {
+        let late = DispatchSemaphore(value: 0), started = Date()
+        var gaveUp = false
+        let stalled = await FirstAnswer.within(0.2, orElse: { gaveUp = true }) {
+            late.wait()
+            return "too late"
+        }
+        XCTAssertNil(stalled)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+        late.signal()
+        for _ in 0..<50 where !gaveUp { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(gaveUp)
+
+        let quick = await FirstAnswer.within(30, orElse: { XCTFail("it answered") }) { "Lemon bars" }
+        XCTAssertEqual(quick, "Lemon bars")
+    }
+
     /// Much the way Photos hands one over.
     func testPictureFromAnotherAppIsRead() async throws {
         let model = model
