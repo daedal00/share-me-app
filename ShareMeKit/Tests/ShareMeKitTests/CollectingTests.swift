@@ -88,6 +88,40 @@ final class CollectingTests: XCTestCase {
         XCTAssertEqual(CollectionDay.rest(until: date(10, 15), now: date(10, 9), calendar: calendar), date(11))
     }
 
+    func testRemindsTheEveningBefore() {
+        func reminder(_ date: Date, _ hasTime: Bool = false, came: Bool = false, now: Date) -> Date? {
+            CollectionDay.reminder(for: date, hasTime: hasTime, alertCameToday: came, now: now, calendar: calendar)
+        }
+        XCTAssertEqual(reminder(date(20), now: date(10, 21)), date(19, 18))
+        XCTAssertEqual(reminder(date(20, 15), true, now: date(10, 21)), date(19, 18))
+        XCTAssertEqual(reminder(date(1, month: 7), now: date(10)), date(30, 18), "the last day of the month before")
+
+        // Wednesday evening, for Thursday.
+        XCTAssertEqual(reminder(date(11), now: date(10, 21)), date(11, 9))
+        XCTAssertEqual(reminder(date(11, 15), true, now: date(10, 21)), date(11, 9))
+        XCTAssertEqual(reminder(date(11, 8, 30), true, now: date(10, 21)), date(11, 7, 30), "nine would be too late")
+
+        XCTAssertEqual(reminder(date(10, 15), true, now: date(10, 12)), date(10, 14))
+        XCTAssertNil(reminder(date(10, 15), true, now: date(10, 14, 30)))
+        XCTAssertNil(reminder(date(10), now: date(10, 12)))
+        XCTAssertNil(reminder(date(9), now: date(10, 12)))
+    }
+
+    func testNoSecondAlertOnTheSameDay() {
+        func reminder(_ date: Date) -> Date? { CollectionDay.reminder(for: date, hasTime: false, alertCameToday: true, now: self.date(10, 17), calendar: calendar) }
+        XCTAssertEqual(reminder(date(11)), date(11, 9), "tonight would have been the second one today")
+        XCTAssertEqual(reminder(date(12)), date(11, 18))
+        XCTAssertNil(reminder(date(10)))
+    }
+
+    func testWhatAReminderSays() {
+        func text(_ date: Date, _ hasTime: Bool, at moment: Date, _ summary: String?) -> String {
+            CollectionDay.reminderText(for: date, hasTime: hasTime, at: moment, summary: summary, calendar: calendar, locale: Locale(identifier: "en_GB"))
+        }
+        XCTAssertEqual(text(date(11, 15), true, at: date(10, 18), "10 looks"), "Tomorrow, 15:00 · 10 looks")
+        XCTAssertEqual(text(date(11), false, at: date(11, 9), nil), "Today")
+    }
+
     func testPhrases() {
         let now = date(10, 21), english = Locale(identifier: "en_GB")
         func phrase(_ date: Date, _ hasTime: Bool = false) -> String {
