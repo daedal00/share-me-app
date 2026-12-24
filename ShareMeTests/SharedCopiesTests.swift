@@ -178,21 +178,32 @@ final class SharedCopiesTests: XCTestCase {
         picture.imageURLString = Item.ownPicture
         post.origin = .page
         link.origin = .picture
-        XCTAssertEqual([picture, post, link].map(\.nameToEdit), ["", "Soup", ""])
+        XCTAssertEqual([picture, post, link].map { $0.nameToEdit(sharingOn: true) }, ["", "Soup", ""])
         picture.rename(to: "Door")
-        XCTAssertEqual(picture.nameToEdit, "Door")
+        XCTAssertEqual(picture.nameToEdit(sharingOn: true), "Door")
     }
 
     /// Changing one letter would make them a name, which others get.
     func testRenamingStartsEmptyForWordsThatMayBeTheirOwn() {
         let message = Item(title: "The gate code is 4471", sourceURL: URL(string: "https://a.example/x"))
-        XCTAssertEqual(message.nameToEdit, "", "words beside a link")
+        XCTAssertEqual(message.nameToEdit(sharingOn: true), "", "words beside a link")
         let booking = Item(title: "Room 412 for Dana", sourceURL: URL(string: "https://hotel.example/stay?token=KEY1"))
         let soup = Item(title: "Soup", sourceURL: URL(string: "https://a.example/soup?utm_source=x"))
         (booking.origin, soup.origin) = (.page, .page)
-        XCTAssertEqual([booking, soup].map(\.nameToEdit), ["", "Soup"])
+        XCTAssertEqual([booking, soup].map { $0.nameToEdit(sharingOn: true) }, ["", "Soup"])
         message.rename(to: "Gate")
-        XCTAssertEqual(message.nameToEdit, "Gate")
+        XCTAssertEqual(message.nameToEdit(sharingOn: true), "Gate")
+    }
+
+    /// Nothing can be sent, and fixing a typo is an everyday thing.
+    func testWithSharingOffRenamingStartsWithTheName() {
+        let message = Item(title: "The gate code is 4471", sourceURL: URL(string: "https://a.example/x"))
+        let booking = Item(title: "Room 412", sourceURL: URL(string: "https://hotel.example/stay?token=KEY1"))
+        let picture = Item(title: "The door code is 4471"), words = Item(title: "Booking")
+        booking.origin = .page
+        picture.imageURLString = Item.ownPicture
+        words.origin = .picture
+        XCTAssertEqual([message, booking, picture, words].map { $0.nameToEdit(sharingOn: false) }, ["The gate code is 4471", "Room 412", "", ""])
     }
 
     func testRenamingWithAnInviteKeepsNoSecret() throws {

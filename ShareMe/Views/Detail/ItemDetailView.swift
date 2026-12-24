@@ -219,7 +219,7 @@ struct ItemDetailView: View {
     }
 
     private func rename() {
-        draftTitle = item.needsName ? "" : item.nameToEdit
+        draftTitle = item.needsName ? "" : item.nameToEdit()
         editingTitle = true
     }
 
