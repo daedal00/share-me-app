@@ -12,10 +12,8 @@ final class ItemCollection {
     /// How it's shown, and what finishing something in it is called. Nil until one of them is chosen.
     var viewRaw: String?
     var doneWordRaw: String?
-    /// When it's for: an appointment, a party, the day they leave.
-    var date: Date?
-    /// Off when only the day matters. The date is then the start of that day.
-    var dateHasTime: Bool = false
+    /// When it's for, as written on a calendar (`WrittenDate`), so it's the same day after a flight. Change it with `setDate`.
+    var dateRaw: String?
     /// When its reminder comes, or came. Nil unless they asked for one.
     var remindAt: Date?
     /// Who it's with, or for, in the person's own words.
@@ -37,10 +35,15 @@ final class ItemCollection {
         set { (viewRaw, doneWordRaw) = (newValue.view.rawValue, newValue.doneWord.rawValue) }
     }
 
+    private var writtenDate: WrittenDate? { dateRaw.flatMap(WrittenDate.init) }
+
+    /// An appointment, a party, the day they leave. The start of the day if only the day matters.
+    var date: Date? { writtenDate?.date() }
+    var dateHasTime: Bool { writtenDate?.minutes != nil }
+
     /// A new date can lead Home again, even after "Not Now". Its reminder is a new one too.
     func setDate(_ date: Date?, hasTime: Bool = false, remindAt: Date? = nil) {
-        self.date = date.map { hasTime ? $0 : Calendar.current.startOfDay(for: $0) }
-        dateHasTime = date != nil && hasTime
+        dateRaw = date.map { WrittenDate($0, hasTime: hasTime).text }
         self.remindAt = date == nil ? nil : remindAt
         restingUntil = nil
     }

@@ -57,6 +57,15 @@ final class CollectionAlertsTests: XCTestCase {
         XCTAssertEqual(AppConfig.remindersDue, [])
     }
 
+    /// As if it had been set far away: the evening before is another moment here.
+    func testMovesToTheClockHere() async throws {
+        let here = try XCTUnwrap(nails.reminder(for: day(5), hasTime: false))
+        nails.setDate(day(5), remindAt: here.addingTimeInterval(3 * 3_600))
+        CollectionAlerts.refresh(in: library.context)
+        XCTAssertEqual(nails.remindAt, here)
+        XCTAssertEqual(AppConfig.remindersDue, [here])
+    }
+
     /// The only alert on its day.
     func testDailyPickMakesWay() async throws {
         CollectionAlerts.refresh(in: library.context)

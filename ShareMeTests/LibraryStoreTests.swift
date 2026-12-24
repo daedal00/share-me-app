@@ -137,7 +137,7 @@ final class LibraryStoreTests: XCTestCase {
 
     func testCollectionsKeepHowTheyAreShown() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let date = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let date = Date(timeIntervalSinceReferenceDate: 800_000_040) // on the minute, which is as exact as it's kept
         do {
             let container = try LibraryStore.open(at: url)
             let collection = ShareMe.ItemCollection(name: "Nails", style: CollectionStyle(.looks, .tried))
@@ -159,6 +159,7 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(collection.date, Calendar.current.startOfDay(for: date))
         XCTAssertFalse(collection.dateHasTime)
         XCTAssertNil(collection.remindAt, "it was for the other date")
+        XCTAssertEqual(collection.dateRaw, WrittenDate(date, hasTime: false).text, "a day, and not a moment")
     }
 
     private func makeDevelopmentLibrary(at url: URL) throws {
@@ -223,7 +224,7 @@ final class LibraryStoreTests: XCTestCase {
         ])
         XCTAssertEqual(fields("GroceryEntry"), ["createdAt", "id", "isChecked", "recipeID", "recipeTitle", "text"])
         XCTAssertEqual(fields("ItemCollection"), [
-            "companion", "createdAt", "date", "dateHasTime", "doneWordRaw", "id", "items", "name", "remindAt", "restingUntil", "stopOrder", "viewRaw",
+            "companion", "createdAt", "dateRaw", "doneWordRaw", "id", "items", "name", "remindAt", "restingUntil", "stopOrder", "viewRaw",
         ])
     }
 }

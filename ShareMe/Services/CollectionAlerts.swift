@@ -28,6 +28,7 @@ enum CollectionAlerts {
         defer { DailyAlerts.refresh(in: context) }
         guard let all = try? context.fetch(FetchDescriptor<ItemCollection>()) else { return }
         let now = AppConfig.now, calendar = Calendar.current
+        for collection in all { collection.moveReminder() }
         let coming = isOn ? all.filter { ($0.remindAt ?? .distantPast) > now } : []
         // One that came today still counts after its collection was changed or deleted.
         AppConfig.remindersDue = AppConfig.remindersDue.filter { $0 <= now && calendar.isDate($0, inSameDayAs: now) } + coming.compactMap(\.remindAt)
@@ -62,7 +63,7 @@ enum CollectionAlerts {
         content.categoryIdentifier = categoryID
         content.userInfo = [collectionKey: collection.id.uuidString]
         var parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: moment)
-        // The date is a moment too, and doesn't move when they travel.
+        // Stays this moment until the app is next opened, and `moveReminder` can tell whether it came already.
         parts.timeZone = Calendar.current.timeZone
         // Takes the place of the one there was.
         center.add(UNNotificationRequest(identifier: identifier(collection.id), content: content,
@@ -76,5 +77,13 @@ extension ItemCollection {
     func reminder(for date: Date, hasTime: Bool) -> Date? {
         if let remindAt, date == self.date, hasTime == dateHasTime { return remindAt }
         return CollectionDay.reminder(for: date, hasTime: hasTime, alertCameToday: CollectionAlerts.anotherCameToday, now: AppConfig.now)
+    }
+
+    /// Follows the clock wherever they are now.
+    @MainActor
+    fileprivate func moveReminder() {
+        guard let remindAt, let date else { return }
+        let moved = CollectionDay.reminder(remindAt, movedFor: date, hasTime: dateHasTime, alertCameToday: CollectionAlerts.anotherCameToday, now: AppConfig.now)
+        if moved != remindAt { self.remindAt = moved }
     }
 }
