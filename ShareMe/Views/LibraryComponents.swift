@@ -418,16 +418,18 @@ private struct ShareRowPicture: View {
 /// What was done, with a way back, in place of a confirmation for something that's easy to undo.
 struct UndoBanner: View {
     let text: String
+    var button = "Undo"
+    var identifier = "undoDelete"
     let undo: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
             Text(text).font(.subheadline).lineLimit(2)
             Spacer(minLength: 0)
-            Button("Undo", action: undo)
+            Button(button, action: undo)
                 .font(.subheadline.weight(.semibold))
                 .frame(minHeight: 44)
-                .accessibilityIdentifier("undoDelete")
+                .accessibilityIdentifier(identifier)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 4)

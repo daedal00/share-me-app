@@ -11,6 +11,8 @@ struct AddLinkSheet: View {
     @Environment(SavesImport.self) private var saves
     /// Where it goes, besides the library.
     var collection: ItemCollection?
+    /// Told what was saved, once the sheet is on its way out.
+    var onAdded: (Item) -> Void = { _ in }
     @State private var text = ""
     @State private var screenshot: PhotosPickerItem?
     @State private var readingScreenshot = false
@@ -108,7 +110,14 @@ struct AddLinkSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
                         // An invite is a key. Saved as a link, it would stay readable here.
-                        if sharing.open(text) || processor.add(ShareInput(text: text, origin: linkIsFromPicture ? .picture : nil), picture: picture?.data, to: collection, into: context) { dismiss() } else { problem = .unsaved }
+                        if sharing.open(text) {
+                            dismiss()
+                        } else if let item = processor.save(ShareInput(text: text, origin: linkIsFromPicture ? .picture : nil), picture: picture?.data, to: collection, into: context) {
+                            dismiss()
+                            onAdded(item)
+                        } else {
+                            problem = .unsaved
+                        }
                     }
                     .fontWeight(.semibold)
                     .disabled(!canSave)

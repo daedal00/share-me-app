@@ -299,6 +299,26 @@ final class ShareMeUITests: XCTestCase {
         snapshot("122-search-finds-it")
     }
 
+    /// In a long library the new save is out of sight, so a line says it's there, and opens it.
+    func testAddingSaysItWorked() {
+        launch("-seedSampleData")
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+        app.buttons["addButton"].tap()
+        let field = app.textFields["addLinkField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
+        field.typeText("Zebra crossing poster")
+        app.buttons["confirmAddButton"].tap()
+        let open = app.buttons["openAdded"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Saved'")).firstMatch.exists)
+        sleep(1)
+        snapshot("127-added")
+        open.tap()
+        XCTAssertTrue(app.buttons["Favorite"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Zebra'")).firstMatch.exists)
+    }
+
     /// The library search is measured on (`-messyLibrary`): captions, screenshot text and what's in pictures are all found.
     func testTheMessyLibrary() {
         launch("-messyLibrary", "-features", "instagramImport=off")
