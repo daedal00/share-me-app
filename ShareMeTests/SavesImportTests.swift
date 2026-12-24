@@ -102,13 +102,14 @@ final class SavesImportTests: XCTestCase {
         let running = Task { await imports.start(saves(count, in: ["Nails"]), in: context) }
         while (imports.job?.done ?? 0) < SavesImport.step { try await Task.sleep(for: .milliseconds(2)) }
         // As it was on disk halfway.
-        let halfway = try Data(contentsOf: file)
+        let halfway = try Data(contentsOf: file), words = try Data(contentsOf: list)
         imports.stop()
         await running.value
         XCTAssertLessThan(try library.items().count, count)
         XCTAssertEqual(imports.job?.isFinished, true, "stopped where it was")
 
         try halfway.write(to: file)
+        try words.write(to: list)
         let next = SavesImport(saver: library.saver, file: file)
         XCTAssertEqual(next.job?.isFinished, false)
         await next.resume(in: context)
@@ -304,11 +305,12 @@ final class SavesImportTests: XCTestCase {
         let many = saves(captioned: Array(repeating: "Chrome tips for short nails", count: count))
         let running = Task { await imports.start(many, in: context) }
         while (imports.job?.done ?? 0) < SavesImport.step { try await Task.sleep(for: .milliseconds(2)) }
-        let halfway = try Data(contentsOf: file)
+        let halfway = try Data(contentsOf: file), words = try Data(contentsOf: list)
         imports.stop()
         await running.value
         XCTAssertFalse(String(decoding: halfway, as: UTF8.self).contains("Chrome tips"), "not written again at every step")
         try halfway.write(to: file)
+        try words.write(to: list)
         await SavesImport(saver: library.saver, file: file).resume(in: context)
         XCTAssertEqual(try library.items().filter { $0.title == "Chrome tips for short nails" }.count, count)
     }
@@ -332,6 +334,48 @@ final class SavesImportTests: XCTestCase {
         await library.settle()
         await imports.undo(in: library.context)
         XCTAssertEqual(try library.items().compactMap { $0.sourceURL?.lastPathComponent }.sorted(), ["W0x", "W1x", "W2x", "W3x"])
+    }
+
+    // MARK: What stays on disk
+
+    private var list: URL { file.deletingPathExtension().appendingPathExtension("list.json") }
+    private var isListed: Bool { FileManager.default.fileExists(atPath: list.path) }
+
+    func testCaptionsLeaveTheDiskWhenTheImportIsDoneOrStopped() async throws {
+        await imports.start(saves(captioned: ["Chrome tips"]), in: library.context)
+        XCTAssertFalse(isListed, "done")
+
+        let context = library.context
+        let running = Task { await imports.start(saves(SavesImport.step * 3), in: context) }
+        while (imports.job?.done ?? 0) < SavesImport.step { try await Task.sleep(for: .milliseconds(2)) }
+        imports.stop()
+        await running.value
+        XCTAssertFalse(isListed, "stopped on the way")
+
+        library.disk.isFull = true
+        await imports.start(saves(5, in: ["Nails"]), in: context)
+        XCTAssertTrue(isListed, "still to come")
+        imports.stop()
+        XCTAssertFalse(isListed, "stopped while waiting")
+    }
+
+    func testCaptionsLeaveTheDiskWhenTheImportIsSwitchedOff() async throws {
+        library.disk.isFull = true
+        await imports.start(saves(5), in: library.context)
+        let next = SavesImport(saver: library.saver, file: file, isOn: { false })
+        XCTAssertFalse(isListed)
+        XCTAssertEqual(next.job?.isFinished, true)
+    }
+
+    func testAnOldListIsNotUsedForANewImport() async throws {
+        library.disk.isFull = true
+        await imports.start(saves(captioned: ["One import"]), in: library.context)
+        let old = try Data(contentsOf: list)
+        await imports.start(saves(captioned: ["The next one"]), in: library.context)
+        // As if the new list had never been written.
+        try old.write(to: list)
+        XCTAssertEqual(SavesImport(saver: library.saver, file: file).job?.isFinished, true)
+        XCTAssertFalse(isListed)
     }
 
     // MARK: Reading

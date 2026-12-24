@@ -44,6 +44,12 @@ final class SavesImport {
         var isFinished: Bool { done >= total }
     }
 
+    /// The saves still to come, and which import they belong to.
+    private struct Listed: Codable {
+        let job: UUID
+        let saves: [InstagramExport.Save]
+    }
+
     private(set) var isReading = false
     private(set) var found: Found?
     private(set) var job: Job?
@@ -59,9 +65,11 @@ final class SavesImport {
     @ObservationIgnored private let saver: LibrarySaver
     private var list: URL { file.deletingPathExtension().appendingPathExtension("list.json") }
     @ObservationIgnored private var stops = false
+    @ObservationIgnored private let isOn: @MainActor () -> Bool
 
-    init(saver: LibrarySaver, file: URL? = nil) {
+    init(saver: LibrarySaver, file: URL? = nil, isOn: @escaping @MainActor () -> Bool = { Features.isOn(.instagramImport) }) {
         self.saver = saver
+        self.isOn = isOn
         let folder = AppConfig.isUITesting ? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString) : URL.applicationSupportDirectory
         self.file = file ?? folder.appendingPathComponent("saves-import.json")
         job = Self.stored(Job.self, at: self.file)
@@ -69,7 +77,12 @@ final class SavesImport {
             try? FileManager.default.removeItem(at: list)
             return
         }
-        if job.saves.isEmpty { self.job?.saves = Self.stored([InstagramExport.Save].self, at: list) ?? [] }
+        // Switched off: what's in stays, and no captions wait on disk for it to come back.
+        guard isOn() else {
+            finish()
+            return
+        }
+        if job.saves.isEmpty, let listed = Self.stored(Listed.self, at: list), listed.job == job.id { self.job?.saves = listed.saves }
         // Without all that was to come, what's in is all there will be.
         if self.job?.saves.count != job.total { finish() }
     }
@@ -120,15 +133,16 @@ final class SavesImport {
     func start(_ saves: [InstagramExport.Save], in context: ModelContext) async {
         guard !isRunning, !isUndoing, !saves.isEmpty else { return }
         found = nil
-        job = Job(id: UUID(), saves: saves, total: saves.count)
-        store(saves, at: list)
+        let id = UUID()
+        job = Job(id: id, saves: saves, total: saves.count)
+        store(Listed(job: id, saves: saves), at: list)
         write()
         await run(in: context)
     }
 
     /// Goes on where it was when the app was closed.
     func resume(in context: ModelContext) async {
-        guard let job, !job.isFinished, !isUndoing, Features.isOn(.instagramImport) else { return }
+        guard let job, !job.isFinished, !isUndoing, isOn() else { return }
         await run(in: context)
     }
 
@@ -143,6 +157,8 @@ final class SavesImport {
         job?.total = done
         job?.saves = []
         write()
+        // Its captions aren't needed any more.
+        try? FileManager.default.removeItem(at: list)
     }
 
     private func run(in context: ModelContext) async {
