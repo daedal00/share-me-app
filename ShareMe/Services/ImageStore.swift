@@ -161,10 +161,15 @@ actor ImageStore {
     }
 
     nonisolated private func makeFolder() {
-        let files = FileManager.default
-        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        protectOlder()
+    }
+
+    /// Gives files from earlier versions the protection new ones get. There's only something to do the first time.
+    nonisolated func protectOlder() {
         #if !targetEnvironment(simulator)
-        // Older files get the same protection. The folder goes last: once it's done, so are they all.
+        let files = FileManager.default
+        // The folder goes last: once it's done, so are they all.
         let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
         guard (try? files.attributesOfItem(atPath: folder.path))?[.protectionKey] as? FileProtectionType != .complete,
               let old = try? files.contentsOfDirectory(atPath: folder.path) else { return }
