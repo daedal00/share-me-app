@@ -46,6 +46,23 @@ public struct SearchDocument: Sendable, Equatable {
     }
 }
 
+extension SearchDocument {
+    /// What someone might call this kind of thing though the post never does: nobody writes "food" under a recipe. It counts
+    /// for less than anything the save says itself.
+    fileprivate var everydayWords: String {
+        switch category {
+        case .recipe: return DinnerFit.isTreat(title) ? "food eat cook" : "food eat cook dinner"
+        case .place:
+            let symbols = Set(details.map { PlaceDetails(kind: $0).symbolName })
+            // Nothing says what it is. Most places people save are for eating.
+            if symbols.subtracting(["mappin"]).isEmpty { return "restaurant food eat" }
+            return symbols.isDisjoint(with: ["fork.knife", "cup.and.saucer.fill", "birthday.cake.fill", "mug.fill", "wineglass.fill"]) ? "" : "restaurant food eat"
+        case .product: return "buy"
+        case .trip, .idea: return ""
+        }
+    }
+}
+
 /// Search across a whole library, on the phone, while someone types. The best match comes first.
 ///
 /// Every word that was typed is looked up as it is, by its stem, by what it means in English, Spanish and Korean, as part
@@ -134,6 +151,9 @@ public struct SearchIndex: Sendable {
                 if document.isUnnamed { for idea in kinds + [id] { ideaSources[idea] = max(ideaSources[idea] ?? .kind, source) } }
             }
         }
+        // By meaning alone. As words they would also come up for "seafood" and "foot".
+        let everyday = SearchWords.split(document.everydayWords)
+        for id in SearchConcepts.shared.meanings(of: everyday, stems: everyday.map(SearchWords.stem)).joined() where ideas[id] == nil { ideas[id] = 0.35; ideaSources[id] = .kind }
         // "@pages.and.paws" is also typed as one word.
         let handle = SearchWords.split(document.author).joined()
         if !handle.isEmpty {
