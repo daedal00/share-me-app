@@ -125,7 +125,9 @@ final class SavesImport {
     }
 
     private func finish() {
-        job?.total = job?.done ?? 0
+        // Read first: reading `job` while writing into it stops the app.
+        let done = job?.done ?? 0
+        job?.total = done
         job?.saves = []
         write()
     }
