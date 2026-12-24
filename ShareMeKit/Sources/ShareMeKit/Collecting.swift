@@ -291,13 +291,15 @@ public enum CollectionDay {
         return reminder(for: date, hasTime: hasTime, alertCameToday: alertCameToday, now: now, calendar: calendar)
     }
 
-    /// "Tomorrow, 3 PM · 10 looks", as it reads when the reminder comes.
+    /// "Saturday, 3 PM · 10 looks". It names the day, because "Tomorrow" could be wrong by the time it comes: after a
+    /// flight, the same moment can be on another day.
     public static func reminderText(for date: Date, hasTime: Bool, at moment: Date, summary: String?, calendar: Calendar = .current, locale: Locale = .current) -> String {
-        [phrase(date, hasTime: hasTime, now: moment, calendar: calendar, locale: locale), summary].compactMap { $0 }.joined(separator: " · ")
+        [phrase(date, hasTime: hasTime, namesDay: true, now: moment, calendar: calendar, locale: locale), summary].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// "Tomorrow, 3 PM", "Saturday", "June 12".
-    public static func phrase(_ date: Date, hasTime: Bool, now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
+    /// - Parameter namesDay: never "Today" or "Tomorrow".
+    public static func phrase(_ date: Date, hasTime: Bool, namesDay: Bool = false, now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
         func text(_ template: String) -> String {
             let formatter = DateFormatter()
             formatter.calendar = calendar
@@ -309,9 +311,9 @@ public enum CollectionDay {
         let ahead = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
         let day: String
         switch ahead {
-        case 0: day = "Today"
-        case 1: day = "Tomorrow"
-        case 2..<7: day = text("EEEE")
+        case 0 where !namesDay: day = "Today"
+        case 1 where !namesDay: day = "Tomorrow"
+        case 0..<7: day = text("EEEE")
         default: day = text(calendar.isDate(date, equalTo: now, toGranularity: .year) ? "MMMMd" : "MMMMdyyyy")
         }
         guard hasTime else { return day }
