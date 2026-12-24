@@ -464,6 +464,42 @@ final class SharedOfferTests: XCTestCase {
         }
     }
 
+    /// A place on a public map, or a post on Reddit, is the same for anyone who opens it.
+    func testPublicMapAndRedditLinksSendThePagesWords() throws {
+        func part(_ link: String) throws -> SharedOffer.Part {
+            let item = ExtractionPipeline.parse(input: ShareInput(url: try XCTUnwrap(URL(string: link), link)),
+                                                metadata: LinkMetadata(title: "Blue Door Bakery", imageURL: URL(string: "https://i.ytimg.com/a.jpg")))
+            let offer = SharedOffer([SharedOffer.Save(id: UUID(), item: item, hasOwnName: false, hasOwnPicture: false, isDone: false)])
+            return try XCTUnwrap(offer.parts.first, link)
+        }
+        let place = "maps/place/Blue+Door+Bakery/@37.7763,-122.4233,17z/data=!3m1!4b1!4m6!3m5!1s0x808580a1b2c3d4e5:0x1a2b3c4d5e6f7a8b!8m2!3d37.77!4d-122.42!16s%2Fg%2F11abcdefgh"
+        let reddit = "r/food/comments/1abc2de/title_of_post/?share_id=AbCdEf123456789ghij"
+        for link in ["https://www.google.com/\(place)", "https://google.com/\(place)", "https://maps.google.com/\(place)",
+                     "https://www.google.com/\(place)?entry=ttu&g_ep=EgoyMDI2MTIxMC4wIKXMDSoASAFQAw%3D%3D", "https://maps.app.goo.gl/AbCdEf123456789xY?g_st=ic",
+                     "https://maps.apple.com/place?place-id=I7C250D2CDC364A9BQ7xPm2&q=Blue%20Door%20Bakery", "https://maps.apple.com/?auid=1234567890&ll=37.77,-122.42&q=Blue%20Door%20Bakery",
+                     "https://maps.apple/p/AbCdEf123456789xY", "https://www.reddit.com/\(reddit)", "https://reddit.com/\(reddit)", "https://old.reddit.com/\(reddit)"] {
+            let part = try part(link)
+            XCTAssertFalse(part.hasDoubtfulLink, link)
+            XCTAssertTrue(part.isWhole && !part.hasMore, link)
+            XCTAssertEqual(part.content.title, "Blue Door Bakery", link)
+            XCTAssertNotNil(part.content.imageURL, link)
+        }
+        // Where someone lives or is, what else is in the link, and hosts that only look like these.
+        for link in ["https://www.google.com/maps/place/Home/@37.7,-122.4,17z", "https://maps.google.com/?q=home", "https://maps.apple.com/?q=Home&ll=37.7,-122.4",
+                     "https://maps.apple.com/?ll=37.7,-122.4&q=My%20Location", "https://maps.google.com/?saddr=1+Elm+St&daddr=Pier+39", "https://maps.apple.com/?saddr=1+Elm+St&daddr=Pier+39",
+                     "https://www.google.com/maps/dir/1+Elm+St/Pier+39/@37.7,-122.4,14z", "https://maps.apple.com/directions?source=1+Elm+St&destination=Pier+39",
+                     "https://www.google.com/maps/location-sharing/live", "https://www.google.com/\(place)?token=KEY1", "https://www.google.com/\(place)?email=dana@mail.example",
+                     "https://maps.app.goo.gl/AbCdEf123456789xY?pin=4471", "https://maps.app.goo.gl/reset/AbCdEf123456789xY",
+                     "https://www.google.com.evil.example/\(place)", "https://evilgoogle.com/\(place)", "https://maps.app.goo.gl.evil.example/AbCdEf123456789xY",
+                     "https://maps.apple.com.evil.example/p/AbCdEf123456789xY", "https://www.reddit.com.evil.example/\(reddit)", "https://notreddit.com/\(reddit)",
+                     "https://www.reddit.com/\(reddit)&token=KEY1", "https://www.reddit.com/reset/abc?share_id=AbCdEf123456789ghij"] {
+            let part = try part(link)
+            XCTAssertTrue(part.hasDoubtfulLink && !part.isWhole, link)
+            XCTAssertNotEqual(part.content.title, "Blue Door Bakery", link)
+            XCTAssertNil(part.content.imageURL, link)
+        }
+    }
+
     /// What lets someone in never goes, and what a page needs stays.
     func testLinksAreCleaned() throws {
         func sent(_ link: String) throws -> URL? { SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: try XCTUnwrap(URL(string: link), link))).url }

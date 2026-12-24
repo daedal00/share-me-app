@@ -16,6 +16,12 @@ enum SharedLink {
     private static let doubtfulPaths: Set<String> = ["reset", "verify", "confirm", "confirmation", "token", "invite", "invitation", "magic", "login", "signin", "auth", "session", "unsubscribe",
                                                      "manage", "booking", "bookings", "reservation", "reservations", "order", "orders", "account", "ticket", "tickets", "invoice", "invoices"]
 
+    /// Only these exact hosts, so one that merely looks like them gets nothing.
+    private static let googleHosts: Set<String> = ["google.com", "www.google.com", "maps.google.com"], appleMapsHosts: Set<String> = ["maps.apple.com", "maps.apple"]
+    private static let redditHosts: Set<String> = ["reddit.com", "www.reddit.com", "old.reddit.com"]
+    /// A place or a destination by these names is where someone lives or is.
+    private static let ownPlaces: Set<String> = ["home", "my home", "work", "my location", "current location"]
+
     /// Nil if it can't be taken apart, because then nobody knows what's in it.
     static func cleaned(_ url: URL, depth: Int = 0) -> URL? {
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
@@ -73,6 +79,8 @@ enum SharedLink {
     static func isDoubtful(_ url: URL, depth: Int = 0) -> Bool {
         guard !PostIdentity.namesPost(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: ";", with: "&")
+        if isAboutSomeone(parts) { return true }
+        parts = withoutPublicIDs(parts)
         if isDoubtful(path: parts.path) || parts.fragment.map({ $0.contains("/") && isDoubtful(path: $0) }) == true { return true }
         for item in parts.queryItems ?? [] {
             let value = item.value ?? ""
@@ -81,6 +89,40 @@ enum SharedLink {
             if depth < 3, let link = URL(string: value), ShareInput.isWebLink(link), isDoubtful(link, depth: depth + 1) { return true }
         }
         return parts.fragment.map { looksRandom($0) || $0.contains("@") } ?? false
+    }
+
+    private static func isMap(_ parts: URLComponents) -> Bool {
+        let host = parts.host?.lowercased() ?? ""
+        return appleMapsHosts.contains(host) || host == "maps.google.com" || googleHosts.contains(host) && (parts.path == "/maps" || parts.path.hasPrefix("/maps/"))
+    }
+
+    /// A map link to someone's home, from where they are, or following them.
+    private static func isAboutSomeone(_ parts: URLComponents) -> Bool {
+        guard isMap(parts) else { return false }
+        let path = parts.path.split(separator: "/").map { $0.lowercased() }
+        let items = parts.queryItems ?? []
+        if path.contains(where: ["dir", "directions", "location-sharing"].contains) || items.contains(where: { $0.name.lowercased() == "saddr" }) { return true }
+        return (path + items.compactMap(\.value)).contains { ownPlaces.contains($0.replacingOccurrences(of: "+", with: " ").lowercased()) }
+    }
+
+    /// Without what a public map or Reddit writes into a link that looks random, but only names a place or says who shared a post.
+    private static func withoutPublicIDs(_ link: URLComponents) -> URLComponents {
+        var parts = link
+        let host = parts.host?.lowercased() ?? "", path = parts.path.split(separator: "/")
+        var names: Set<String> = []
+        if redditHosts.contains(host) { names = ["share_id"] }
+        if appleMapsHosts.contains(host) {
+            names = ["place-id", "auid"]
+            if path.count == 2 && path[0] == "p" { parts.path = "/" }
+        }
+        if host == "maps.app.goo.gl" && path.count == 1 { parts.path = "/" }
+        if isMap(parts) && googleHosts.contains(host) && path.starts(with: ["maps", "place"]) {
+            names = ["g_ep"]
+            // As it's written, because an encoded slash belongs to it.
+            parts.percentEncodedPath = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false).filter { !$0.hasPrefix("data=") }.joined(separator: "/")
+        }
+        if let items = parts.queryItems, !names.isEmpty { parts.queryItems = items.filter { !names.contains($0.name) } }
+        return parts
     }
 
     /// Whether the page was opened with a key, which may make what it says only this person's.
