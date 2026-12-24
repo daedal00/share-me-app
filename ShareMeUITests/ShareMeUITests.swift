@@ -631,7 +631,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["sharedPeople"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Tried it, you"].exists)
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        reveal(button(beginning: "Shared collection: Nails,"))
+        reveal(app.buttons["Shared collection: Nails"])
         XCTAssertFalse(button(beginning: "Collection: Nails").exists)
     }
 
@@ -1447,7 +1447,7 @@ final class ShareMeUITests: XCTestCase {
         let bridge = button(beginning: "3. Bixby Bridge")
         revealInItem(bridge)
         bridge.tap()
-        XCTAssertTrue(app.buttons["sharedDone"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.switches["sharedDone"].waitForExistence(timeout: 5))
         shoot("73-shared-save")
         app.buttons["More"].firstMatch.tap()
         let report = app.buttons["Report…"]
