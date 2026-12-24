@@ -226,6 +226,31 @@ final class SharedRealServerTests: XCTestCase {
         XCTAssertEqual(entry.access.keyNumber, 2, "once")
     }
 
+    func testLostPhones() async throws {
+        let ana = phone(), id = try await ana.client.start(name: "Secret dinners", myName: "Anastasia", on: server.url)
+        try await ana.add("Lemon orzo", to: id)
+        try await ana.client.sync(id)
+        let ben = try await join("Benedict", ana, id), cara = try await join("Cara", ana, id)
+
+        // Ben's: a new invite for his new phone, and the old one is removed.
+        let old = try await ben.phone.entry(ben.id).access.me.id, new = try await join("Benedict", ana, id)
+        try await ana.syncLater(id, 90)
+        try await ana.client.remove(ana.client.planRemoval(of: [old], from: id), from: id)
+        var titles = try await settle([(ana, id), new, cara])
+        XCTAssertEqual(titles, ["Lemon orzo false"])
+        await assertFails(.removed) { try await ben.phone.syncLater(ben.id, 90) }
+
+        // Ana's: Cara starts her own and invites Ben to it.
+        let own = try await cara.phone.client.startOwn(from: cara.id, on: server.url)
+        let invite = try await cara.phone.client.invite(to: own).invite
+        let bens = try await new.phone.client.join(invite, myName: "Benedict", on: server.url)
+        try await new.phone.add("Tacos", to: bens)
+        titles = try await settle([(new.phone, bens), (cara.phone, own)])
+        XCTAssertEqual(Set(titles), ["Lemon orzo false", "Tacos false"])
+        titles = try await settle([(ana, id), new, cara])
+        XCTAssertEqual(titles, ["Lemon orzo false"], "the old one goes on")
+    }
+
     /// With sharing off the routes aren't there, and that changes nothing here.
     func testSharingSwitchedOff() async throws {
         let ana = phone(), id = try await ana.client.start(name: "Secret dinners", myName: "Anastasia", on: server.url)

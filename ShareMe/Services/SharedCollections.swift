@@ -19,6 +19,18 @@ final class SharedCollections {
     /// Where new ones are started. Each stays on the server it was started on.
     static var server: URL? { ServerClient.baseURL }
 
+    /// Anyone's own collection from what they have of a shared one, for when its owner is gone.
+    func startOwn(from id: UUID) async throws -> UUID {
+        guard let server = Self.server else { throw ServerClient.Failure.notConfigured }
+        return try await client.startOwn(from: id, on: server)
+    }
+
+    /// The same for one that came back with a backup, without its keys.
+    func startOwn(fromWithoutKeys id: SharedID, myName: String) async throws -> UUID {
+        guard let server = Self.server else { throw ServerClient.Failure.notConfigured }
+        return try await client.startOwn(fromWithoutKeys: id, myName: myName, on: server)
+    }
+
     /// Only the App Store proof, without the one for Pro, and only to the server it's meant for.
     private static func proof(for server: URL, store: ProStore) async throws -> [String: String] {
         if server == AppConfig.ownServerURL { return AppConfig.ownServerToken.map { ["Authorization": "Bearer \($0)"] } ?? [:] }

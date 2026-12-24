@@ -203,6 +203,12 @@ public actor SharedClient {
         if entry.pass.goodbye?.isOver ?? true { try drop(id) }
     }
 
+    /// One the server hasn't heard of.
+    func discard(_ id: UUID) throws {
+        if let collection = entries[id]?.collection { try store.remove(collection) }
+        try drop(id)
+    }
+
     private func drop(_ id: UUID) throws {
         try secrets.set(nil, for: id.uuidString)
         entries[id] = nil
