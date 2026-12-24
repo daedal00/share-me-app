@@ -10,6 +10,8 @@ final class SharedServer {
         var slots: [String: SharedNumbered] = [:]
         var counts: [SharedID: [SharedID: Int]] = [:]
         var members: Set<SharedID>
+        /// In, but left out of the list.
+        var unlisted: Set<SharedID> = []
         var keys: [SharedID: Data] = [:]
         /// After a restore nobody writes until the owner's phone has said which keys are the latest.
         var isWaiting = false
@@ -58,7 +60,7 @@ final class SharedServer {
         let last = hasMore ? changes.last?.number ?? after : max(state.last, after)
         if shuffled { changes.shuffle() }
         return Reply(run: state.run, keyNumber: state.keyNumber, keys: state.keys[member], after: after, last: last, hasMore: hasMore, isFull: isFull,
-                     isWaiting: state.isWaiting, needsKeys: state.needsKeys && member == owner ? true : nil, members: Array(state.members), changes: changes)
+                     isWaiting: state.isWaiting, needsKeys: state.needsKeys && member == owner ? true : nil, members: Array(state.members.subtracting(state.unlisted)), changes: changes)
     }
 
     /// Stops at the first record it won't take, so nothing later hides that it's missing. With a wrong key it takes none.

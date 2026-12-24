@@ -614,6 +614,24 @@ final class SharedClientTests: XCTestCase {
         _ = try await ana.client.invite(to: id)
     }
 
+    /// Whoever the server lists, the owner is in. Leaving them out is no reason for new keys.
+    func testAServerThatLeavesOutTheOwner() async throws {
+        let (ana, id, others) = try await shared("Ben")
+        let collection = try await collection(ana, id), owner = try await ana.entry(id).access.me.id, ben = try await person(others[0].phone, others[0].id)
+        await routes.with(collection) { $0.state.unlisted = [owner] }
+        for _ in 0..<20 { try await ana.syncLater(id, 60) }
+        var entry = try await ana.entry(id)
+        XCTAssertEqual(entry.access.keyNumber, 1)
+        for _ in 0..<20 {
+            await routes.with(collection) { $0.state.needsKeys = true }
+            try await ana.syncLater(id, 60)
+        }
+        entry = try await ana.entry(id)
+        XCTAssertEqual(entry.access.keyNumber, 1 + SharedClient.askedKeyChangesPerDay)
+        XCTAssertEqual(entry.problem, .newKeysLate)
+        XCTAssertEqual(Set(entry.collection.members(for: entry.access).map(\.id)), [owner, ben], "and everyone is still in")
+    }
+
     /// Somebody writes at just the wrong moment.
     func testNewKeysThatArePutOff() async throws {
         let (ana, id, others) = try await shared("Ben", "Zoe")

@@ -75,7 +75,7 @@ extension SharedClient {
     private func goes(_ people: Set<SharedID>, _ entry: Entry) -> Set<SharedID> {
         let access = entry.pass.access
         let present = entry.collection?.present(access) ?? []
-        return people.union(access.pending?.departed.keys.map { $0 } ?? []).union(present.subtracting(entry.members)).union(entry.members.subtracting(present))
+        return people.union(access.pending?.departed.keys.map { $0 } ?? []).union(present.symmetricDifference(entry.members)).subtracting([access.me.id])
     }
 
     func pause(_ id: UUID, _ person: SharedID) async throws {

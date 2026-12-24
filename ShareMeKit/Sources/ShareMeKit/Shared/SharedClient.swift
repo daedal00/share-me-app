@@ -695,7 +695,8 @@ extension SharedClient.Entry {
     /// This phone sees for itself that new keys are needed.
     var misses: Bool {
         guard let collection else { return false }
-        return pass.access.pending != nil || !collection.present(pass.access).isSubset(of: members)
+        // This person is always in their own collection, whoever the server lists.
+        return pass.access.pending != nil || !collection.present(pass.access).subtracting([pass.access.me.id]).isSubset(of: members)
     }
 
     var problem: SharedEntry.Problem? {
