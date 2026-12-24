@@ -10,7 +10,7 @@ enum ScreenshotReader {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
-        return await FirstAnswer.within(limit, orElse: { request.cancel() }) {
+        return await FirstAnswer<String>.within(limit, orElse: { request.cancel() }) {
             // Small enough for a share sheet's memory, and still easy to read.
             guard let image = PictureLoader.thumbnail(of: data, maximumPixels: 2400) else { return nil }
             guard (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil else { return nil }
@@ -25,18 +25,19 @@ enum ScreenshotReader {
 }
 
 /// Work that blocks its thread and can't be relied on to end, such as a system service that has to load first.
-final class FirstAnswer: @unchecked Sendable {
+final class FirstAnswer<Value>: @unchecked Sendable {
     private let lock = NSLock()
-    private var continuation: CheckedContinuation<String?, Never>?
+    private var continuation: CheckedContinuation<Value?, Never>?
 
-    private init(_ continuation: CheckedContinuation<String?, Never>) { self.continuation = continuation }
+    private init(_ continuation: CheckedContinuation<Value?, Never>) { self.continuation = continuation }
 
     /// What `work` returns, or nil after `limit` seconds. `giveUp` runs only then. Whatever `work` says later is ignored.
-    static func within(_ limit: TimeInterval, orElse giveUp: @escaping () -> Void, _ work: @escaping () -> String?) async -> String? {
+    static func within(_ limit: TimeInterval, qos: DispatchQoS.QoSClass = .userInitiated, orElse giveUp: @escaping () -> Void,
+                       _ work: @escaping () -> Value?) async -> Value? {
         await withCheckedContinuation { continuation in
             let answer = FirstAnswer(continuation)
-            DispatchQueue.global(qos: .userInitiated).async { answer.give(work()) }
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + limit) {
+            DispatchQueue.global(qos: qos).async { answer.give(work()) }
+            DispatchQueue.global(qos: qos).asyncAfter(deadline: .now() + limit) {
                 if answer.give(nil) { giveUp() }
             }
         }
@@ -44,12 +45,12 @@ final class FirstAnswer: @unchecked Sendable {
 
     /// False if there was an answer before.
     @discardableResult
-    private func give(_ text: String?) -> Bool {
+    private func give(_ value: Value?) -> Bool {
         lock.lock()
         let waiting = continuation
         continuation = nil
         lock.unlock()
-        waiting?.resume(returning: text)
+        waiting?.resume(returning: value)
         return waiting != nil
     }
 }
