@@ -97,8 +97,39 @@ final class ShareModelTests: XCTestCase {
         let inbox = SharedInbox.forAppGroup(nil)
         let model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web))
         await model.save(input)
-        XCTAssertEqual(model.phase, .unsaved)
+        XCTAssertEqual(model.phase, .unsaved(.noInbox))
         inbox.entries().forEach { inbox.remove($0.id) }
+    }
+
+    // MARK: A save that fails
+
+    /// The inbox's folder is a file here, so nothing can be written to it until that's gone.
+    func testTryAgainReallyTriesAgain() async throws {
+        for provider in [NSItemProvider(item: "Lemon bars" as NSString, typeIdentifier: "public.plain-text"), photoProvider()] {
+            try Data().write(to: inbox.directory)
+            let model = model
+            await model.start(with: [item(provider)])
+            XCTAssertEqual(model.phase, .unsaved(.other))
+            await model.tryAgain()
+            XCTAssertEqual(model.phase, .unsaved(.other), "it still can’t be written")
+            try FileManager.default.removeItem(at: inbox.directory)
+            await model.tryAgain()
+            XCTAssertEqual(model.phase, .saved)
+            XCTAssertEqual(inbox.entries().count, 1)
+            try FileManager.default.removeItem(at: inbox.directory)
+        }
+    }
+
+    /// The system copies a picture before handing it over, which a full phone can't do. There was something to save.
+    func testPictureThatCannotBeHandedOverIsNotNothing() async {
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: "public.jpeg", visibility: .all) { done in
+            done(nil, CocoaError(.fileWriteOutOfSpace))
+            return nil
+        }
+        let model = model
+        await model.start(with: [item(provider)])
+        XCTAssertEqual(model.phase, .unsaved(.full))
     }
 
     // MARK: Pictures

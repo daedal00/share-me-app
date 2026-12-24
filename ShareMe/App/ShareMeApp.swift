@@ -190,7 +190,16 @@ enum SharePreview {
             Task { await model.save(ShareInput(url: URL(string: "https://www.instagram.com/reel/C5three/"))) }
             return model
         }
+        #if DEBUG
+        if AppConfig.hasArgument("-shareFails") { return failing() }
+        #endif
         let model = ShareModel()
+        // A full phone can't be arranged, so this only shows what it says.
+        if AppConfig.hasArgument("-phoneFull") {
+            model.phase = .unsaved(.full)
+            model.onCancel = {}
+            return model
+        }
         model.preview = SampleData.items.first { $0.category == .idea }
         if AppConfig.hasArgument("-showcase") { model.preview?.imageURL = URL(string: "sample:nails") }
         model.category = model.preview?.category
@@ -200,6 +209,20 @@ enum SharePreview {
         model.onCancel = {}
         return model
     }
+
+    #if DEBUG
+    /// The inbox's folder is a file, so saving really fails.
+    @MainActor
+    private static func failing() -> ShareModel {
+        let blocked = FileManager.default.temporaryDirectory.appendingPathComponent("blocked-inbox")
+        try? Data().write(to: blocked)
+        let model = ShareModel(inbox: SharedInbox(directory: blocked), pipeline: ExtractionPipeline(fetcher: nil))
+        let text = NSExtensionItem()
+        text.attachments = [NSItemProvider(item: "Lemon bars" as NSString, typeIdentifier: "public.plain-text")]
+        Task { await model.start(with: [text]) }
+        return model
+    }
+    #endif
 }
 
 extension ShareModel: Identifiable {

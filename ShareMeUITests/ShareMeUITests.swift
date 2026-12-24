@@ -130,6 +130,28 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    /// A save that fails says why, never that there was nothing to save.
+    func testAFailedShareSaysWhyAndOffersAnotherTry() {
+        for (mode, size) in [("light", [String]()), ("large", Self.largestText)] {
+            for (argument, shot) in [("-shareFails", "122-share-unwritable"), ("-phoneFull", "123-share-phone-full")] {
+                app.launchArguments = ["-uiTesting", "-previewShareSheet", argument] + size
+                app.launch()
+                XCTAssertTrue(app.staticTexts["Couldn’t Save"].waitForExistence(timeout: 5))
+                XCTAssertFalse(app.staticTexts["Nothing to Save"].exists)
+                let again = app.buttons["Try Again"]
+                XCTAssertTrue(again.waitForExistence(timeout: 3))
+                sleep(1)
+                snapshot("\(shot)-\(mode)")
+                for _ in 0..<3 where !again.isHittable { app.swipeUp() }
+                XCTAssertTrue(again.isHittable)
+                if argument == "-shareFails" {
+                    again.tap()
+                    XCTAssertTrue(app.staticTexts["Couldn’t Save"].waitForExistence(timeout: 5), "it still can’t be written")
+                }
+            }
+        }
+    }
+
     private func shareOnlyALink(_ arguments: String...) -> XCUIElement {
         app.launchArguments = ["-uiTesting", "-previewShareSheet", "-onlyALink"] + arguments
         app.launch()

@@ -23,8 +23,8 @@ struct ShareSheetView: View {
             Group {
                 if model.phase == .failed {
                     problem("Nothing to Save", "\(AppInfo.name) couldn’t find a link, text or a picture it can open in what was shared.")
-                } else if model.phase == .unsaved {
-                    problem("Couldn’t Save", "\(AppInfo.name) can’t receive shares right now. Open \(AppInfo.name) and add it there instead.")
+                } else if case .unsaved(let reason) = model.phase {
+                    problem("Couldn’t Save", why(reason), canTryAgain: reason != .noInbox)
                 } else {
                     sheet
                 }
@@ -49,8 +49,24 @@ struct ShareSheetView: View {
         }
     }
 
-    private func problem(_ title: String, _ message: String) -> some View {
-        ContentUnavailableView(title, systemImage: "exclamationmark.triangle", description: Text(message))
+    private func why(_ reason: ShareModel.Unsaved) -> String {
+        switch reason {
+        case .noInbox: return "\(AppInfo.name) can’t receive shares right now. Open \(AppInfo.name) and add it there instead."
+        case .full: return "Your iPhone is full. Free up some space, then try again."
+        case .other: return "\(AppInfo.name) couldn’t write it to your iPhone. Unlock your iPhone if it’s locked, then try again."
+        }
+    }
+
+    private func problem(_ title: String, _ message: String, canTryAgain: Bool = false) -> some View {
+        ContentUnavailableView {
+            Label(title, systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(message)
+        } actions: {
+            if canTryAgain {
+                Button("Try Again") { Task { await model.tryAgain() } }.buttonStyle(ActionButtonStyle(kind: .main, fills: false))
+            }
+        }
             .navigationTitle(AppInfo.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { model.cancel() } } }
