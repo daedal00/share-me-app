@@ -197,6 +197,28 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["No name yet, 29"].waitForExistence(timeout: 5))
     }
 
+    /// A search that comes up empty says how many saves have no name, and offers to look through them.
+    func testASearchThatMissesOffersTheSavesWithoutAName() {
+        launch("-sampleLinks")
+        app.buttons["searchButton"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("chrome nails")
+        let look = app.buttons["lookThrough"]
+        XCTAssertTrue(look.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["30 saves have no name yet"].exists)
+        sleep(1)
+        snapshot("121-search-offers")
+        look.tap()
+        let field = app.textFields["nameField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["1 of 8"].exists)
+        field.tap()
+        field.typeText("Chrome nails\n")
+        app.navigationBars["2 of 8"].buttons["Done"].tap()
+    }
+
     func testDarkModeLibrary() {
         launch(seeded: true, dark: true)
         XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))

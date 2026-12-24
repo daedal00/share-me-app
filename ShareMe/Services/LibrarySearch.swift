@@ -20,10 +20,22 @@ final class LibrarySearch {
 
     /// The items that fit, best first, compared only with each other. All of them for nothing.
     func results(for query: String, in items: [Item]) -> [Item] {
-        guard !query.isEmpty else { return items }
-        guard let index else { return items.filter { $0.searchableText.localizedCaseInsensitiveContains(query) } }
+        find(query, in: items).items
+    }
+
+    /// The same, and whether it may have missed. Not known until the library has been read.
+    func find(_ query: String, in items: [Item]) -> (items: [Item], isWeak: Bool) {
+        guard !query.isEmpty else { return (items, false) }
+        guard let index else { return (items.filter { $0.searchableText.localizedCaseInsensitiveContains(query) }, false) }
         let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return index.search(query, among: Set(byID.keys)).compactMap { byID[$0] }
+        let found = index.find(query, among: Set(byID.keys))
+        return (found.ids.compactMap { byID[$0] }, found.isWeak)
+    }
+
+    /// Saves a search can't know, because they have no name. With a date in the search, those from around then.
+    static func unnamed(in items: [Item], around query: String) -> [Item] {
+        let isAround = SearchIndex.savedAround(query)
+        return items.filter { $0.needsName && isAround?([$0.createdAt, $0.firstSavedAt].compactMap { $0 }) != false }
     }
 
     /// Takes in what changed. Called whenever the search page appears, and when what it lists changes.

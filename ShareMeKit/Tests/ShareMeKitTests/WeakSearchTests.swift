@@ -1,0 +1,36 @@
+import XCTest
+@testable import ShareMeKit
+
+/// When a search says it may have missed, and which saves a date in it is about. All of them are invented.
+final class WeakSearchTests: XCTestCase {
+    private var calendar = Calendar(identifier: .gregorian)
+    private let now = Date(timeIntervalSince1970: 1_750_000_000) // 15 June 2025
+
+    private func document(_ title: String) -> SearchDocument {
+        SearchDocument(id: UUID(), category: .idea, title: title, dates: [now])
+    }
+
+    func testWeakWhenNothingHasEveryWord() {
+        let index = SearchIndex([document("Chrome nails"), document("Green sofa")])
+        XCTAssertFalse(index.find("chrome nails", now: now, calendar: calendar).isWeak)
+        XCTAssertFalse(index.find("sofa", now: now, calendar: calendar).isWeak)
+        let some = index.find("chrome sofa", now: now, calendar: calendar)
+        XCTAssertFalse(some.ids.isEmpty)
+        XCTAssertTrue(some.isWeak, "each save has only one of the words")
+        let none = index.find("waffle iron", now: now, calendar: calendar)
+        XCTAssertEqual(none.ids, [])
+        XCTAssertTrue(none.isWeak)
+        XCTAssertFalse(index.find("", now: now, calendar: calendar).isWeak)
+        XCTAssertEqual(index.search("chrome sofa", now: now, calendar: calendar), some.ids)
+    }
+
+    func testADateInTheSearchPicksWhatWasSavedAroundThen() throws {
+        func date(_ month: Int, _ day: Int) -> Date { calendar.date(from: DateComponents(year: 2025, month: month, day: day))! }
+        XCTAssertNil(SearchIndex.savedAround("chrome nails", now: now, calendar: calendar))
+        let isAround = try XCTUnwrap(SearchIndex.savedAround("chrome nails last month", now: now, calendar: calendar))
+        XCTAssertTrue(isAround([date(5, 20)]))
+        XCTAssertTrue(isAround([date(6, 2)]), "nobody remembers dates well")
+        XCTAssertFalse(isAround([date(3, 1)]))
+        XCTAssertTrue(isAround([date(3, 1), date(5, 20)]), "saved again then")
+    }
+}
