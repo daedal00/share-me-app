@@ -466,9 +466,6 @@ final class ShareMeUITests: XCTestCase {
         snapshot("64-collection")
         app.buttons["Collection Options"].tap()
         app.buttons["Delete Collection"].tap()
-        let confirm = app.buttons.matching(identifier: "Delete Collection").firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
-        confirm.tap()
         XCTAssertTrue(chip.waitForNonExistence(timeout: 5))
         reveal(button(beginning: "Recipe:")) // deleting a collection keeps what was in it
     }
@@ -642,15 +639,35 @@ final class ShareMeUITests: XCTestCase {
         card.tap()
         let yuna = button(beginning: "Yuna, want it")
         XCTAssertTrue(yuna.waitForExistence(timeout: 5))
-        yuna.tap()
+        app.buttons["Have It: Yuna"].tap()
         XCTAssertTrue(button(beginning: "Yuna, Have").waitForExistence(timeout: 3))
         app.buttons["Collection Options"].tap()
         app.buttons["Delete Collection"].tap()
-        let confirm = app.buttons.matching(identifier: "Delete Collection").firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
-        confirm.tap()
         XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
         XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+        app.buttons["undoDelete"].tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+    }
+
+    func testCardsOpenAndAreTickedApart() {
+        launch("-seedSampleData", "-sampleCollections")
+        let collection = button(beginning: "Collection: K-pop")
+        reveal(collection)
+        collection.tap()
+        let yuna = button(beginning: "Yuna, want it")
+        XCTAssertTrue(yuna.waitForExistence(timeout: 5))
+        yuna.tap()
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 5), "a card opens")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(yuna.waitForExistence(timeout: 5), "and isn't ticked by it")
+
+        // Everything at once, and back again.
+        app.buttons["Collection Options"].tap()
+        button(beginning: "Mark All as").tap()
+        XCTAssertTrue(button(beginning: "Yuna, Have").waitForExistence(timeout: 3))
+        app.buttons["undoDelete"].tap()
+        XCTAssertTrue(yuna.waitForExistence(timeout: 3))
+        XCTAssertTrue(button(beginning: "Haru, Have").exists, "the ones ticked before stay")
     }
 
     // MARK: Coming back to saves

@@ -376,14 +376,14 @@ private struct ShareRowPicture: View {
     }
 }
 
-/// "Deleted" with a way back, in place of a confirmation for something that's easy to undo.
+/// What was done, with a way back, in place of a confirmation for something that's easy to undo.
 struct UndoBanner: View {
-    let title: String
+    let text: String
     let undo: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            Text("Deleted “\(title)”").font(.subheadline).lineLimit(1)
+            Text(text).font(.subheadline).lineLimit(2)
             Spacer(minLength: 0)
             Button("Undo", action: undo)
                 .font(.subheadline.weight(.semibold))

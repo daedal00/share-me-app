@@ -70,6 +70,7 @@
 		6D918F5DDDDA2EE6BDFCB520 /* Sample-pier.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 7943735495841FFA0524F5BE /* Sample-pier.jpg */; };
 		6F9648B7A61B87DDDEAD24C1 /* AddCaptionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92BD09D9603D5F126AA46553 /* AddCaptionCard.swift */; };
 		73415C919177479F64764DB9 /* Sample-card-haru.jpg in Resources */ = {isa = PBXBuildFile; fileRef = F6A16DCDE877C85DD3873A22 /* Sample-card-haru.jpg */; };
+		73E3A520F3D7446A88A6EAD6 /* CollectionTicksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC1F87DABAE632B90946C3D5 /* CollectionTicksTests.swift */; };
 		752215BF3899277611747E38 /* ClockStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C432D789F3E2615EDFC0385 /* ClockStyle.swift */; };
 		75EDD622035F4E71B4820E6C /* Sample-card-taeo.jpg in Resources */ = {isa = PBXBuildFile; fileRef = F5A7BAFE9FDD18236F5C533F /* Sample-card-taeo.jpg */; };
 		79691ED7ED57A4342665C25C /* LibraryStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDBB0CF3D6CE9A22A74277D2 /* LibraryStoreTests.swift */; };
@@ -291,6 +292,7 @@
 		D8D4B72F91AC72EAA4C95333 /* Sample-nail-daisy.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-nail-daisy.jpg"; sourceTree = "<group>"; };
 		D9EE7EC688FEF630D4DDB6B5 /* LibrarySaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySaver.swift; sourceTree = "<group>"; };
 		DB1750A26C0EAC67F124614E /* LibraryUnavailableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryUnavailableView.swift; sourceTree = "<group>"; };
+		DC1F87DABAE632B90946C3D5 /* CollectionTicksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionTicksTests.swift; sourceTree = "<group>"; };
 		E394FF6E5EE63082C0018180 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		E59DFA619447CB3AC067D3A2 /* Sample-nail-check.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-nail-check.jpg"; sourceTree = "<group>"; };
 		E691F9D8CEC6307A34CC8BBB /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
@@ -605,6 +607,7 @@
 			isa = PBXGroup;
 			children = (
 				CB3C75ADE14E299C3D1E2AA9 /* CollectionAlertsTests.swift */,
+				DC1F87DABAE632B90946C3D5 /* CollectionTicksTests.swift */,
 				B87180D8AFDA6FDC0540E380 /* DailyAlertsTests.swift */,
 				BD211C057F493E2A08D2A997 /* InboxProcessorTests.swift */,
 				BDBB0CF3D6CE9A22A74277D2 /* LibraryStoreTests.swift */,
@@ -920,6 +923,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				6266526C330ACAEC95F24CDB /* CollectionAlertsTests.swift in Sources */,
+				73E3A520F3D7446A88A6EAD6 /* CollectionTicksTests.swift in Sources */,
 				20E104161A0F390139110214 /* DailyAlertsTests.swift in Sources */,
 				6173B7F5F7D1C0C9239DD33D /* InboxProcessorTests.swift in Sources */,
 				79691ED7ED57A4342665C25C /* LibraryStoreTests.swift in Sources */,

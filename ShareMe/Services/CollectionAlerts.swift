@@ -29,7 +29,7 @@ enum CollectionAlerts {
         guard let all = try? context.fetch(FetchDescriptor<ItemCollection>()) else { return }
         let now = AppConfig.now, calendar = Calendar.current
         for collection in all { collection.moveReminder() }
-        let coming = isOn ? all.filter { ($0.remindAt ?? .distantPast) > now } : []
+        let coming = isOn ? all.filter { $0.id != UndoableDelete.pendingCollectionID && ($0.remindAt ?? .distantPast) > now } : []
         // One that came today still counts after its collection was changed or deleted.
         AppConfig.remindersDue = AppConfig.remindersDue.filter { $0 <= now && calendar.isDate($0, inSameDayAs: now) } + coming.compactMap(\.remindAt)
         guard !AppConfig.isUITesting else { return }

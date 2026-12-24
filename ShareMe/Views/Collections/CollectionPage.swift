@@ -49,7 +49,6 @@ struct CollectionPage: View {
     let opening: CollectionOpening
     /// The back button's color, which has to suit what's behind it.
     @Binding var backTint: Color?
-    let onDelete: () -> Void
 
     @State private var screen = Viewport()
     @State private var heroIsPast = false
@@ -62,13 +61,11 @@ struct CollectionPage: View {
     @State private var hasShownLooks = false
     @State private var renaming = false
     @State private var draft = ""
-    @State private var confirmingDelete = false
 
-    init(collection: ItemCollection, library: [Item], opening: CollectionOpening, backTint: Binding<Color?>, onDelete: @escaping () -> Void) {
+    init(collection: ItemCollection, library: [Item], opening: CollectionOpening, backTint: Binding<Color?>) {
         self.collection = collection
         self.library = library
         self.opening = opening
-        self.onDelete = onDelete
         _backTint = backTint
         _isStarting = State(initialValue: opening == .starting)
     }
@@ -127,11 +124,6 @@ struct CollectionPage: View {
                     let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !name.isEmpty { collection.name = name }
                 }
-            }
-            .confirmationDialog("Delete “\(collection.name)”?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                Button("Delete Collection", role: .destructive, action: onDelete)
-            } message: {
-                Text("Everything in it stays in your library.")
             }
             .sensoryFeedback(.success, trigger: isAdding) { was, isRunning in was && !isRunning }
     }
@@ -251,8 +243,8 @@ struct CollectionPage: View {
 
     private func bottom(_ saves: [Item], _ stops: [Stop]) -> some View {
         VStack(spacing: 0) {
-            if let pending = undoableDelete.pending {
-                UndoBanner(title: pending.title) { undoableDelete.undo() }
+            if let text = undoableDelete.text {
+                UndoBanner(text: text) { undoableDelete.undo() }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             ActionBar {
@@ -276,7 +268,7 @@ struct CollectionPage: View {
                 }
             }
         }
-        .animation(reduceMotion ? Feel.calm : .snappy, value: undoableDelete.pending?.id)
+        .animation(reduceMotion ? Feel.calm : .snappy, value: undoableDelete.text)
     }
 
     private var besideMain: ActionButtonStyle { ActionButtonStyle(kind: .quiet, fills: false) }
@@ -375,7 +367,8 @@ struct CollectionPage: View {
             Label("Rename", systemImage: "pencil")
         }
         Divider()
-        Button(role: .destructive) { confirmingDelete = true } label: { Label("Delete Collection", systemImage: "trash") }
+        // LibraryView closes its page.
+        Button(role: .destructive) { undoableDelete.delete(collection, in: context) } label: { Label("Delete Collection", systemImage: "trash") }
     }
 
     // MARK: Actions
@@ -387,8 +380,12 @@ struct CollectionPage: View {
 
     /// Quicker than one at a time, when all of them were just added.
     private func haveAll() {
-        withAnimation(reduceMotion ? Feel.calm : .snappy) {
-            for item in collection.saves(without: undoableDelete.pending?.id) where !item.isDone(in: collection) { item.markDone(true, in: collection) }
+        let wanted = collection.saves(without: undoableDelete.pending?.id).filter { !$0.isDone(in: collection) }
+        let before = wanted.map { (item: $0, ticks: $0.ticks) }
+        withAnimation(reduceMotion ? Feel.calm : .snappy) { for item in wanted { item.markDone(true, in: collection) } }
+        undoableDelete.offer("Marked \(wanted.count) as \(style.doneWord.label)", in: context) { [collection] in
+            // Not one that was changed again since.
+            for (item, ticks) in before where !item.isDeleted && item.modelContext != nil && item.isDone(in: collection) { item.ticks = ticks }
         }
     }
 
