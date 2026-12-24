@@ -134,8 +134,7 @@ extension SharedInvite {
 
     /// Where links that open the app begin, for a domain like `share.example.com`. Nil if it's anything more or less than that.
     public static func site(domain: String?) -> URL? {
-        guard let domain, domain.contains("."), domain.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-.".contains($0)) }),
-              let site = URL(string: "https://" + domain), site.host?.lowercased() == domain.lowercased() else { return nil }
-        return site
+        guard let domain, domain.contains("."), domain.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-.".contains($0)) }) else { return nil }
+        return URL(string: "https://" + domain)
     }
 }
