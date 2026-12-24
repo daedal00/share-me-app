@@ -130,7 +130,7 @@ struct RootView: View {
             Text("Your latest changes aren’t stored yet. Your iPhone may be full. Free up some space, then come back: \(AppInfo.name) tries again when you open it. Until then, don’t close it in the app switcher.")
         }
         .preferredColorScheme(AppConfig.hasArgument("-forceDarkMode") ? .dark : nil)
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase) { before, phase in
             switch phase {
             case .active:
                 processor.resume()
@@ -139,8 +139,9 @@ struct RootView: View {
                 DailyAlerts.clearDelivered()
                 CollectionAlerts.refresh(in: context)
                 Task {
+                    let known = Features.shared.set
                     await Features.shared.refresh()
-                    CollectionAlerts.refresh(in: context)
+                    if Features.shared.set != known { CollectionAlerts.refresh(in: context) }
                     await suggestions.refresh()
                     await shared.opened()
                 }
@@ -148,14 +149,17 @@ struct RootView: View {
                 // The app can be closed from here without going to the background first.
                 processor.pause()
                 saver.save(context)
-                CollectionAlerts.refresh(in: context)
+                // On the way back in, that's done once it's active.
+                if before == .active { CollectionAlerts.refresh(in: context) }
             case .background:
                 processor.pause()
+                let isDeleting = undoableDelete.pending != nil || undoableDelete.pendingCollection != nil
                 undoableDelete.commit(in: context)
                 saver.save(context)
                 // One may have come while the app was open.
                 DailyAlerts.clearDelivered()
-                CollectionAlerts.refresh(in: context)
+                // Done a moment ago, unless something is gone for good only now.
+                if before == .active || isDeleting { CollectionAlerts.refresh(in: context) }
                 Reminders.iOSAsked = false
                 Task { await Reminders.refreshWeekly(in: context) }
             default: break
