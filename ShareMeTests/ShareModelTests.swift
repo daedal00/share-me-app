@@ -287,6 +287,15 @@ final class ShareModelTests: XCTestCase {
         XCTAssertEqual(answer, "read")
     }
 
+    /// A few stuck readings stop new ones, until one is good or the app comes back.
+    func testStalledReadingsAreCountedAfresh() async {
+        let stalls = Stalls()
+        for _ in 0..<3 { stalls.stalled() }
+        XCTAssertFalse(stalls.mayTry)
+        stalls.startOver()
+        XCTAssertTrue(stalls.mayTry)
+    }
+
     /// Much the way Photos hands one over.
     func testPictureFromAnotherAppIsRead() async throws {
         let model = model

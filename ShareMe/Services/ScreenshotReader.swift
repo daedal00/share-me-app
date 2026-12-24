@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Vision
 import ShareMeKit
 
@@ -32,6 +33,15 @@ enum ScreenshotReader {
 /// Where time limits are counted.
 enum ReadingClock {
     static let queue = DispatchQueue(label: "reading-clock")
+}
+
+/// Readings Vision never answered. Each leaves a thread behind, so after a few in a row it's left alone, until one
+/// is good or the app comes back.
+final class Stalls: Sendable {
+    private let count = OSAllocatedUnfairLock(initialState: 0)
+    var mayTry: Bool { count.withLock { $0 < 3 } }
+    func stalled() { count.withLock { $0 += 1 } }
+    func startOver() { count.withLock { $0 = 0 } }
 }
 
 /// Work that blocks its thread and can't be relied on to end, such as a system service that has to load first.
