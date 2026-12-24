@@ -121,4 +121,10 @@ extension SharedInvite {
         self.init(code: link.lastPathComponent + "." + text[text.index(after: start)...])
         guard let own = self.link(on: site), own.absoluteString == text else { return nil }
     }
+
+    /// Finds one anywhere in what someone pasted, because people copy the whole message.
+    public static func find(in text: String, on site: URL) -> SharedInvite? {
+        guard text.utf8.count <= 5_000 else { return nil }
+        return text.split(whereSeparator: \.isWhitespace).lazy.compactMap { SharedInvite(String($0), on: site) }.first
+    }
 }

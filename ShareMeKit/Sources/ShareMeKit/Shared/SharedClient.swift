@@ -26,6 +26,9 @@ public struct SharedEntry: Identifiable, Sendable {
     public let problem: Problem?
     /// People the server lets in who haven't said who they are, to be shown to the owner.
     public let strangers: Set<SharedID>
+    public let server: URL
+    /// Some of the invites sent from here may still work. The phone isn't told when one is used.
+    public let hasInvites: Bool
 }
 
 /// Keeps shared collections in step with the server. This is the only way to its shared routes, and nothing is sent or read
@@ -129,7 +132,8 @@ public actor SharedClient {
         return entries.compactMap { id, entry in
             guard let collection = entry.collection else { return nil }
             let access = entry.pass.access
-            return SharedEntry(id: id, collection: collection, access: access, isStarted: entry.pass.isStarted, problem: entry.problem, strangers: entry.strangers)
+            return SharedEntry(id: id, collection: collection, access: access, isStarted: entry.pass.isStarted, problem: entry.problem, strangers: entry.strangers,
+                               server: entry.pass.server, hasInvites: entry.pass.invites.values.contains { $0 > now() })
         }.sorted { $0.id.uuidString < $1.id.uuidString }
     }
 
@@ -201,6 +205,14 @@ public actor SharedClient {
         try store.remove(collection)
         entries[id]?.collection = nil
         if entry.pass.goodbye?.isOver ?? true { try drop(id) }
+    }
+
+    /// The same for one in `withoutKeys`. Nobody else hears of it.
+    public func forget(withoutKeys id: SharedID) async throws {
+        try await ready()
+        guard let collection = withoutKeys.first(where: { $0.id == id }) else { throw SharedError.notAllowed }
+        try store.remove(collection)
+        withoutKeys.removeAll { $0.file == collection.file }
     }
 
     /// One the server hasn't heard of.

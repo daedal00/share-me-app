@@ -19,6 +19,9 @@ public struct SharedID: Hashable, Codable, Sendable {
 
     public var text: String { bytes.base64URL }
 
+    /// The same bits, for what this phone keeps under a UUID. A copy made twice gets the same one.
+    public var uuid: UUID { bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) } }
+
     public init(from decoder: Decoder) throws {
         guard let id = SharedID(try decoder.singleValueContainer().decode(String.self)) else { throw SharedError.unreadable }
         self = id

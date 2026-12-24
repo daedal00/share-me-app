@@ -10,6 +10,10 @@ public struct SharedRemovalPlan: Equatable, Sendable {
     public let strangers: Set<SharedID>
     /// Too many key changes for another. Saying yes ends the access of whoever goes, and then the owner needs a new collection.
     public let needsNewCollection: Bool
+
+    public init(people: Set<SharedID>, stays: Set<SharedID>, leaves: Set<SharedID>, strangers: Set<SharedID> = [], needsNewCollection: Bool = false) {
+        (self.people, self.stays, self.leaves, self.strangers, self.needsNewCollection) = (people, stays, leaves, strangers, needsNewCollection)
+    }
 }
 
 /// What only the owner's phone does.
@@ -212,6 +216,12 @@ extension SharedClient {
             try change(id) { _, pass in pass.invites[invite.id] = nil }
             throw failure
         }
+    }
+
+    /// Every link that nobody has used yet stops working.
+    public func cancelInvites(in id: UUID) async throws {
+        try await ready()
+        for invite in try pass(id).invites.filter({ $0.value > now() }).keys { try await cancel(invite, in: id) }
     }
 
     public func cancel(_ invite: SharedID, in id: UUID) async throws {

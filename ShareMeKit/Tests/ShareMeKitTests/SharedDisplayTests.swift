@@ -1,0 +1,321 @@
+import XCTest
+@testable import ShareMeKit
+
+/// What the screens show, from a real client against pretend routes.
+final class SharedDisplayTests: XCTestCase {
+    private let clock = PretendClock()
+    private let routes = PretendRoutes()
+
+    private func display(_ phone: ClientPhone, _ id: UUID) async throws -> SharedDisplay { SharedDisplay(try await phone.entry(id)) }
+
+    private func anaAndBen() async throws -> (ana: ClientPhone, id: UUID, ben: ClientPhone, his: UUID) {
+        let ana = ClientPhone(routes, clock), ben = ClientPhone(routes, clock)
+        let id = try await ana.client.start(name: "Highway 1", view: "map", doneWord: "been", myName: "Ana", on: site)
+        try await ana.client.sync(id)
+        let his = try await ben.client.join(ana.client.invite(to: id).invite, myName: "Ben", on: site)
+        try await ben.client.sync(his)
+        try await ana.syncLater(id)
+        try await ben.client.sync(his)
+        clock.pass(4600)
+        return (ana, id, ben, his)
+    }
+
+    func testWhoAddedWhat() async throws {
+        let (ana, id, ben, his) = try await anaAndBen()
+        try await ana.add("Big Sur", to: id, url: "https://www.instagram.com/p/ABC/")
+        try await ana.client.sync(id)
+        try await ben.client.sync(his)
+        try await ben.add("Big Sur!", to: his, url: "https://www.instagram.com/p/ABC/?igsh=1")
+        try await ben.add("Motel", to: his)
+        let before = try await display(ben, his)
+        XCTAssertEqual(before.posts.map(\.status), [.waiting, .waiting])
+        XCTAssertEqual(before.unsent, 2)
+        let save = before.posts[0].ids[0]
+        try await ben.client.write(.done(save, true, at: nil), to: his)
+        try await ben.syncLater(his)
+        try await ana.client.sync(id)
+
+        let shown = try await display(ana, id)
+        XCTAssertEqual(shown.name, "Highway 1")
+        XCTAssertEqual(shown.style, CollectionStyle(.map, .been))
+        XCTAssertEqual(shown.people.map(\.name), ["Ana", "Ben"])
+        XCTAssertEqual(shown.people.map(\.isMe), [true, false])
+        XCTAssertTrue(shown.isMine)
+        XCTAssertEqual(shown.posts.map(\.content.title), ["Big Sur", "Motel"])
+        XCTAssertEqual(shown.posts.map { SharedWords.addedBy($0.addedBy) }, ["Added by you and Ben", "Added by Ben"])
+        XCTAssertEqual(shown.posts[0].ids.count, 2)
+        XCTAssertEqual(SharedWords.done(shown.style.doneWord, by: shown.posts[0].doneBy), "Been there, Ben")
+        XCTAssertEqual(shown.posts.map(\.isDone), [true, false])
+        XCTAssertEqual(shown.summary, "2 stops, 1 visited")
+        XCTAssertEqual(SharedWords.with(shown), "With Ben")
+        XCTAssertNil(shown.notice(isOnline: true))
+        let his2 = try await display(ben, his)
+        XCTAssertEqual(his2.people.map(\.name), ["Ben", "Ana"])
+        XCTAssertFalse(his2.isMine || his2.canInvite)
+    }
+
+    func testNewPicturesComeFirstButASetKeepsItsOrder() async throws {
+        let ana = ClientPhone(routes, clock)
+        for (view, expected) in [("looks", ["Two", "One"]), ("list", ["Two", "One"]), ("haveWant", ["One", "Two"]), ("something newer", ["Two", "One"])] {
+            let id = try await ana.client.start(name: "Nails", view: view, myName: "Ana", on: site)
+            try await ana.add("One", to: id)
+            try await ana.add("Two", to: id)
+            let titles = try await display(ana, id).posts.map(\.content.title)
+            XCTAssertEqual(titles, expected, view)
+        }
+    }
+
+    func testOthersPicturesStayHiddenUntilAskedFor() async throws {
+        let (ana, id, ben, his) = try await anaAndBen()
+        let picture = "https://scontent.cdninstagram.com/a.jpg"
+        try await ana.add("Red", to: id, picture: picture)
+        try await ana.client.sync(id)
+        try await ben.client.sync(his)
+        var shown = try await display(ben, his)
+        XCTAssertNil(shown.posts[0].picture)
+        XCTAssertTrue(shown.hidesPictures)
+        try await ben.client.showPictures(true, in: his)
+        shown = try await display(ben, his)
+        XCTAssertEqual(shown.posts[0].picture?.absoluteString, picture)
+        XCTAssertFalse(shown.hidesPictures)
+        let own = try await display(ana, id)
+        XCTAssertNotNil(own.posts[0].picture)
+        XCTAssertFalse(own.hidesPictures)
+    }
+
+    func testRefusedChangesAreMarked() async throws {
+        let (_, _, ben, his) = try await anaAndBen()
+        try await ben.add("Motel", to: his)
+        _ = try await ben.client.change(his) { collection, _ in for index in collection.outbox.indices { collection.outbox[index].isRefused = true } }
+        let shown = try await display(ben, his)
+        XCTAssertEqual(shown.posts.map(\.status), [.refused])
+        XCTAssertEqual(shown.notice(isOnline: true)?.title, "1 change wasn’t shared")
+        XCTAssertEqual(shown.notice(isOnline: false)?.way, .tryAgain)
+        try await ben.client.tryAgain(his)
+        let again = try await display(ben, his)
+        XCTAssertEqual(again.posts.map(\.status), [.waiting])
+    }
+
+    func testAStrangerHasJustJoined() async throws {
+        let (ana, id, _, _) = try await anaAndBen()
+        let cara = ClientPhone(routes, clock)
+        _ = try await cara.client.join(ana.client.invite(to: id).invite, myName: "Cara", on: site) // and closes the app
+        try await ana.syncLater(id)
+        let shown = try await display(ana, id)
+        XCTAssertEqual(shown.strangers.count, 1)
+        XCTAssertEqual(shown.people.count, 2)
+        XCTAssertEqual(SharedWords.with(shown), "With Ben and someone new")
+        XCTAssertEqual(shown.notice(isOnline: true)?.title, "Someone just joined")
+        XCTAssertNil(shown.notice(isOnline: true)?.way, "no word of removing them yet")
+        XCTAssertEqual(shown.notice(isOnline: true, strangersAreLate: true)?.way, .seePeople)
+
+        // Removing Ben would take Cara with him, so waiting comes first.
+        let ben = shown.others[0].id
+        let plan = try await ana.client.planRemoval(of: [ben], from: id)
+        let words = SharedWords.removal(plan, from: shown)
+        XCTAssertEqual(words.title, "Remove Ben?")
+        XCTAssertTrue(words.shouldWait)
+        XCTAssertTrue(words.text.hasPrefix("Someone just joined"), words.text)
+        XCTAssertEqual(words.button, "Remove All 2")
+    }
+
+    func testAfterItIsOver() async throws {
+        let (ana, id, ben, his) = try await anaAndBen()
+        try await ana.add("Big Sur", to: id)
+        try await ana.client.sync(id)
+        try await ben.client.sync(his)
+        try await ana.client.leave(id)
+        try? await ben.syncLater(his)
+        let shown = try await display(ben, his)
+        XCTAssertEqual(shown.state, .ended)
+        XCTAssertTrue(shown.isOver)
+        XCTAssertFalse(shown.canChange)
+        XCTAssertEqual(shown.posts.map(\.content.title), ["Big Sur"])
+        XCTAssertEqual(shown.notice(isOnline: true)?.title, "Ana stopped sharing")
+        let hers = try await display(ana, id)
+        XCTAssertEqual(hers.notice(isOnline: true)?.title, "You stopped sharing")
+    }
+
+    func testWithoutKeys() async throws {
+        let (ana, id, _, _) = try await anaAndBen()
+        try await ana.add("Big Sur", to: id)
+        try ana.secrets.set(nil, for: id.uuidString)
+        ana.reopen()
+        _ = try await ana.client.all()
+        let kept = await ana.client.withoutKeys
+        let shown = try SharedDisplay(withoutKeys: XCTUnwrap(kept.first))
+        XCTAssertEqual(shown.state, .withoutKeys)
+        XCTAssertEqual(shown.name, "Highway 1")
+        XCTAssertFalse(shown.isMine || shown.canChange || shown.canInvite)
+        XCTAssertFalse(shown.people.contains(where: \.isMe))
+        XCTAssertEqual(shown.id, try SharedDisplay(withoutKeys: XCTUnwrap(kept.first)).id, "the same page each time")
+
+        try await ana.client.forget(withoutKeys: XCTUnwrap(kept.first).id)
+        let left = await ana.client.withoutKeys
+        XCTAssertTrue(left.isEmpty)
+        XCTAssertTrue(ana.files.isEmpty)
+        do { try await ana.client.forget(withoutKeys: SharedID()); XCTFail("it worked") } catch {}
+    }
+
+    func testCancellingInvites() async throws {
+        let (ana, id, _, _) = try await anaAndBen()
+        let invite = try await ana.client.invite(to: id).invite
+        let before = try await display(ana, id)
+        XCTAssertTrue(before.hasInvites)
+        try await ana.client.cancelInvites(in: id)
+        let after = try await display(ana, id)
+        XCTAssertFalse(after.hasInvites)
+        let cara = ClientPhone(routes, clock)
+        await assertFails(.notFound) { try await cara.client.look(invite, on: site) }
+    }
+
+    func testSharingWaitsForAConnection() async throws {
+        let ana = ClientPhone(routes, clock)
+        let id = try await ana.client.start(name: "Nails", myName: "Ana", on: site)
+        let shown = try await display(ana, id)
+        XCTAssertEqual(shown.state, .starting)
+        XCTAssertEqual(shown.notice(isOnline: false)?.title, "Not shared yet")
+        XCTAssertEqual(shown.notice(isOnline: true)?.title, "Setting it up")
+        XCTAssertTrue(shown.canChange)
+    }
+}
+
+/// Sharing from the library and back.
+final class SharedOfferTests: XCTestCase {
+    private func save(_ title: String, url: String? = nil, picture: String? = nil, raw: String = "", hasName: Bool = true, isDone: Bool = false, details: ItemDetails = .empty) -> SharedOffer.Save {
+        SharedOffer.Save(id: UUID(), item: ParsedItem(category: .idea, title: title, imageURL: picture.flatMap(URL.init(string:)), platform: .instagram,
+                                                      sourceURL: url.flatMap(URL.init(string:)), rawText: raw, details: details), hasName: hasName, isDone: isDone)
+    }
+
+    func testWhatIsSent() throws {
+        let offer = SharedOffer([save("Chrome tips", url: "https://www.instagram.com/p/ABC/?igsh=who", picture: "https://scontent.cdninstagram.com/a.jpg", raw: "SECRET caption", isDone: true),
+                                 save("Mine", picture: "own:picture")])
+        XCTAssertEqual(offer.parts.map(\.content.title), ["Chrome tips", "Mine"])
+        XCTAssertEqual(offer.done, 1)
+        XCTAssertNil(offer.parts[1].content.imageURL)
+        XCTAssertEqual(offer.parts[0].content.url?.absoluteString, "https://www.instagram.com/p/ABC/")
+        let sent = String(decoding: try JSONEncoder().encode(offer.parts.map(\.content)), as: UTF8.self)
+        XCTAssertFalse(sent.contains("SECRET") || sent.contains("igsh") || sent.contains("own:"), sent)
+        // Everything there is in it. Something new here has to be shown to the person first.
+        XCTAssertEqual(Set(Mirror(reflecting: offer.parts[0].content).children.compactMap(\.label)),
+                       ["title", "summary", "category", "platform", "author", "url", "imageURL", "details"])
+    }
+
+    func testAPhotoAloneStaysHere() {
+        let offer = SharedOffer([save("Photo", picture: "own:picture", hasName: false), save("Photo", url: "https://example.com/a", hasName: false),
+                                 save("Photo", hasName: false, details: ItemDetails(place: PlaceDetails(name: "Pier")))])
+        XCTAssertEqual(offer.parts.count, 2)
+        XCTAssertEqual(offer.onlyPhotos, 1)
+        XCTAssertEqual(offer.leftOut, 0)
+    }
+
+    func testNoMoreThanFits() {
+        let saves = (0..<210).map { save("Save \($0)") }
+        XCTAssertEqual(SharedOffer(saves).parts.count, 200)
+        XCTAssertEqual(SharedOffer(saves).leftOut, 10)
+        XCTAssertEqual(SharedOffer(saves, room: 3).leftOut, 207)
+        XCTAssertEqual(SharedOffer(saves, room: -1).parts.count, 0)
+    }
+
+    func testACopyUsesWhatIsThere() {
+        func post(_ url: String?, source: UUID? = nil) -> SharedDisplay.Post {
+            SharedDisplay.Post(content: SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: url.flatMap(URL.init(string:)))), addedBy: [], source: source)
+        }
+        let mine = UUID(), same = UUID()
+        let posts = [post(nil, source: mine), post("https://www.instagram.com/reel/ABC/"), post(nil), post("https://example.com/x", source: UUID())]
+        let library: [(id: UUID, url: URL?)] = [(mine, nil), (same, URL(string: "https://www.instagram.com/p/ABC/?igsh=2"))]
+        let places = SharedCopy.places(for: posts, library: library)
+        XCTAssertEqual(places, [.existing(mine), .existing(same), .new(posts[2].id.uuid), .new(posts[3].id.uuid)])
+        // A second time.
+        let again = SharedCopy.places(for: posts, library: library + [(posts[2].id.uuid, nil), (posts[3].id.uuid, nil)])
+        XCTAssertEqual(again, [.existing(mine), .existing(same), .existing(posts[2].id.uuid), .existing(posts[3].id.uuid)])
+    }
+
+    func testAnInviteInAWholeMessage() throws {
+        let invite = SharedInvite(), link = try XCTUnwrap(invite.link(on: site))
+        XCTAssertEqual(SharedInvite.find(in: SharedWords.message(name: "Nails", link: link), on: site), invite)
+        XCTAssertEqual(SharedInvite.find(in: "here: \(invite.code)\nsee you", on: site), invite)
+        XCTAssertNil(SharedInvite.find(in: "https://example.com/j/abc#def", on: site))
+        XCTAssertNil(SharedInvite.find(in: SharedWords.message(name: "Nails", link: link), on: URL(string: "https://other.example")!))
+        XCTAssertNil(SharedInvite.find(in: String(repeating: "a ", count: 5_000) + invite.code, on: site))
+    }
+}
+
+final class SharedWordsTests: XCTestCase {
+    private let me = SharedDisplay.Person(name: "Ana", isMe: true, isOwner: true), ben = SharedDisplay.Person(name: "Ben"), cara = SharedDisplay.Person(name: "Cara")
+
+    private func display(_ state: SharedDisplay.State, isMine: Bool = true, strangers: Int = 0) -> SharedDisplay {
+        let owner = SharedDisplay.Person(name: "Ana", isMe: isMine, isOwner: true), other = SharedDisplay.Person(name: "Ben", isMe: !isMine)
+        return SharedDisplay(name: "Nails", style: CollectionStyle(.looks, .tried), state: state, people: [owner, other], posts: [],
+                             strangers: Set((0..<strangers).map { _ in SharedID() }), isMine: isMine)
+    }
+
+    func testEveryStateSaysWhatToDo() {
+        let problems: [SharedEntry.Problem] = [.notFound, .waitingForOwner, .keysRefused, .needsNewCollection, .strangersHoldUpKeys, .tooManyStarted]
+        let states = [.starting, .left, .removed, .ended, .withoutKeys, .needsUpdate] + problems.map(SharedDisplay.State.problem)
+        for state in states {
+            for isMine in [true, false] {
+                let shown = display(state, isMine: isMine, strangers: state == .problem(.strangersHoldUpKeys) ? 1 : 0)
+                let notice = shown.notice(isOnline: true)
+                XCTAssertNotNil(notice, "\(state)")
+                XCTAssertEqual(notice?.text.hasSuffix("."), true, "\(state)")
+                XCTAssertFalse([notice?.title, notice?.text].compactMap { $0 }.contains { $0.contains("key") || $0.contains("server") || $0.contains("sync") }, "\(state)")
+                // Only the owner can start again, and whoever can't write anything any more can keep it.
+                if notice?.way == .startAgain { XCTAssertTrue(shown.canStartAgain) }
+                if !shown.canChange, !shown.canStartAgain, state != .needsUpdate { XCTAssertEqual(notice?.way, .saveCopy, "\(state)") }
+            }
+        }
+        XCTAssertNil(display(.working).notice(isOnline: true))
+        XCTAssertEqual(display(.working).notice(isOnline: false)?.title, "You’re offline")
+        XCTAssertEqual(display(.problem(.waitingForOwner), isMine: false).notice(isOnline: true)?.title, "Waiting for Ana")
+        XCTAssertEqual(display(.removed, isMine: false).notice(isOnline: true)?.text.hasPrefix("Ana took you off"), true)
+        XCTAssertEqual(display(.working, strangers: 2).notice(isOnline: true)?.title, "2 people just joined")
+    }
+
+    func testEveryFailureHasWords() {
+        let all: [SharedFailure] = [.badRequest, .unauthorized, .notAllowed, .notFound, .oldKey, .changed, .waiting, .paused, .taken, .tooMany, .full, .removed, .left, .ended,
+                                    .used, .tooBig, .slowDown, .tooManyStarted, .busy, .failed, .off, .offline, .unreachable, .later, .ownInvite, .alreadyIn, .needsNewCollection]
+        for failure in all {
+            for task in [SharedWords.Task.looking, .joining, .sharing, .inviting, .removing, .changing] {
+                let words = SharedWords.problem(failure, while: task)
+                XCTAssertTrue(words.hasSuffix("."), words)
+                XCTAssertFalse(words.contains("_") || words.contains("server"), words)
+            }
+        }
+        XCTAssertTrue(SharedWords.problem(SharedFailure.used, while: .joining).contains("already used"))
+        XCTAssertTrue(SharedWords.problem(SharedFailure.notFound, while: .looking).contains("Ask for a new one"))
+        XCTAssertFalse(SharedWords.problem(SharedFailure.notFound, while: .inviting).contains("Ask for a new one"))
+        XCTAssertTrue(SharedWords.problem(SharedError.full, while: .changing).contains("200"))
+        XCTAssertTrue(SharedWords.problem(SharedError.unreadable, while: .looking).contains("invite"))
+    }
+
+    func testNames() {
+        XCTAssertEqual(SharedWords.addedBy([me]), "Added by you")
+        XCTAssertEqual(SharedWords.addedBy([cara, me, ben]), "Added by you, Cara and Ben")
+        XCTAssertEqual(SharedWords.done(.been, by: nil), "Been there")
+        XCTAssertEqual(SharedWords.done(.tried, by: me), "Tried it, you")
+        XCTAssertNil(SharedWords.with(SharedDisplay(name: "A", style: CollectionStyle(.list, .done), people: [me], posts: [])))
+    }
+
+    func testRemovingSaysAllOfIt() {
+        var shown = SharedDisplay(name: "A", style: CollectionStyle(.list, .done), people: [me, ben, cara], posts: [])
+        let one = SharedWords.removal(SharedRemovalPlan(people: [ben.id], stays: [me.id, cara.id], leaves: [ben.id]), from: shown)
+        XCTAssertEqual(one, SharedWords.Removal(title: "Remove Ben?", text: "They won’t see anything new. They keep what they’ve already seen, and what they added stays.", button: "Remove", shouldWait: false))
+        let more = SharedWords.removal(SharedRemovalPlan(people: [ben.id], stays: [me.id], leaves: [ben.id, cara.id], needsNewCollection: true), from: shown)
+        XCTAssertTrue(more.text.contains("Cara already left.") && more.text.contains("start a new one"), more.text)
+        // The strangers themselves: nobody else goes, so there's nobody to wait for.
+        let stranger = SharedID()
+        shown.strangers = [stranger]
+        let unknown = SharedWords.removal(SharedRemovalPlan(people: [stranger], stays: [me.id], leaves: [], strangers: [stranger]), from: shown)
+        XCTAssertEqual(unknown.title, "Remove this person?")
+        XCTAssertFalse(unknown.shouldWait)
+        XCTAssertEqual(unknown.button, "Remove")
+    }
+
+    func testWhenAnInviteEnds() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let text = SharedWords.lasts(until: Date(timeIntervalSince1970: 1_800_000_000), calendar: calendar, locale: Locale(identifier: "en_US"))
+        XCTAssertEqual(text, "It lets one person in, once, and works until Friday, January 15.")
+    }
+}

@@ -142,6 +142,10 @@ public struct SharedContent: Codable, Equatable, Sendable {
         self = limited()
     }
 
+    public var parsed: ParsedItem {
+        ParsedItem(category: category, title: title, summary: summary, imageURL: imageURL, author: author, platform: platform, sourceURL: url, details: details)
+    }
+
     /// From another phone, maybe a newer one: whatever this version doesn't understand is left out, and the rest is kept.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
