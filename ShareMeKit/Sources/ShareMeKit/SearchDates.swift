@@ -6,6 +6,10 @@ struct SearchDates {
         let interval: DateInterval
         /// What was typed, without the words for the date.
         let rest: String
+        /// The month or year that was typed, or else the whole phrase. They may be in the save itself: "Oakland, October 12".
+        let words: [String]
+        /// Whether that's a month or year, which are often what a save is about.
+        let isNamed: Bool
     }
 
     let now: Date
@@ -13,10 +17,13 @@ struct SearchDates {
 
     /// `text` is folded: lowercase, without accents.
     func find(in text: String) -> Found? {
-        for (pattern, date) in Self.rules {
-            guard let match = pattern.firstMatch(in: text), let whole = match[0], let interval = date(self, match.dropFirst().compactMap { $0 }) else { continue }
+        for (pattern, isNamed, date) in Self.rules {
+            guard let match = pattern.firstMatch(in: text), let whole = match[0] else { continue }
+            let parts = match.dropFirst().compactMap { $0 }
+            guard let interval = date(self, parts) else { continue }
             guard let range = text.range(of: whole) else { continue }
-            return Found(interval: interval, rest: text.replacingCharacters(in: range, with: " "))
+            return Found(interval: interval, rest: text.replacingCharacters(in: range, with: " "),
+                         words: isNamed ? parts : SearchWords.split(whole), isNamed: isNamed)
         }
         return nil
     }
@@ -32,10 +39,14 @@ struct SearchDates {
                                   "five": 5, "cinco": 5, "six": 6, "seis": 6, "seven": 7, "siete": 7, "eight": 8, "ocho": 8, "nine": 9, "nueve": 9, "ten": 10, "diez": 10, "한": 1, "두": 2, "세": 3, "네": 4]
     private static let number = #"(\d{1,3}|"# + numbers.keys.sorted { $0.count > $1.count }.joined(separator: "|") + ")"
 
-    private static let rules: [(Pattern, Rule)] = {
-        func rule(_ pattern: String, _ date: @escaping Rule) -> (Pattern, Rule) { (Pattern(#"(?<![\p{L}\p{N}])(?:"# + pattern + #")(?![\p{L}\p{N}])"#), date) }
+    private static let rules: [(Pattern, isNamed: Bool, Rule)] = {
+        func rule(_ pattern: String, isNamed: Bool = false, _ date: @escaping Rule) -> (Pattern, isNamed: Bool, Rule) {
+            (Pattern(#"(?<![\p{L}\p{N}])(?:"# + pattern + #")(?![\p{L}\p{N}])"#), isNamed, date)
+        }
         /// Korean endings may follow.
-        func korean(_ pattern: String, _ date: @escaping Rule) -> (Pattern, Rule) { (Pattern(#"(?<![\p{L}\p{N}])(?:"# + pattern + #")(?:에|의|에서|쯤|부터)?(?![\p{L}\p{N}])"#), date) }
+        func korean(_ pattern: String, isNamed: Bool = false, _ date: @escaping Rule) -> (Pattern, isNamed: Bool, Rule) {
+            (Pattern(#"(?<![\p{L}\p{N}])(?:"# + pattern + #")(?:에|의|에서|쯤|부터)?(?![\p{L}\p{N}])"#), isNamed, date)
+        }
         func ago(_ unit: Calendar.Component) -> Rule { { dates, found in dates.ago(found.first, unit) } }
         return [
             rule(number + " (?:days?) ago|hace " + number + " dias?", ago(.day)), korean(number + " ?일 ?전", ago(.day)),
@@ -54,11 +65,11 @@ struct SearchDates {
             rule("(?:last|this past) (spring|summer|fall|autumn|winter)") { dates, found in dates.season(found[0]) },
             rule("(primavera|verano|otono|invierno) pasad[oa]") { dates, found in dates.season(found[0]) },
             korean("(?:지난|작년) ?(봄|여름|가을|겨울)") { dates, found in dates.season(found[0]) },
-            rule("(?:(?:in|from|en|de|last|since|back in|early|late) )?(\(anyMonth)) (?:de |del )?(20\\d\\d)") { dates, found in dates.month(found[0], year: Int(found[1])) },
-            rule("(?:in|from|en|last|back in) (\(anyMonth))") { dates, found in dates.month(found[0], year: nil) },
-            rule("(?:de )?(\(clearMonths))") { dates, found in dates.month(found[0], year: nil) },
-            korean(#"(?:(20\d\d)년 ?)?(\d{1,2}월)"#) { dates, found in dates.month(found[found.count - 1], year: found.count > 1 ? Int(found[0]) : nil) },
-            rule(#"(?:in|from|en|de) (20\d\d)"#) { dates, found in dates.year(Int(found[0])) }, korean(#"(20\d\d)년"#) { dates, found in dates.year(Int(found[0])) },
+            rule("(?:(?:in|from|en|de|last|since|back in|early|late) )?(\(anyMonth)) (?:de |del )?(20\\d\\d)", isNamed: true) { dates, found in dates.month(found[0], year: Int(found[1])) },
+            rule("(?:in|from|en|last|back in) (\(anyMonth))", isNamed: true) { dates, found in dates.month(found[0], year: nil) },
+            rule("(?:de )?(\(clearMonths))", isNamed: true) { dates, found in dates.month(found[0], year: nil) },
+            korean(#"(?:(20\d\d)년 ?)?(\d{1,2}월)"#, isNamed: true) { dates, found in dates.month(found[found.count - 1], year: found.count > 1 ? Int(found[0]) : nil) },
+            rule(#"(?:in|from|en|de) (20\d\d)"#, isNamed: true) { dates, found in dates.year(Int(found[0])) }, korean(#"(20\d\d)년"#, isNamed: true) { dates, found in dates.year(Int(found[0])) },
         ]
     }()
 

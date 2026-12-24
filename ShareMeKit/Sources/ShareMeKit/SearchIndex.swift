@@ -47,8 +47,8 @@ public struct SearchDocument: Sendable, Equatable {
 ///
 /// Every word that was typed is looked up as it is, by its stem, by what it means in English, Spanish and Korean, as part
 /// of a longer word, and, when nothing else fits, as a typo. A save counts for more the more of the words it has, the
-/// rarer they are, and where it has them: a title says more than a caption. One that only has some of them is still
-/// shown, because people remember some things wrong.
+/// rarer they are, and where it has them: a title says more than a caption. One that has all of them is always shown. One
+/// that has only some is shown if it does nearly as well as the best, because people remember some things wrong.
 public struct SearchIndex: Sendable {
     private struct Posting { let slot: Int32; let weight: Float }
     private struct Term {
@@ -144,11 +144,15 @@ public struct SearchIndex: Sendable {
 
     // MARK: Searching
 
-    /// Saves shown have at least this much of what the best one has.
+    /// Saves without all of the words are shown if they have at least this much of what the best one has.
     private static let enough: Float = 0.5
 
-    /// The saves that fit what was typed, best first. All of them, newest first, for nothing.
-    public func search(_ typed: String, now: Date = Date(), calendar: Calendar = .current) -> [UUID] {
+    /// What a word has to fit at least to count as being there. Two short words in a long one don't say it's the same.
+    private static let isThere: Float = 0.35
+
+    /// The saves that fit what was typed, best first. All of them, newest first, for nothing. Those not in `among` are left
+    /// out and compared with nothing, so what's in a collection can be searched as if it were all there is.
+    public func search(_ typed: String, among: Set<UUID>? = nil, now: Date = Date(), calendar: Calendar = .current) -> [UUID] {
         let text = SearchWords.folded(String(typed.prefix(200)))
         let when = SearchDates(now: now, calendar: calendar).find(in: text)
         let all = SearchWords.split(when?.rest ?? text)
@@ -159,30 +163,59 @@ public struct SearchIndex: Sendable {
         let ages = slots.map { slot in Float(max(0, now.timeIntervalSince(slot.dates.max() ?? .distantPast)) / 86_400) }
 
         guard !asked.isEmpty || TextTools.trimmed(typed).isEmpty || when != nil else { return [] }
+        let isWanted = slots.map { slot in !slot.isGone && among?.contains(slot.id) != false }
+        let dated = when.map(fit)
         guard !asked.isEmpty else {
-            return slots.indices.filter { !slots[$0].isGone && (when == nil || nearness($0, to: when!.interval) == 1) }
-                .sorted { ages[$0] < ages[$1] }.map { slots[$0].id }
+            // With only a date: what's about that month, then what was saved in it.
+            return slots.indices.filter { isWanted[$0] && (dated == nil || dated![$0] >= 0.9) }
+                .sorted { (-(dated?[$0] ?? 1), ages[$0]) < (-(dated?[$1] ?? 1), ages[$1]) }.map { slots[$0].id }
         }
 
         var scores = [Float](repeating: 0, count: slots.count), total: Float = 0
-        let found = matches(for: Array(asked.prefix(12)))
-        for best in found {
+        var hasAll = isWanted
+        let size = Float(isWanted.reduce(0) { $0 + ($1 ? 1 : 0) })
+        for (best, isThere) in matches(for: Array(asked.prefix(12))) {
+            for slot in hasAll.indices where !isThere[slot] { hasAll[slot] = false }
             // How many it's in says how much it means. One nobody has can't tell saves apart.
             var count: Float = 0
-            for value in best where value > 0.3 { count += 1 }
-            let weight = log(1 + Float(slots.count) / (count + 1))
+            for slot in best.indices where best[slot] > 0.3 && isWanted[slot] { count += 1 }
+            let weight = log(1 + size / (count + 1))
             total += weight
             for slot in best.indices where best[slot] > 0 { scores[slot] += best[slot] * weight }
         }
         guard total > 0 else { return [] }
         for slot in scores.indices where scores[slot] > 0 {
-            if slots[slot].isGone { scores[slot] = 0; continue }
-            if let when { scores[slot] *= nearness(slot, to: when.interval) }
+            if !isWanted[slot] { scores[slot] = 0; continue }
+            if let dated {
+                scores[slot] *= dated[slot]
+                if dated[slot] < 0.6 { hasAll[slot] = false }
+            }
         }
         guard let best = scores.max(), best > 0 else { return [] }
-        let shown = scores.indices.filter { scores[$0] >= best * Self.enough }
+        let shown = scores.indices.filter { scores[$0] > 0 && (hasAll[$0] || scores[$0] >= best * Self.enough) }
         let order = Dictionary(uniqueKeysWithValues: shown.map { ($0, scores[$0] / best + 0.06 / (1 + ages[$0] / 60)) })
         return shown.sorted { (order[$0]!, slots[$0].id.uuidString) > (order[$1]!, slots[$1].id.uuidString) }.map { slots[$0].id }
+    }
+
+    /// How well each save fits a date: by when it was saved, or because it says so itself.
+    private func fit(_ when: SearchDates.Found) -> [Float] {
+        var fit = slots.indices.map { nearness($0, to: when.interval) }
+        var words = [Float](repeating: 1, count: slots.count)
+        for word in when.words {
+            var best = [Float](repeating: 0, count: slots.count)
+            // Letter for letter or in another language, but not just the same stem: "mayo" isn't May.
+            for posting in numbers[word].map({ terms[$0].postings }) ?? [] { best[Int(posting.slot)] = max(best[Int(posting.slot)], posting.weight) }
+            for id in SearchConcepts.shared.meanings(of: [word], stems: [SearchWords.stem(word)])[0] where when.isNamed {
+                for posting in meanings[id] ?? [] { best[Int(posting.slot)] = max(best[Int(posting.slot)], posting.weight) }
+            }
+            for slot in words.indices { words[slot] = min(words[slot], best[slot]) }
+        }
+        for slot in fit.indices where words[slot] > 0 {
+            // "You may like" is seldom about May.
+            let isClear = when.isNamed && (words[slot] > 0.8 || !["may", "march"].contains(when.words[0]))
+            fit[slot] = max(fit[slot], isClear ? 1.15 : 0.9)
+        }
+        return fit
     }
 
     /// 1 inside, less just outside, since nobody remembers dates well.
@@ -194,15 +227,18 @@ public struct SearchIndex: Sendable {
         }.max() ?? 0.15
     }
 
-    /// For each word, how well each save has it.
-    private func matches(for words: [String]) -> [[Float]] {
+    /// For each word, how well each save has it, and whether that's enough to say it's there.
+    private func matches(for words: [String]) -> [(best: [Float], isThere: [Bool])] {
         let stemmed = words.map(SearchWords.stem)
         let concepts = SearchConcepts.shared.meanings(of: words, stems: stemmed)
         return words.indices.map { index in
             let word = words[index], stem = stemmed[index]
-            var best = [Float](repeating: 0, count: slots.count)
+            var best = [Float](repeating: 0, count: slots.count), isThere = [Bool](repeating: false, count: slots.count)
             func take(_ postings: [Posting], _ quality: Float) {
-                for posting in postings { best[Int(posting.slot)] = max(best[Int(posting.slot)], posting.weight * quality) }
+                for posting in postings {
+                    best[Int(posting.slot)] = max(best[Int(posting.slot)], posting.weight * quality)
+                    if quality >= Self.isThere { isThere[Int(posting.slot)] = true }
+                }
             }
             var isKnown = false
             for number in stems[stem] ?? [] { take(terms[number].postings, 0.92); isKnown = true }
@@ -216,7 +252,7 @@ public struct SearchIndex: Sendable {
             }
             partial(word, isKnown: isKnown, take)
             if !isKnown { for id in SearchConcepts.shared.guess(word) { take(meanings[id] ?? [], 0.55) } }
-            return best
+            return (best, isThere)
         }
     }
 

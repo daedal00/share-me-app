@@ -311,7 +311,7 @@ final class SearchTests: XCTestCase {
     func testNothingThatUsedToBeFoundIsLost() {
         var lost: [String] = []
         for save in SearchLibrary.saves {
-            for word in [save.title, save.author, save.parts.last ?? "", save.note].flatMap(SearchWords.split) where word.count > 2 && !SearchWords.empty.contains(word) {
+            for word in [save.title, save.author, save.parts.last ?? "", save.note, save.caption, save.collection].flatMap(SearchWords.split) where word.count > 2 && !SearchWords.empty.contains(word) {
                 if !Self.new(word).contains(save.key) { lost.append("\(save.key) \(word)") }
             }
         }
