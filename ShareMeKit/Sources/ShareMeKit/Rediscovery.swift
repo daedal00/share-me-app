@@ -72,13 +72,16 @@ public enum Rediscovery {
 
     /// Plans that are due, then dinner while there's one to decide, then what fits the week, then what's been forgotten.
     /// The choice holds still for the day, so the row doesn't reshuffle every time the app opens.
-    public static func picks(from candidates: [Candidate], now: Date = Date(), calendar: Calendar = .current, limit: Int = 5) -> [Pick] {
+    ///
+    /// `cooks` is for people who said they save recipes. For everyone else dinner is never the question, and a recipe
+    /// is a save like the others.
+    public static func picks(from candidates: [Candidate], cooks: Bool = false, now: Date = Date(), calendar: Calendar = .current, limit: Int = 5) -> [Pick] {
         let today = calendar.startOfDay(for: now)
         // Whole days, so nothing comes or goes partway through one.
         func daysSince(_ date: Date) -> Int {
             calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: today).day ?? 0
         }
-        let asksAboutDinner = isDinnerTime(now, calendar: calendar) && savesRecipes(candidates)
+        let asksAboutDinner = cooks && isDinnerTime(now, calendar: calendar) && savesRecipes(candidates)
             && !hasDinner(in: candidates, on: now, calendar: calendar)
         var planned: [(pick: Pick, date: Date)] = []
         var dinners: [Scored] = [], newDinners: [Scored] = [], others: [Scored] = []
@@ -130,14 +133,14 @@ public enum Rediscovery {
     }
 
     /// For a notification, which is about things that are waiting: not what was only just saved or opened.
-    public static func reminderPicks(from candidates: [Candidate], now: Date, calendar: Calendar = .current) -> [Pick] {
+    public static func reminderPicks(from candidates: [Candidate], cooks: Bool = false, now: Date, calendar: Calendar = .current) -> [Pick] {
         let twoDaysAgo = calendar.date(byAdding: .day, value: -2, to: now) ?? now
         let waiting = candidates.filter { $0.plannedFor != nil || $0.savedAt <= twoDaysAgo }.map { item in
             var item = item
             item.openedBefore = item.openedAt
             return item
         }
-        return picks(from: waiting, now: now, calendar: calendar, limit: 3)
+        return picks(from: waiting, cooks: cooks, now: now, calendar: calendar, limit: 3)
     }
 
     /// Says whether there's still a dinner to decide.

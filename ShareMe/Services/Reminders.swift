@@ -94,7 +94,7 @@ enum Reminders {
             // Turned on after today's Daily Pick came: one of them is enough.
             if Calendar.current.isDateInToday(next), DailyPick.cameToday(AppConfig.dailyOffers) { continue }
             if AppConfig.remindersDue.contains(where: { Calendar.current.isDate($0, inSameDayAs: next) }) { continue }
-            let ids = Rediscovery.reminderPicks(from: candidates, now: next).map(\.id)
+            let ids = Rediscovery.reminderPicks(from: candidates, cooks: AppConfig.cooks, now: next).map(\.id)
             let picks = ids.compactMap { titles[$0] }
             guard let first = picks.first else { continue }
             let content = UNMutableNotificationContent()

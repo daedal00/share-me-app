@@ -44,7 +44,7 @@ struct Today {
         let candidates = read.map(\.candidate)
         let byID = Dictionary(read.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // A save that's only a link has nothing to show yet, and a place of its own below. Unless it was planned.
-        let picks = Rediscovery.picks(from: candidates, now: now).filter { pick in
+        let picks = Rediscovery.picks(from: candidates, cooks: AppConfig.cooks, now: now).filter { pick in
             [.tonightsDinner, .plannedToday, .plannedEarlier].contains(pick.reason) || byID[pick.id]?.isLinkOnly == false
         }
         let suggestions = picks.compactMap { pick in byID[pick.id].map { Suggestion(item: $0, reason: pick.reason) } }
@@ -230,11 +230,17 @@ private struct TodayPage: View {
         }
     }
 
+    /// For people who cook, or a recipe that was planned. For others it's something to look at first.
+    private var canCook: Bool {
+        guard item.category == .recipe, item.digest.details.recipe?.steps.isEmpty == false else { return false }
+        return AppConfig.cooks || [.tonightsDinner, .plannedToday, .plannedEarlier].contains(suggestion.reason)
+    }
+
     @ViewBuilder
     private var primary: some View {
         if suggestion.reason == .tonight, Features.isOn(.planning), PlanOption.tonight.date(now: AppConfig.now) != nil {
             Button("Make It Tonight", action: plan).accessibilityIdentifier("makeItTonight")
-        } else if item.category == .recipe, item.digest.details.recipe?.steps.isEmpty == false {
+        } else if canCook {
             Button("Start Cooking") { cook(item) }
         } else {
             Button("Open \(item.category == .product ? "It" : item.category.displayName)") { open(item) }

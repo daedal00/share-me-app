@@ -13,8 +13,8 @@ final class RediscoveryTests: XCTestCase {
         calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute, second: second))!
     }
 
-    private func picks(_ items: [Rediscovery.Candidate], _ now: Date, limit: Int = 5) -> [Rediscovery.Pick] {
-        Rediscovery.picks(from: items, now: now, calendar: calendar, limit: limit)
+    private func picks(_ items: [Rediscovery.Candidate], _ now: Date, limit: Int = 5, cooks: Bool = true) -> [Rediscovery.Pick] {
+        Rediscovery.picks(from: items, cooks: cooks, now: now, calendar: calendar, limit: limit)
     }
 
     func testPlansComeFirstAndFuturePlansWait() {
@@ -78,6 +78,34 @@ final class RediscoveryTests: XCTestCase {
     }
 
     // MARK: Dinner
+
+    func testDinnerIsNotAskedAboutUnlessTheyChoseRecipes() {
+        let now = date(22, 17)
+        let recipes = (0..<4).map { _ in Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9)) }
+        let result = Rediscovery.picks(from: recipes, now: now, calendar: calendar)
+        XCTAssertEqual(Rediscovery.headline(for: result), "Today’s picks")
+        XCTAssertEqual(result.map(\.reason), [.neverOpened, .neverOpened], "two of a kind at most, like anything else")
+        XCTAssertEqual(picks([.init(category: .recipe, savedAt: date(22, 9))], now, cooks: false), [], "too new, like anything else")
+        // A dinner they planned themselves still has its evening.
+        let planned = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9), plannedFor: date(22, 18))
+        XCTAssertEqual(picks(recipes + [planned], now, cooks: false).first, .init(id: planned.id, reason: .tonightsDinner))
+    }
+
+    func testARecipeIsNotFirstForBeingARecipe() {
+        // The same in every way but what they are. Over many evenings, neither may be favored.
+        let days = 300, recipe = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9)), idea = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9))
+        func recipeFirst(cooks: Bool) -> Int {
+            (1...days).filter { day in
+                let evening = calendar.date(byAdding: .day, value: day, to: date(12, 17))!
+                return picks([recipe, idea], evening, cooks: cooks).first?.id == recipe.id
+            }.count
+        }
+        XCTAssertEqual(recipeFirst(cooks: true), days)
+        XCTAssertEqual(Double(recipeFirst(cooks: false)) / Double(days), 0.5, accuracy: 0.15)
+        // What does count is the same for all: here a picture and a star.
+        let nails = Rediscovery.Candidate(category: .idea, savedAt: date(1, 9), isFavorite: true, hasPicture: true)
+        XCTAssertEqual(picks([recipe, nails], date(22, 17), cooks: false).first?.id, nails.id)
+    }
 
     func testDinnerIsOnlyAskedAboutWhenRecipesAreAFairPart() {
         let now = date(22, 17), recipe = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9), isFavorite: true, hasPicture: true)
@@ -201,7 +229,7 @@ final class RediscoveryTests: XCTestCase {
     func testRemindersAreAboutWhatIsWaiting() {
         let thursday = date(24, 18)
         func reminder(_ items: [Rediscovery.Candidate]) -> [Rediscovery.Pick] {
-            Rediscovery.reminderPicks(from: items, now: thursday, calendar: calendar)
+            Rediscovery.reminderPicks(from: items, cooks: true, now: thursday, calendar: calendar)
         }
         XCTAssertEqual(reminder([.init(category: .recipe, savedAt: date(23, 9)),
                                  .init(category: .recipe, savedAt: date(1, 9), openedAt: date(24, 17))]), [])
