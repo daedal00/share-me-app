@@ -63,19 +63,28 @@ struct HomeContents {
             hasher.combine(item.plannedFor)
             hasher.combine(item.restingUntil)
             hasher.combine(item.lastOpenedAt)
+            hasher.combine(item.isFavorite)
         }
         return hasher.finalize()
     }
 
     static func sections(_ items: [Item], in filter: LibraryFilter, columns: Int, now: Date) -> [LibraryLayout.Section<Item>] {
-        let shown: [Item]
+        var shown: [Item], aside: [Item] = []
         switch filter {
         case .all: shown = items
         case .favorites: shown = items.filter(\.isFavorite)
         case .category(let category): shown = items.filter { $0.category == category }
         case .collection(let id): shown = items.filter { $0.collections?.contains { $0.id == id } == true }
         }
-        return LibraryLayout.sections(shown, columns: columns, now: now, date: { $0.createdAt }, leads: { $0.imageURLString != nil })
+        switch filter {
+        case .all, .category:
+            // Hundreds brought in at once come after what was saved here. Alone, they are the library.
+            let others = shown.filter { !$0.isSetAside }
+            if !others.isEmpty, others.count < shown.count { (shown, aside) = (others, shown.filter { $0.isSetAside }) }
+        case .favorites, .collection: break
+        }
+        let sections = LibraryLayout.sections(shown, columns: columns, now: now, date: { $0.createdAt }, leads: { $0.imageURLString != nil })
+        return aside.isEmpty ? sections : sections + [LibraryLayout.aside(aside, titled: "From Instagram", columns: columns)]
     }
 
     // MARK: When to work it out again, besides when a save changes

@@ -62,6 +62,10 @@ final class Item {
     var originRaw: String?
     /// What the page alone would call it.
     var pageTitle: String?
+    /// The person pasted or pictured words for it. A save can come with words, which says nothing about what they did.
+    var wordsAreAdded: Bool = false
+    /// The import from Instagram it came in with. Nil for everything saved here.
+    var importID: UUID?
 
     init(id: UUID = UUID(), createdAt: Date = .now, category: ItemCategory = .idea, platform: SourcePlatform = .web,
          title: String, sourceURL: URL? = nil, status: ItemStatus = .pending, note: String? = nil) {

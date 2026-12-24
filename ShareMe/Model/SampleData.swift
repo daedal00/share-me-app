@@ -52,6 +52,47 @@ enum SampleData {
         }
         try? context.save()
     }
+
+    /// What Instagram's file has in it (`-sampleExport`), written as Instagram writes it and read by the same reader. The first
+    /// is in the showcase already, and three have no caption.
+    static var export: InstagramExport {
+        let names = ["mina.makes", "jo_travels", "studio.petal", "haru.eats"], collections = ["Nails", "Lisbon in May", "Ramen places"]
+        let captions = [
+            "Aura nails in soft pink 💅 #nails", "", "Tonkotsu at Menya Sora 🍜 go before noon #ramen",
+            "Chrome French tips on short almond #nails #nailart", "", "Spicy miso ramen worth the queue 🌶️",
+            "Cat eye gel in deep green ✨", "Miradouro at golden hour, bring a jacket #lisbon", "Tsukemen with a thick dipping broth #ramen",
+            "Chunky knit cardigan, free pattern in bio 🧶 #knitting", "Pastel de nata crawl in Lisbon 🇵🇹", "Shio ramen with yuzu, so light",
+            "Tortoise shell tips, step by step", "", "Three moves for a stronger back 🏋️ #gym",
+            "Milky white with tiny daisies 🌼", "Tram 28 without the crowds: go early", "Late night ramen near the station",
+            "Cherry nails on a nude base 🍒", "Monstera cuttings in water, week by week 🌿 #plants", "Vegan sesame ramen that fooled me",
+            "Jelly nails in peach", "Alfama walking route with the best stairs", "Ramen kit you can make at home #ramen",
+            "Five paperbacks for a long flight 📚 #books", "Day trip from Lisbon to Sintra", "Black garlic oil is the whole point #ramen",
+            "Matte navy with a gold line", "Where to hear fado on a weeknight 🎶", "A tidy desk with one good lamp 💡 #desksetup",
+        ]
+        func record(_ number: Int) -> [[String: Any]] {
+            let link = "https://www.instagram.com/\(number % 4 == 3 ? "p" : "reel")/\(number == 0 ? "C5two" : "D\(number)x")/", name = names[number % names.count]
+            func field(_ label: String, _ value: String) -> [String: Any] { ["label": label, "value": value] }
+            func group(_ title: String, _ inside: [[[String: Any]]]) -> [String: Any] { ["title": title, "dict": inside.map { ["title": "", "dict": $0] }] }
+            return [["label": "URL", "value": link, "href": link], field("Caption", captions[number]), field("Title", ""),
+                    group("Hashtags", captions[number].split(separator: " ").filter { $0.hasPrefix("#") }.map { [field("Name", String($0.dropFirst()))] }),
+                    group("Owner", [[field("URL", ""), field("Name", name.capitalized), field("Username", name)]])]
+        }
+        let posts: [[String: Any]] = captions.indices.map { number in
+            ["timestamp": Int(AppConfig.now.timeIntervalSince1970) - (number * 9 + 20) * 86_400, "media": [Any](), "label_values": record(number)]
+        }
+        let filed: [[String: Any]] = collections.indices.map { place in
+            let inside = captions.indices.filter { $0 % 5 != 4 && $0 % 3 == place }.map { ["title": "", "dict": record($0)] as [String: Any] }
+            return ["timestamp": Int(AppConfig.now.timeIntervalSince1970), "media": [Any](),
+                    "label_values": [["label": "Name", "value": collections[place]], ["title": "Media", "dict": inside]]]
+        }
+        let folder = FileManager.default.temporaryDirectory
+        let files = [("saved_posts.json", posts), ("saved_collections.json", filed)].map { name, json in
+            let file = folder.appendingPathComponent(name)
+            try? JSONSerialization.data(withJSONObject: json).write(to: file)
+            return file
+        }
+        return (try? InstagramExport.read(files)) ?? InstagramExport()
+    }
     #endif
 
     /// Draws a phone-like screenshot of a recipe post and runs it through the real text recognition.

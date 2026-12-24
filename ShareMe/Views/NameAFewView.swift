@@ -1,0 +1,174 @@
+import ShareMeKit
+import SwiftData
+import SwiftUI
+
+/// Goes through imported saves that nothing is known about, a few at a time, newest first: look at the post, say what it is.
+/// Any of them can be skipped, and it can be left at any time.
+struct NameAFewView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @Environment(\.modelContext) private var context
+    @Environment(LibrarySaver.self) private var saver
+    /// Everything still without a name, when this was opened.
+    @State private var waiting: [Item]?
+    @State private var collection: UUID?
+    @State private var batch: [Item] = []
+    @State private var place = 0
+    @State private var named = 0
+    @State private var name = ""
+    /// Seen in this sitting, so the next few are others.
+    @State private var seen = Set<UUID>()
+    @FocusState private var isTyping: Bool
+
+    static let few = 8
+
+    private var item: Item? { place < batch.count ? batch[place] : nil }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    if let item { question(item) } else if waiting != nil { summary }
+                }
+                .padding(.horizontal, Metrics.margin)
+                .padding(.vertical, 12)
+                .frame(maxWidth: Metrics.textWidth, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            .background(Color.page)
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle(item == nil ? "Name a Few" : "\(place + 1) of \(batch.count)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done", action: finish).fontWeight(.semibold) }
+            }
+        }
+        .onAppear(perform: load)
+    }
+
+    // MARK: One of them
+
+    @ViewBuilder
+    private func question(_ item: Item) -> some View {
+        if choices.count > 1 { collectionMenu }
+        VStack(alignment: .leading, spacing: 6) {
+            NameText(text: item.title, size: 46, line: 43)
+            Text(facts(of: item)).foregroundStyle(Color.inkSecondary)
+        }
+        if let url = item.sourceURL {
+            Button { open(url) } label: { ActionLabel(item.platform.openLabel, symbol: "arrow.up.right") }
+                .buttonStyle(.quiet)
+                .accessibilityIdentifier("openToName")
+        }
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle("What is it?")
+            TextField("What is it?", text: $name, prompt: .hint("Chrome nails, ramen place…"))
+                .submitLabel(.next)
+                .onSubmit(next)
+                .focused($isTyping)
+                .accessibilityIdentifier("nameField")
+                .fieldStyle(isFocused: isTyping)
+            Button(typed == nil ? "Skip" : "Save Name", action: next)
+                .buttonStyle(ActionButtonStyle(kind: typed == nil ? .quiet : .main))
+                .accessibilityIdentifier("nextToName")
+        }
+    }
+
+    private func facts(of item: Item) -> String {
+        let names = (item.collections ?? []).map(\.name).sorted()
+        return (["Saved \(SavedDate.phrase(item.createdAt, now: AppConfig.now))"] + names).joined(separator: " · ")
+    }
+
+    private var typed: String? { SaveName.typed(name) }
+
+    private func open(_ url: URL) {
+        guard !AppConfig.isUITesting else { return }
+        openURL(url)
+    }
+
+    private func next() {
+        if let item, let typed {
+            item.rename(to: typed)
+            named += 1
+        }
+        name = ""
+        withAnimation(.snappy) { place += 1 }
+        if item == nil { save() }
+    }
+
+    // MARK: After a few
+
+    @ViewBuilder
+    private var summary: some View {
+        let left = remaining.count
+        PageTitle(Self.title(named: named, left: left),
+                  left == 0 ? "The others can be named any time, from their cards." : "Search finds the ones with a name. The rest can stay as they are.")
+        VStack(spacing: 10) {
+            if left > 0 {
+                Button("A Few More", action: begin).buttonStyle(.main).accessibilityIdentifier("nameMore")
+            }
+            if choices.count > 1 { collectionMenu }
+        }
+    }
+
+    private static func title(named: Int, left: Int) -> String {
+        if named == 0 { return left == 0 ? "Nothing left to name" : "That’s a few" }
+        return named == 1 ? "1 has a name" : "\(named) have a name"
+    }
+
+    // MARK: Which ones
+
+    private var remaining: [Item] {
+        (waiting ?? []).filter { item in
+            guard !seen.contains(item.id), !item.isDeleted, item.modelContext != nil, item.needsName else { return false }
+            return collection == nil || item.collections?.contains { $0.id == collection } == true
+        }
+    }
+
+    private var choices: [ItemCollection] {
+        var known = Set<UUID>()
+        return (waiting ?? []).flatMap { $0.collections ?? [] }.filter { known.insert($0.id).inserted }.sorted { $0.name < $1.name }
+    }
+
+    private var collectionMenu: some View {
+        Menu {
+            Picker("Collection", selection: Binding { collection } set: { choose($0) }) {
+                Text("All Collections").tag(UUID?.none)
+                ForEach(choices) { Text($0.name).tag(UUID?.some($0.id)) }
+            }
+        } label: {
+            OptionLabel(text: choices.first { $0.id == collection }?.name ?? "All Collections", symbol: "rectangle.stack")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.option)
+        .accessibilityIdentifier("nameCollection")
+    }
+
+    private func choose(_ new: UUID?) {
+        collection = new
+        name = ""
+        begin()
+    }
+
+    private func load() {
+        guard waiting == nil else { return }
+        let all = try? context.saves(FetchDescriptor(predicate: #Predicate<Item> { $0.importID != nil && !$0.titleIsEdited }, sortBy: [SortDescriptor(\Item.createdAt, order: .reverse)]))
+        waiting = (all ?? []).filter { $0.needsName }
+        begin()
+    }
+
+    private func begin() {
+        batch = Array(remaining.prefix(Self.few))
+        seen.formUnion(batch.map(\.id))
+        place = 0
+    }
+
+    private func save() { saver.save(context) }
+
+    private func finish() {
+        // Typed and not yet saved is still meant.
+        if let item, let typed { item.rename(to: typed) }
+        save()
+        dismiss()
+    }
+}

@@ -106,6 +106,8 @@ struct LibraryRows: View {
     let columns: Int
     /// Off where the results speak for themselves.
     var showsCount = true
+    /// For what's kept apart. Nil hides the button.
+    var onNameAFew: (() -> Void)?
     let onOrganize: (Item) -> Void
 
     static func columns(for typeSize: DynamicTypeSize, _ width: UserInterfaceSizeClass?) -> Int {
@@ -120,12 +122,17 @@ struct LibraryRows: View {
                     HStack(alignment: .firstTextBaseline) {
                         SectionTitle(title)
                         Spacer()
-                        if index == 0, showsCount {
+                        if index == 0 || section.isAside, showsCount {
                             Text("\(section.count) saves").font(.subheadline).foregroundStyle(Color.inkSecondary)
                         }
                     }
                     .padding(.top, index == 0 ? 0 : 12)
                     .padding(.bottom, 12 - Metrics.rowGap)
+                }
+                if section.isAside, let onNameAFew {
+                    Button(action: onNameAFew) { OptionLabel(text: "Name a Few", symbol: "pencil") }
+                        .buttonStyle(.option)
+                        .accessibilityIdentifier("homeNameAFew")
                 }
                 ForEach(section.rows, id: \.items[0].id) { row in
                     HStack(alignment: .top, spacing: Metrics.columnGap) {
@@ -285,6 +292,7 @@ struct EmptyLibraryView: View {
     var onStartCollection: (() -> Void)?
     let onSample: () -> Void
     let onConnectInstagram: () -> Void
+    let onBringSaves: () -> Void
 
     /// How far the picture of the share sheet reaches into the hero.
     private static let overlap: CGFloat = 76
@@ -359,6 +367,11 @@ struct EmptyLibraryView: View {
                 Button(action: onConnectInstagram) { OptionLabel(text: "Save by Sending on Instagram", symbol: "paperplane") }
                     .buttonStyle(.option)
                     .accessibilityIdentifier("emptyInstagramButton")
+            }
+            if Features.isOn(.instagramImport) {
+                Button(action: onBringSaves) { OptionLabel(text: "Bring Your Instagram Saves", symbol: "tray.and.arrow.down") }
+                    .buttonStyle(.option)
+                    .accessibilityIdentifier("emptyBringSaves")
             }
         }
     }

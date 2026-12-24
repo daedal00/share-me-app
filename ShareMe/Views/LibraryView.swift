@@ -46,6 +46,7 @@ struct LibraryView: View {
     @Environment(DeepReader.self) private var deepReader
     @Environment(PictureImport.self) private var imports
     @Environment(Sharing.self) private var sharing
+    @Environment(SavesImport.self) private var savesImport
     @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Item.createdAt, order: .reverse) private var allItems: [Item]
     @Query private var groceries: [GroceryEntry]
@@ -59,6 +60,7 @@ struct LibraryView: View {
     @State private var showingSettings = false
     @State private var showingGroceries = false
     @State private var showingInstagram = false
+    @State private var bringing: BringPage?
     @State private var showingAIQuestion = false
     @State private var catchingUp: CatchUpBatch?
     @State private var path: [Route] = []
@@ -111,6 +113,7 @@ struct LibraryView: View {
             // The same item can be open more than once. Every page showing it has to go before its data does.
             .onChange(of: undoableDelete.pending?.id) { _, id in if let id { close { $0.item?.id == id } } }
             .onChange(of: undoableDelete.pendingCollection?.id) { _, id in if let id { close { $0.collection?.id == id } } }
+            .onChange(of: savesImport.isAsked, initial: true) { _, asked in if asked { bringSaves() } }
             .onChange(of: isShown) { _, shown in if shown { shownAt = .now } }
     }
 
@@ -152,7 +155,7 @@ struct LibraryView: View {
     }
 
     private var sheets: LibrarySheets {
-        LibrarySheets(showingAdd: $showingAdd, startingCollection: $startingCollection, showingSettings: $showingSettings, showingInstagram: $showingInstagram,
+        LibrarySheets(showingAdd: $showingAdd, startingCollection: $startingCollection, showingSettings: $showingSettings, showingInstagram: $showingInstagram, bringing: $bringing,
                       showingAIQuestion: $showingAIQuestion, showingGroceries: $showingGroceries, catchingUp: $catchingUp, organizing: $organizing) { collection, opening in
             path = [.collection(collection, opening)]
         }
@@ -180,7 +183,7 @@ struct LibraryView: View {
             EmptyLibraryView(topInset: screen.topInset, heroIsPast: Bindable(top).isPast, onAdd: { showingAdd = true },
                              onStartCollection: hasInterests ? { startingCollection = true } : nil,
                              onSample: { processor.add(ShareInput(text: PracticeSave.text(for: PracticeSave.category(for: AppConfig.interests))), into: context) },
-                             onConnectInstagram: { showingInstagram = true })
+                             onConnectInstagram: { showingInstagram = true }, onBringSaves: { bringing = .saves })
                 .modifier(HomeTopBar(top: top, title: nil, hasHero: true) { showingSettings = true })
         } else {
             library(home)
@@ -267,7 +270,7 @@ struct LibraryView: View {
                                    description: openCollection == nil ? nil : Text("Touch and hold anything in your library, then choose Collections."))
                 .padding(.top, 40)
         } else {
-            LibraryRows(sections: sections, columns: columns) { organizing = $0 }
+            LibraryRows(sections: sections, columns: columns, onNameAFew: Features.isOn(.instagramImport) ? { bringing = .names } : nil) { organizing = $0 }
         }
     }
 
@@ -296,8 +299,8 @@ struct LibraryView: View {
 
     /// Home is showing and nothing is going on.
     private var isIdle: Bool {
-        let isCovered = showingAdd || startingCollection || showingSettings || showingGroceries || showingInstagram || showingAIQuestion || organizing != nil || catchingUp != nil
-        return isShown && !isCovered && imports.interrupted.isEmpty && filter == .all && undoableDelete.text == nil && !processor.isProcessing && !deepReader.isWaitingForAnswer
+        let isCovered = showingAdd || startingCollection || showingSettings || showingGroceries || showingInstagram || showingAIQuestion || organizing != nil || catchingUp != nil || bringing != nil
+        return isShown && !isCovered && imports.interrupted.isEmpty && !savesImport.isRunning && filter == .all && undoableDelete.text == nil && !processor.isProcessing && !deepReader.isWaitingForAnswer
     }
 
     private func catchUp(startingWith named: [UUID] = []) {
@@ -314,6 +317,21 @@ struct LibraryView: View {
     private func closeSheets() {
         (showingAdd, showingSettings, showingGroceries, showingInstagram) = (false, false, false, false)
         (organizing, catchingUp, showingAIQuestion, showingDailyPick, paywall, startingCollection) = (nil, nil, false, false, nil, false)
+        bringing = nil
+    }
+
+    /// A file came from another app, whatever was showing.
+    private func bringSaves() {
+        savesImport.isAsked = false
+        guard bringing != .saves else { return }
+        let isCovered = !isIdle
+        closeSheets()
+        path = []
+        Task {
+            // A sheet can't come up while another is still going down.
+            if isCovered { try? await Task.sleep(for: .seconds(0.7)) }
+            bringing = .saves
+        }
     }
 
     private func openCollection(_ id: UUID?) {
@@ -338,6 +356,12 @@ struct LibraryView: View {
     }
 }
 
+/// The two pages about saves from Instagram's file.
+private enum BringPage: String, Identifiable {
+    case saves, names
+    var id: String { rawValue }
+}
+
 private struct LibrarySheets: ViewModifier {
     @Environment(\.modelContext) private var context
     @Environment(InboxProcessor.self) private var processor
@@ -346,6 +370,7 @@ private struct LibrarySheets: ViewModifier {
     @Binding var startingCollection: Bool
     @Binding var showingSettings: Bool
     @Binding var showingInstagram: Bool
+    @Binding var bringing: BringPage?
     @Binding var showingAIQuestion: Bool
     @Binding var showingGroceries: Bool
     @Binding var catchingUp: CatchUpBatch?
@@ -359,6 +384,9 @@ private struct LibrarySheets: ViewModifier {
             .sheet(isPresented: $startingCollection) { StartCollection(onStart: onStartCollection) }
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .sheet(isPresented: $showingInstagram) { ConnectInstagramView() }
+            .sheet(item: $bringing) { page in
+                if page == .saves { BringSavesView() } else { NameAFewView() }
+            }
             .sheet(isPresented: $showingAIQuestion) {
                 if let reader = deepReader.reader { AIQuestionView(reader: reader) { processor.readWaiting(in: context) } }
             }

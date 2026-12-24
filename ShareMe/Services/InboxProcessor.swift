@@ -12,6 +12,8 @@ final class InboxProcessor {
     private(set) var isProcessing = false
     private var inFlight = Set<UUID>()
     private var isRetrying = false
+    /// Imported saves that were opened since the app was.
+    private var opened = Set<UUID>()
     private let attempts: ReadAttempts
     /// Shares that are in the library but may not be on disk yet, so a second try doesn't import them twice.
     private var unsaved: [UUID: InboxEntry] = [:]
@@ -266,6 +268,14 @@ final class InboxProcessor {
         process(item, in: context)
     }
 
+    /// Reads a save that came from Instagram's file, now that someone is looking at it. Once each time the app is opened, since
+    /// Instagram may say no.
+    func readImported(_ item: Item, in context: ModelContext) {
+        guard item.importID != nil, item.readAt == nil, item.status == .parsed, item.sourceURL != nil,
+              opened.insert(item.id).inserted else { return }
+        reparse(item, in: context)
+    }
+
     /// Files an item under another category and reads it again, so the details that category needs fill in.
     func move(_ item: Item, to category: ItemCategory, in context: ModelContext) {
         withAnimation { item.category = category }
@@ -292,6 +302,7 @@ final class InboxProcessor {
         guard !caption.isEmpty else { return }
         item.rawText = item.rawText.isEmpty ? caption : "\(caption)\n\n\(item.rawText)"
         item.mix(in: origin)
+        item.wordsAreAdded = true
         // Whatever the page gave was too little to protect from the caption.
         item.readAt = nil
         saver.save(context)
@@ -343,6 +354,8 @@ final class InboxProcessor {
             if item.titleIsEdited { Self.addNote(name, to: item) } else { item.rename(to: name) }
         }
         var needsReading = item.status == .failed
+        // Until now it was one of hundreds. This one they want.
+        if item.importID != nil, item.readAt == nil { needsReading = true }
         // Sent from Instagram without its link the first time.
         if item.sourceURL == nil, let url = input.url {
             item.sourceURLString = url.absoluteString
@@ -416,6 +429,8 @@ final class InboxProcessor {
             if reading.item.platform == .text { reading.item.platform = item.platform }
             // There was nothing to read, so nothing to name it after either.
             if input.url == nil, text.isEmpty { reading.item.title = item.title }
+            // The file from Instagram said whose it is, which is more than the link does.
+            if item.importID != nil, SaveName.isMissing(in: reading.item) { reading.item.title = item.title }
             if let earlier = Self.earlier(than: item, at: reading.item.sourceURL, in: context) {
                 // The page's own words are only news to an item that never got them.
                 let (words, origin) = ReadQuality.needsCaption(earlier.parsed) ? (reading.item.rawText, reading.item.origin) : (text, input.origin)

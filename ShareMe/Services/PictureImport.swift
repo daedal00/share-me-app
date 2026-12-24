@@ -132,7 +132,7 @@ final class PictureImport {
 
 /// Asks iOS for a little longer after the app is left.
 @MainActor
-private final class BackgroundTime {
+final class BackgroundTime {
     private var id = UIBackgroundTaskIdentifier.invalid
 
     init(_ name: String) {
