@@ -296,7 +296,7 @@ private struct Shelf {
             }
             return
         }
-        let item = Item(createdAt: save.savedAt ?? AppConfig.now, platform: .instagram, title: save.title, sourceURL: save.url, status: .parsed)
+        let item = Item(createdAt: min(save.savedAt ?? AppConfig.now, AppConfig.now), platform: .instagram, title: save.title, sourceURL: save.url, status: .parsed)
         item.author = save.author.map { $0.contains(" ") ? $0 : "@\($0)" }
         item.importID = job.id
         // Nothing was reached, so it's still read when opened.
@@ -313,7 +313,7 @@ private struct Shelf {
         // Shown as a list: without pictures there's nothing to show any other way.
         let new = ItemCollection(name: name)
         // As old as what's in it, so a dozen old ones don't come before the one made last week.
-        new.createdAt = latest[key] ?? AppConfig.now
+        new.createdAt = min(latest[key] ?? AppConfig.now, AppConfig.now)
         context.insert(new)
         collections[key] = new
         job.note(made: new)

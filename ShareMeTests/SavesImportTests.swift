@@ -417,6 +417,21 @@ final class SavesImportTests: XCTestCase {
         XCTAssertNil(off.problem)
     }
 
+    /// The file's times can be a little ahead.
+    func testNothingIsDatedAfterNow() async throws {
+        let ahead = InstagramExport.Save(url: URL(string: "https://www.instagram.com/reel/D1x/")!, savedAt: now.addingTimeInterval(20 * 3600), collections: ["Nails"])
+        await imports.start([ahead], in: library.context)
+        let item = try saved(1)
+        XCTAssertLessThanOrEqual(item.createdAt, Date.now)
+        XCTAssertLessThanOrEqual(try collection("Nails").createdAt, Date.now)
+        // So sharing it again counts as doing something with it.
+        library.web.refuses = true
+        library.processor.add(ShareInput(text: "https://www.instagram.com/reel/D1x/"), into: library.context)
+        await library.settle()
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try left(), ["D1x"])
+    }
+
     // MARK: Reading
 
     func testIsReadWhenOpenedAndKeepsItsNameIfThereIsNothing() async throws {
