@@ -1439,8 +1439,8 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertEqual(app.buttons["nextToName"].label, "Skip")
         field.tap()
         field.typeText("Zebra nails\n")
-        XCTAssertTrue(app.navigationBars["2 of 8"].waitForExistence(timeout: 5))
-        app.navigationBars["2 of 8"].buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["2 of 3"].waitForExistence(timeout: 5))
+        app.navigationBars["2 of 3"].buttons["Done"].tap()
 
         let undo = app.buttons["undoImport"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
@@ -1492,15 +1492,16 @@ final class ShareMeUITests: XCTestCase {
         shoot("72-brought")
         scroll(to: app.buttons["nameAFew"])
         app.buttons["nameAFew"].tap()
-        XCTAssertTrue(app.navigationBars["1 of 8"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["1 of 3"].waitForExistence(timeout: 5))
         shoot("73-name-a-few")
-        app.navigationBars["1 of 8"].buttons["Done"].tap()
+        app.navigationBars["1 of 3"].buttons["Done"].tap()
         XCTAssertTrue(app.buttons["undoImport"].waitForExistence(timeout: 5))
         closeSheet()
         closeSheet()
         let later = app.buttons["homeNameAFew"]
         XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
-        for _ in 0..<15 where !later.exists || !later.isHittable { app.swipeUp() }
+        // Those with a caption have a name, so they're all above it.
+        for _ in 0..<60 where !later.exists || !later.isHittable { app.swipeUp() }
         XCTAssertTrue(later.isHittable)
         shoot("74-home-after")
     }
