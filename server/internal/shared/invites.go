@@ -26,7 +26,7 @@ func (s *Store) AddInvite(who Who, in Invite) (expires time.Time, err error) {
 		if m.Run != s.run {
 			return ErrWaiting
 		}
-		if in.KeyNumber != m.KeyNumber {
+		if in.KeyNumber != m.KeyNumber || m.NeedsKeys {
 			return ErrOldKey
 		}
 		if s.used(tx) >= s.MaxTotal {
@@ -79,9 +79,21 @@ func cancelInvite(tx *bolt.Tx, b *bolt.Bucket, id string) error {
 }
 
 func cancelInvites(tx *bolt.Tx, b *bolt.Bucket) error {
+	return cancelSome(tx, b, func(invite) bool { return true })
+}
+
+// cancelOpenInvites leaves the used ones: whoever used one may still have to ask for its keys again.
+func cancelOpenInvites(tx *bolt.Tx, b *bolt.Bucket) error {
+	return cancelSome(tx, b, func(i invite) bool { return i.UsedBy == "" })
+}
+
+func cancelSome(tx *bolt.Tx, b *bolt.Bucket, goes func(invite) bool) error {
 	var ids []string
-	_ = b.Bucket(bucketOpen).ForEach(func(k, _ []byte) error {
-		ids = append(ids, string(k))
+	_ = b.Bucket(bucketOpen).ForEach(func(k, v []byte) error {
+		var i invite
+		if json.Unmarshal(v, &i) != nil || goes(i) {
+			ids = append(ids, string(k))
+		}
 		return nil
 	})
 	for _, id := range ids {
