@@ -1,10 +1,12 @@
-# ShareMe
+# Olmi
 
-**You saved it. Now make it.** Tap **Share → ShareMe** on a post or a page to save it, and add its text with a screenshot or a paste. ShareMe turns a recipe's text into ingredients, steps and tonight's dinner. Places, things to buy and trips are kept too.
+**Find anything you save.** Nails, homes, restaurants, recipes, clothes: whatever you're into. Tap **Share → Olmi** on a post or a page to save it, or share a picture or a screenshot. Olmi sorts it by what it is, and turns text into something you can use: a recipe's ingredients and steps, a place on a map, a trip's stops.
 
 Often only the link comes across, above all from Instagram. The save is still made at once, and the app asks for the text.
 
 iOS 17+, SwiftUI, no account. Reading happens on the phone; an optional Go server handles the few posts the phone can't work out, and only uses AI when nothing cheaper answers.
+
+The code still uses the project's first name, ShareMe. The name people see is set once, in `Config/Shared.xcconfig`.
 
 ## Repository layout
 
@@ -24,7 +26,7 @@ iOS 17+, SwiftUI, no account. Reading happens on the phone; an optional Go serve
 1. Open `ShareMe.xcodeproj` in Xcode 16 or later (Xcode 26 enables the Apple Intelligence path).
 2. In `Config/Shared.xcconfig`, set `BUNDLE_ID_PREFIX` to your own reverse domain (for example `com.yourname`) and `DEVELOPMENT_TEAM` to your team ID. The app group `group.<prefix>.shareme` is derived from these, so the app and the extension always match.
 3. Run the **ShareMe** scheme on a device or simulator.
-4. To try the share flow, open Safari or Instagram, tap **Share**, then **ShareMe**. If it isn't in the app row, tap **More** and enable it.
+4. To try the share flow, open Safari or Instagram, tap **Share**, then **Olmi**. If it isn't in the app row, tap **More** and enable it.
 
 Purchases work in the Simulator straight away through `Config/ShareMe.storekit`.
 
@@ -67,15 +69,15 @@ A name or recipe someone typed is theirs: Read Again, Move To and Deep Read leav
 | A picture shared by itself, or chosen in the app | A small copy (1600 pixels at most) stays on the phone until its save is deleted, without where or when it was taken. The app sends it nowhere |
 | Instagram messages | The link and title Meta sends to the server |
 
-Every page request, from the app and the server, is made as `ShareMe/1.0`. The server never requests Instagram pages: it reads only the text the phone sends with those posts. There are no logins, saved cookies, unofficial endpoints or proxies, and a refusal isn't retried under another name.
+Every page request, from the app and the server, is made as `Olmi/1.0`. The server never requests Instagram pages: it reads only the text the phone sends with those posts. There are no logins, saved cookies, unofficial endpoints or proxies, and a refusal isn't retried under another name.
 
-**What this costs.** ShareMe used to call itself Facebook's crawler and Safari, because sites such as Instagram show those more. Under its own name it should expect less: often no caption, author or picture for an Instagram link, and possibly the same for X, Pinterest and TikTok. How much less hasn't been measured on real posts. An honest name also isn't permission: each site's terms still apply.
+**What this costs.** The app used to call itself Facebook's crawler and Safari, because sites such as Instagram show those more. Under its own name it should expect less: often no caption, author or picture for an Instagram link, and possibly the same for X, Pinterest and TikTok. How much less hasn't been measured on real posts. An honest name also isn't permission: each site's terms still apply.
 
 When a site says nothing, the save still happens at once, called something like "Reel from Instagram", with any text that came with the share. Login pages and slogans are thrown away rather than saved as captions. The item can still play in the app, and it asks for what does work: a screenshot of the caption, or the caption pasted in.
 
 ## Save by sending on Instagram
 
-People message a reel or post to ShareMe's Instagram account. The account hearts it, and it's in their library the next time they open the app. They never leave Instagram, and it's free for everyone.
+People message a reel or post to Olmi's Instagram account. The account hearts it, and it's in their library the next time they open the app. They never leave Instagram, and it's free for everyone.
 
 1. **Connect Instagram** in the app opens the chat. Sending "connect" there gets a one-time code, and entering it in the app ties that Instagram account to that person's app. There is still no ShareMe account.
 2. Meta delivers each message to `POST /v1/instagram/webhook`, signed. The server checks the signature and queues the post under the sender.
@@ -133,7 +135,7 @@ Everyone downloads the same list, without identifying themselves, and the phone 
 
 ## Free and Pro
 
-Saving, sorting, maps, Cook Mode, screenshots and a grocery list for one recipe at a time are free and unlimited. **ShareMe Pro** adds a grocery list combined across recipes, ingredient scaling, and automatic Deep Read. The sales screen opens when someone taps something in Pro, and once by itself after their fifth save, never during onboarding.
+Saving, sorting, maps, Cook Mode, screenshots and a grocery list for one recipe at a time are free and unlimited. **Olmi Pro** adds a grocery list combined across recipes, ingredient scaling, and automatic Deep Read. The sales screen opens when someone taps something in Pro, and once by itself after their fifth save, never during onboarding.
 
 ## Tests
 

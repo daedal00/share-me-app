@@ -57,14 +57,14 @@ const (
 
 // Replies are short: they arrive in the middle of someone's scrolling.
 const (
-	replyLinked  = "Connected. Send any reel or post here and it’ll be waiting in ShareMe. If this wasn’t you, send “disconnect”."
-	replySaved   = "Got it, and it’s kept for 30 days. To see it in ShareMe, open the app, go to Settings, tap Connect Instagram and enter this code: "
-	replyCode    = "Your ShareMe code is "
-	replyCare    = "\n\nIt works for up to 15 minutes. Only enter it in your own ShareMe app, and never give it to anyone."
-	replyAlready = "You’re already connected. To use a different ShareMe app, send “disconnect” first."
+	replyLinked  = "Connected. Send any reel or post here and it’ll be waiting in Olmi. If this wasn’t you, send “disconnect”."
+	replySaved   = "Got it, and it’s kept for 30 days. To see it in Olmi, open the app, go to Settings, tap Connect Instagram and enter this code: "
+	replyCode    = "Your Olmi code is "
+	replyCare    = "\n\nIt works for up to 15 minutes. Only enter it in your own Olmi app, and never give it to anyone."
+	replyAlready = "You’re already connected. To use a different Olmi app, send “disconnect” first."
 	replyGone    = "Disconnected. Anything still waiting was deleted. Send “connect” to start again."
-	replyHelp    = "Send a reel, a post or a link and it’ll be saved to ShareMe."
-	replyFull    = "Your ShareMe inbox is full. Open the app to collect what’s waiting, then send this again."
+	replyHelp    = "Send a reel, a post or a link and it’ll be saved to Olmi."
+	replyFull    = "Your Olmi inbox is full. Open the app to collect what’s waiting, then send this again."
 )
 
 // Webhook handles Meta's calls. Every delivery must carry a signature made with the app secret.
