@@ -37,6 +37,11 @@ final class LibrarySearch {
         return items.filter { $0.needsName && isAround?([$0.createdAt, $0.firstSavedAt].compactMap { $0 }) != false }
     }
 
+    /// Changes when what’s listed does, or a name someone gave.
+    static func changes(in items: [Item]) -> [AnyHashable] {
+        items.map(\.id) + items.filter(\.titleIsEdited).map(\.title)
+    }
+
     /// Takes in what changed. Called whenever the search page appears, and when what it lists changes.
     ///
     /// Everything slow is done with copies, away from the main thread.

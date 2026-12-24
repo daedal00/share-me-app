@@ -127,7 +127,7 @@ struct SearchView: View {
         .sheet(item: $organizing) { CollectionPicker(item: $0) }
         .sheet(item: $looking) { NameAFewView(only: $0.ids) }
         // Again when one gets a name, so the same search finds it at once.
-        .task(id: [organizing?.id] + items.map(\.id) + items.filter(\.titleIsEdited).map(\.id)) { await LibrarySearch.shared.refresh(items) }
+        .task(id: [organizing?.id as AnyHashable] + LibrarySearch.changes(in: items)) { await LibrarySearch.shared.refresh(items) }
     }
 }
 
