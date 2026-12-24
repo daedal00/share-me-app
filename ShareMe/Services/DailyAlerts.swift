@@ -109,8 +109,8 @@ private struct Library {
     private let items: [UUID: Item]
 
     init?(_ context: ModelContext) {
-        guard let all = try? context.fetch(FetchDescriptor<Item>()) else { return nil }
-        candidates = all.map(\.candidate)
+        guard let all = try? context.saves() else { return nil }
+        candidates = all.candidates
         leftOut = Set(all.filter { item in
             item.status == .pending || item.id == UndoableDelete.pendingID
                 || !DailyPick.isRecognizable(isLinkOnly: item.isLinkOnly || DailyPick.isUnnamedPicture(title: item.title, text: item.rawText),

@@ -4,10 +4,13 @@ import ShareMeKit
 
 extension Item {
     @MainActor
-    var candidate: Rediscovery.Candidate {
+    var candidate: Rediscovery.Candidate { candidate(digest, cooks: AppConfig.cooks) }
+
+    @MainActor
+    func candidate(_ digest: Digest, cooks: Bool) -> Rediscovery.Candidate {
         Rediscovery.Candidate(id: id, category: category, savedAt: createdAt, openedAt: lastOpenedAt, openedBefore: openedBefore,
                               plannedFor: plannedFor, restingUntil: restingUntil, isDone: isDoneAnywhere, isFavorite: isFavorite,
-                              hasPicture: imageURLString != nil, isUnnamed: needsName, dinnerFit: digest.dinnerFit)
+                              hasPicture: imageURLString != nil, isUnnamed: needsName(digest), dinnerFit: digest.dinnerFit(cooks: cooks))
     }
 
     @MainActor
@@ -15,6 +18,14 @@ extension Item {
         var opened = candidate
         opened.open(at: AppConfig.now)
         (lastOpenedAt, openedBefore) = (opened.openedAt, opened.openedBefore)
+    }
+}
+
+extension [Item] {
+    @MainActor
+    var candidates: [Rediscovery.Candidate] {
+        let cooks = AppConfig.cooks
+        return map { $0.candidate($0.digest, cooks: cooks) }
     }
 }
 
@@ -41,12 +52,19 @@ struct Today {
 
     init(items: [Item], now: Date) {
         let read = items.filter { $0.status != .pending }
-        let candidates = read.map(\.candidate)
+        let cooks = AppConfig.cooks
+        var candidates: [Rediscovery.Candidate] = []
+        candidates.reserveCapacity(read.count)
         // A save that's only a link has nothing to show yet, and a place of its own below. Unless it was planned.
-        let links = Set(read.filter { $0.isLinkOnly }.map(\.id))
+        var links = Set<UUID>()
+        for item in read {
+            let digest = item.digest, candidate = item.candidate(digest, cooks: cooks)
+            candidates.append(candidate)
+            if digest.isLinkOnly { links.insert(candidate.id) }
+        }
         let showable = candidates.filter { !links.contains($0.id) || $0.plannedFor != nil }
         let byID = Dictionary(read.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let picks = Rediscovery.picks(from: showable, cooks: AppConfig.cooks, now: now).filter { pick in
+        let picks = Rediscovery.picks(from: showable, cooks: cooks, now: now).filter { pick in
             [.tonightsDinner, .plannedToday, .plannedEarlier].contains(pick.reason) || !links.contains(pick.id)
         }
         let suggestions = picks.compactMap { pick in byID[pick.id].map { Suggestion(item: $0, reason: pick.reason) } }

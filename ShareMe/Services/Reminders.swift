@@ -84,8 +84,8 @@ enum Reminders {
         center.removePendingNotificationRequests(withIdentifiers: (0..<weeksAhead).map { weekly + "\($0)" })
         // One that came today still counts after it's turned off.
         AppConfig.weeklyDue = AppConfig.weeklyDue.filter { $0 <= .now && Calendar.current.isDateInToday($0) }
-        guard AppConfig.weeklyReminder, Features.isOn(.weeklyReminder), let items = try? context.fetch(FetchDescriptor<Item>()) else { return }
-        let candidates = items.map(\.candidate)
+        guard AppConfig.weeklyReminder, Features.isOn(.weeklyReminder), let items = try? context.saves() else { return }
+        let candidates = items.candidates
         let titles = Dictionary(items.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         var date = Date.now
         for week in 0..<weeksAhead {

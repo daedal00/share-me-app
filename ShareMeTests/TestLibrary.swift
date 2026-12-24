@@ -67,8 +67,8 @@ final class TestLibrary {
     }
 
     /// Waits until everything has been read.
-    func settle(file: StaticString = #filePath, line: UInt = #line) async {
-        for _ in 0..<1000 where processor.isProcessing { try? await Task.sleep(for: .milliseconds(10)) }
+    func settle(seconds: Int = 10, file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0..<(seconds * 100) where processor.isProcessing { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertFalse(processor.isProcessing, "still reading", file: file, line: line)
     }
 }

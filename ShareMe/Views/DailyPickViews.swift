@@ -10,7 +10,9 @@ final class Movement {
 /// Offers the Daily Pick once, after someone has planned or finished something they saved: that's when it's clear
 /// what it would be good for. It also keeps the coming ones up to date while the library changes.
 struct DailyPickPrompt: ViewModifier {
-    let items: [Item]
+    /// See `HomeContents`.
+    let used: Int
+    let changes: Int
     let isIdle: Bool
     let movement: Movement
     /// Stays true once it has come up, so nothing else is asked in the same visit.
@@ -21,7 +23,6 @@ struct DailyPickPrompt: ViewModifier {
     private static let quiet: TimeInterval = 1.5
 
     private var isDue: Bool { Features.isOn(.dailyPick) && !AppConfig.dailyPick && !AppConfig.dailyPickAsked }
-    private var used: Int { items.reduce(0) { $0 + ($1.isDoneAnywhere ? 1 : 0) + ($1.plannedFor == nil ? 0 : 1) } }
 
     func body(content: Content) -> some View {
         content
@@ -49,25 +50,6 @@ struct DailyPickPrompt: ViewModifier {
                 try? await Task.sleep(for: .seconds(1))
                 if !Task.isCancelled, DailyAlerts.isOn { DailyAlerts.refresh(in: context) }
             }
-    }
-
-    /// Different whenever something changed that the coming picks depend on.
-    private var changes: Int {
-        guard DailyAlerts.isOn else { return 0 }
-        var hasher = Hasher()
-        for item in items {
-            hasher.combine(item.id)
-            hasher.combine(item.title)
-            hasher.combine(item.categoryRaw)
-            hasher.combine(item.statusRaw)
-            hasher.combine(item.note)
-            hasher.combine(item.imageURLString)
-            hasher.combine(item.isDoneAnywhere)
-            hasher.combine(item.plannedFor)
-            hasher.combine(item.restingUntil)
-            hasher.combine(item.lastOpenedAt)
-        }
-        return hasher.finalize()
     }
 }
 

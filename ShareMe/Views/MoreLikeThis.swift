@@ -4,9 +4,9 @@ import ShareMeKit
 
 /// Things in the library about the same subject as the one being read.
 struct MoreLikeThis: View {
-    @Environment(\.modelContext) private var context
     @Environment(UndoableDelete.self) private var undoableDelete
     let item: Item
+    let library: [Item]
     @State private var similar: [Item] = []
 
     var body: some View {
@@ -31,22 +31,46 @@ struct MoreLikeThis: View {
     }
 
     private func find() async {
-        guard let all = try? context.fetch(FetchDescriptor<Item>()) else { return }
-        let target = item.document
-        let documents = all.filter { $0.status != .pending }.map(\.descriptiveText)
-        // Large libraries take a moment, so compare away from the main thread.
+        let target = Description(item)
+        guard let similar = await Self.similar(to: target, in: library) else { return }
+        self.similar = similar.filter { $0.id != undoableDelete.pending?.id }
+    }
+
+    /// Nil if cancelled.
+    @MainActor
+    static func similar(to target: Description, in library: [Item]) async -> [Item]? {
+        guard let descriptions = await library.copied({ item -> Description? in item.status == .pending ? nil : Description(item) }) else { return nil }
+        // Large libraries take a moment, so read and compare away from the main thread.
         let ids = await Task.detached(priority: .utility) {
-            Similarity.closest(to: target, in: documents.map { Similarity.Document(id: $0.id, category: $0.category, text: $0.text) }).map(\.id)
+            Similarity.closest(to: target.document, in: descriptions.compactMap { $0?.document }).map(\.id)
         }.value
-        let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        similar = ids.compactMap { byID[$0] }.filter { !$0.isDeleted && $0.id != undoableDelete.pending?.id }
+        guard !Task.isCancelled else { return nil }
+        let wanted = Set(ids)
+        var byID: [UUID: Item] = [:]
+        for item in library where !item.isDeleted && item.modelContext != nil && wanted.contains(item.id) { byID[item.id] = item }
+        return ids.compactMap { byID[$0] }
+    }
+
+    /// What an item is about, free of the library.
+    struct Description: Sendable {
+        private let id: UUID
+        private let category: ItemCategory
+        private let title, text: String
+        private let summary: String?
+        private let details: Data?
+
+        init(_ item: Item) {
+            (id, category, title, summary, details) = (item.id, item.category, item.title, item.summary, item.detailsData)
+            text = String(item.rawText.prefix(1500))
+        }
+
+        var document: Similarity.Document {
+            let city = ItemDetails.decode(details).place?.city
+            return Similarity.Document(id: id, category: category, text: [title, summary ?? "", city ?? "", text].joined(separator: " "))
+        }
     }
 }
 
 extension Item {
-    var descriptiveText: (id: UUID, category: ItemCategory, text: String) {
-        (id, category, [title, summary ?? "", details.place?.city ?? "", String(rawText.prefix(1500))].joined(separator: " "))
-    }
-
-    var document: Similarity.Document { Similarity.Document(id: id, category: category, text: descriptiveText.text) }
+    var document: Similarity.Document { MoreLikeThis.Description(self).document }
 }

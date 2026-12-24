@@ -10,6 +10,7 @@ struct ItemDetailView: View {
     @Environment(UndoableDelete.self) private var undoableDelete
     @Environment(\.requestReview) private var requestReview
     @Bindable var item: Item
+    let library: [Item]
     /// The back button's color, which has to suit what's behind it.
     @Binding var backTint: Color?
 
@@ -31,8 +32,9 @@ struct ItemDetailView: View {
 
     private static let steps = "steps"
 
-    init(item: Item, isCooking: Bool = false, isPlanning: Bool = false, backTint: Binding<Color?>) {
+    init(item: Item, library: [Item], isCooking: Bool = false, isPlanning: Bool = false, backTint: Binding<Color?>) {
         self.item = item
+        self.library = library
         _isCooking = State(initialValue: isCooking)
         _isPlanning = State(initialValue: isPlanning)
         _backTint = backTint
@@ -139,7 +141,7 @@ struct ItemDetailView: View {
                     }
                 }
                 .padding(.horizontal, Metrics.margin)
-                if Features.isOn(.moreLikeThis) { MoreLikeThis(item: item) }
+                if Features.isOn(.moreLikeThis) { MoreLikeThis(item: item, library: library) }
                 SuggestionCard(item: item).padding(.horizontal, Metrics.margin).padding(.top, 24)
             }
             .foregroundStyle(Color.ink)

@@ -88,7 +88,7 @@ final class Item {
     }
 
     var details: ItemDetails {
-        get { ItemDetails.decode(detailsData) }
+        get { LibraryWork.count(\.detailsRead); return ItemDetails.decode(detailsData) }
         set { detailsData = newValue.encoded() }
     }
 
@@ -190,7 +190,7 @@ final class Item {
 
     /// Nothing says what it is, and nobody has said so yet.
     @MainActor
-    var needsName: Bool { status != .pending && !titleIsEdited && digest.glance.isUnnamed }
+    var needsName: Bool { needsName(digest) }
 
     func file(in collection: ItemCollection) {
         guard collections?.contains(where: { $0.id == collection.id }) != true else { return }
@@ -218,6 +218,14 @@ final class Item {
                    platform: platform, sourceURL: sourceURL, rawText: rawText, details: details)
     }
 
+    /// For the moment before `LibrarySearch` is ready.
+    var searchableText: String {
+        let parsed = parsed
+        return [title, summary ?? "", note ?? "", author ?? "", rawText, parsed.subtitle].joined(separator: " ")
+    }
+}
+
+extension ParsedItem {
     /// The one-line description under a card's title, e.g. "8 ingredients · 30 min".
     var subtitle: String {
         let d = details
@@ -239,11 +247,6 @@ final class Item {
         case .idea:
             return author ?? platform.displayName
         }
-    }
-
-    /// For the moment before `LibrarySearch` is ready.
-    var searchableText: String {
-        [title, summary ?? "", note ?? "", author ?? "", rawText, subtitle].joined(separator: " ")
     }
 }
 
