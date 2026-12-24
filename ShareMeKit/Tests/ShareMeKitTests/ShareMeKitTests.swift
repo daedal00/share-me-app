@@ -287,6 +287,13 @@ final class PipelineTests: XCTestCase {
         }
     }
 
+    func testShopsNameComesFromItsAddress() {
+        for (host, name) in [("fernandfold.co.uk", "Fernandfold"), ("www.fernandfold.co.uk", "Fernandfold"), ("shop.fernandfold.com.au", "Fernandfold"), ("fernandfold.co.kr", "Fernandfold"),
+                             ("www.fernandfold.com", "Fernandfold"), ("fernandfold.de", "Fernandfold"), ("co.uk", "Co"), ("www.ikea.co.kr", "IKEA"), ("www.zara.com", "Zara"), ("pineapple.com", "Pineapple"), ("a.co", "Amazon"), ("smile.amazon.co.uk", "Amazon"), ("amzn.to", "Amazon"), ("t.co", "T")] {
+            XCTAssertEqual(ProductParser.store(for: URL(string: "https://\(host)/p/1")), name, host)
+        }
+    }
+
     func testArticleThatMentionsAPriceIsNotShopping() {
         let price = [("product:price:amount", "128.00"), ("product:price:currency", "USD")]
         let title = "How I furnished a rented flat"
