@@ -22,8 +22,8 @@ final class DailyPickTests: XCTestCase {
     }
 
     private func plan(_ items: [Candidate], leavingOut: Set<UUID> = [], at minutes: Int = DailyPick.usualTime, offered: [DailyPick.Offer] = [],
-                      hasWeekly: Bool = false, now: Date) -> [DailyPick.Choice] {
-        DailyPick.plan(from: items, leavingOut: leavingOut, at: minutes, offered: offered, hasWeekly: hasWeekly, now: now, calendar: calendar())
+                      hasWeekly: Bool = false, cooks: Bool = true, now: Date) -> [DailyPick.Choice] {
+        DailyPick.plan(from: items, cooks: cooks, leavingOut: leavingOut, at: minutes, offered: offered, hasWeekly: hasWeekly, now: now, calendar: calendar())
     }
 
     private func offer(_ id: UUID, _ date: Date, isAnswer: Bool = false) -> DailyPick.Offer {
@@ -31,12 +31,12 @@ final class DailyPickTests: XCTestCase {
     }
 
     /// What someone who opens the app every morning is offered.
-    private func offers(_ items: [Candidate], days: Int, at minutes: Int = DailyPick.usualTime, hasWeekly: Bool = false) -> [DailyPick.Choice] {
+    private func offers(_ items: [Candidate], days: Int, at minutes: Int = DailyPick.usualTime, hasWeekly: Bool = false, cooks: Bool = true) -> [DailyPick.Choice] {
         var offered: [DailyPick.Offer] = [], all: [DailyPick.Choice] = []
         for day in 0..<days {
             let morning = calendar().date(byAdding: .day, value: day, to: date(2, 7, month: 11))!
             offered = DailyPick.kept(offered, now: morning, calendar: calendar())
-            let choices = plan(items, at: minutes, offered: offered, hasWeekly: hasWeekly, now: morning)
+            let choices = plan(items, at: minutes, offered: offered, hasWeekly: hasWeekly, cooks: cooks, now: morning)
             guard let today = choices.first, calendar().isDate(today.date, inSameDayAs: morning) else { continue }
             all.append(today)
             offered.append(offer(today.id, today.date))
@@ -110,7 +110,7 @@ final class DailyPickTests: XCTestCase {
     func testMakesWayForACollectionsReminder() {
         let items = saves(.recipe, 10)
         func days(_ reminders: Date...) -> [Date] {
-            DailyPick.plan(from: items, at: DailyPick.usualTime, reminders: reminders, now: date(23), calendar: calendar()).map(\.date)
+            DailyPick.plan(from: items, cooks: true, at: DailyPick.usualTime, reminders: reminders, now: date(23), calendar: calendar()).map(\.date)
         }
         XCTAssertEqual(days(), [date(23, 16, 30), date(24, 16, 30), date(25, 16, 30)])
         XCTAssertEqual(days(date(24, 18)), [date(23, 16, 30), date(25, 16, 30)])
@@ -198,6 +198,14 @@ final class DailyPickTests: XCTestCase {
         XCTAssertTrue(offers(saves(.recipe, 12) + trip, days: 60).contains { $0.id == trip[0].id })
     }
 
+    func testForThoseWhoDoNotCookARecipeIsASaveLikeTheOthers() {
+        let recipes = saves(.recipe, 40), ideas = saves(.idea, 40), ids = Set(recipes.map(\.id))
+        let choices = offers(recipes + ideas, days: 140, cooks: false)
+        XCTAssertFalse(choices.contains { $0.reason == .tonight })
+        XCTAssertEqual(Double(choices.filter { ids.contains($0.id) }.count) / 140, 0.5, accuracy: 0.08)
+        for choice in choices.prefix(5) { XCTAssertEqual(DailyPick.action(for: .recipe, reason: choice.reason), .open) }
+    }
+
     func testTheMomentDecidesTheKind() {
         let items = saves(.recipe, 40) + saves(.place, 40) + saves(.product, 40)
         let kinds = Dictionary(items.map { ($0.id, $0.category) }, uniquingKeysWith: { first, _ in first })
@@ -273,7 +281,7 @@ final class DailyPickTests: XCTestCase {
         let items = saves(.recipe, 3) + saves(.place, 2) + saves(.idea, 2)
         var offered: [DailyPick.Offer] = []
         let now = date(21, 16, 40)
-        while let next = DailyPick.another(from: items, offered: offered, now: now, calendar: calendar()) {
+        while let next = DailyPick.another(from: items, cooks: true, offered: offered, now: now, calendar: calendar()) {
             XCTAssertFalse(offered.contains { $0.id == next.id })
             offered.append(offer(next.id, now))
         }
@@ -282,7 +290,7 @@ final class DailyPickTests: XCTestCase {
         // That was today's, so the next is tomorrow.
         XCTAssertEqual(plan(items + saves(.idea, 9), at: 18 * 60, offered: offered, now: now).first?.date, date(22, 18))
         // Late at night dinner is over.
-        XCTAssertNotEqual(DailyPick.another(from: saves(.recipe, 3), offered: [], now: date(21, 22), calendar: calendar())?.reason, .tonight)
+        XCTAssertNotEqual(DailyPick.another(from: saves(.recipe, 3), cooks: true, offered: [], now: date(21, 22), calendar: calendar())?.reason, .tonight)
     }
 
     // MARK: Words

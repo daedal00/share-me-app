@@ -28,22 +28,9 @@ final class LibrarySearch {
 
     /// Takes in what changed. Called whenever the search page appears, and when what it lists changes.
     ///
-    /// Items are copied here on the main thread, a few milliseconds at a time: one that's deleted while another thread
-    /// reads it would crash the app. Everything slow is done with the copies, elsewhere.
+    /// Everything slow is done with copies, away from the main thread.
     func refresh(_ items: [Item]) async {
-        let clock = ContinuousClock()
-        var copies: [SearchableItem] = [], start = clock.now
-        copies.reserveCapacity(items.count)
-        for item in items {
-            if clock.now - start > .milliseconds(4) {
-                // Lets the keyboard come up and the list scroll.
-                try? await Task.sleep(for: .milliseconds(2))
-                guard !Task.isCancelled else { return }
-                start = clock.now
-            }
-            guard !item.isDeleted, item.modelContext != nil else { continue }
-            copies.append(SearchableItem(item))
-        }
+        guard let copies = await items.copied({ SearchableItem($0) }) else { return }
         let old = index, pictures = pictures
         let ready = await Task.detached(priority: .userInitiated) { [copies] in
             let words = pictures.words(for: copies.map(\.id))
@@ -81,6 +68,28 @@ final class LibrarySearch {
         let device = UIDevice.current, process = ProcessInfo.processInfo
         return PictureReadingPace.rest(isCharging: device.batteryState == .charging || device.batteryState == .full, battery: Double(device.batteryLevel),
                                        isSavingPower: process.isLowPowerModeEnabled, isHot: [.serious, .critical].contains(process.thermalState))
+    }
+}
+
+extension [Item] {
+    /// Copies what's needed of each item on the main thread, a few milliseconds at a time: one that's deleted while another
+    /// thread reads it would crash the app. Nil if cancelled.
+    @MainActor
+    func copied<Copy>(_ copy: @MainActor (Item) -> Copy) async -> [Copy]? {
+        let clock = ContinuousClock()
+        var copies: [Copy] = [], start = clock.now
+        copies.reserveCapacity(count)
+        for item in self {
+            if clock.now - start > .milliseconds(4) {
+                // Lets the keyboard come up and the list scroll.
+                try? await Task.sleep(for: .milliseconds(2))
+                guard !Task.isCancelled else { return nil }
+                start = clock.now
+            }
+            guard !item.isDeleted, item.modelContext != nil else { continue }
+            copies.append(copy(item))
+        }
+        return copies
     }
 }
 

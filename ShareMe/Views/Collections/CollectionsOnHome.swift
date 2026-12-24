@@ -7,8 +7,9 @@ extension ItemCollection {
     static func leading(_ collections: [ItemCollection], without deleted: UUID?) -> ItemCollection? {
         collections
             .filter { collection in
-                guard let date = collection.date, !collection.saves(without: deleted).isEmpty else { return false }
-                return CollectionDay.isNear(date, view: collection.style.view, restingUntil: collection.restingUntil, now: AppConfig.now)
+                guard let date = collection.date,
+                      CollectionDay.isNear(date, view: collection.style.view, restingUntil: collection.restingUntil, now: AppConfig.now) else { return false }
+                return (collection.items ?? []).contains { !$0.isDeleted && $0.id != deleted }
             }
             .min { ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }
     }

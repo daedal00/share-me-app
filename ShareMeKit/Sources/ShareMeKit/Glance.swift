@@ -27,6 +27,8 @@ public struct Glance: Equatable, Sendable {
     public let pin: String
     /// Only a link was saved, or not even that, and the post's own words never came with it.
     public let isLinkOnly: Bool
+    /// `name` says where it's from, because nothing says what it is.
+    public let isUnnamed: Bool
     public let ingredientCount: Int
     /// Ingredient names as one line: "Orzo, chicken broth, lemon".
     public let ingredientLine: String?
@@ -42,6 +44,7 @@ public struct Glance: Equatable, Sendable {
         let shortTitle = ShortTitle.make(item.title)
 
         self.isLinkOnly = isLinkOnly
+        isUnnamed = SaveName.isMissing(in: item)
         ingredientCount = ingredients.count
         ingredientLine = names.count < 2 ? nil : names.prefix(8).joined(separator: ", ").capitalizingFirst
         time = item.category == .recipe ? details.recipe?.totalTime : nil
@@ -51,7 +54,7 @@ public struct Glance: Equatable, Sendable {
         servings = item.category == .recipe ? details.recipe?.servings : nil
 
         if isLinkOnly {
-            name = item.platform == .web || item.platform == .text ? "Web link"
+            name = SaveName.saysOnlyWho(item) ? shortTitle : item.platform == .web || item.platform == .text ? "Web link"
                 : "\(item.platform.displayName) \(Self.kind(of: item))"
             paper = note.isEmpty ? .stone : .wheat
             cover = note.isEmpty ? .link : .note(note)
@@ -61,7 +64,7 @@ public struct Glance: Equatable, Sendable {
         paper = Paper.match(category: item.category, title: item.title, ingredients: ingredients)
         switch item.category {
         case .recipe:
-            cover = CoverWords.lines(for: ingredients).map(Cover.words) ?? .title(shortTitle)
+            cover = CoverWords.lines(of: names).map(Cover.words) ?? .title(shortTitle)
         case .place:
             if let latitude = details.place?.latitude, let longitude = details.place?.longitude {
                 cover = .map(latitude: latitude, longitude: longitude)
@@ -85,8 +88,13 @@ public struct Glance: Equatable, Sendable {
         return isReel ? "reel" : ExtractionPipeline.kind(of: item.sourceURL, on: item.platform).lowercased()
     }
 
+    /// Whether it's only a link as far as can be told without its details. For nearly all saves that settles it.
+    public static func looksLinkOnly(_ item: ParsedItem) -> Bool {
+        (item.sourceURL != nil || item.platform != .text) && TextTools.trimmed(item.rawText).isEmpty && (SaveName.isMadeUp(item) || SaveName.saysOnlyWho(item))
+    }
+
     private static func isLinkOnly(_ item: ParsedItem) -> Bool {
-        guard item.sourceURL != nil || item.platform != .text, TextTools.trimmed(item.rawText).isEmpty, hasPlaceholderTitle(item) else { return false }
+        guard looksLinkOnly(item) else { return false }
         switch item.category {
         case .recipe: return item.details.recipe?.isEmpty != false
         case .place: return item.details.place?.searchQuery == nil && item.details.place?.latitude == nil
@@ -95,14 +103,6 @@ public struct Glance: Equatable, Sendable {
         case .idea: return true
         }
     }
-
-    /// "Recipe from Instagram" or "example.com": made up because there was nothing to go on.
-    static func hasPlaceholderTitle(_ item: ParsedItem) -> Bool {
-        let host = item.sourceURL?.host?.replacingOccurrences(of: "www.", with: "")
-        return item.title == host || placeholder.matches(item.title) && item.title.hasSuffix(" from \(item.platform.displayName)")
-    }
-
-    private static let placeholder = Pattern(#"^(?:recipe|place|shopping|trip|idea|reel|story|video|pin|post) from \S+$"#)
 }
 
 public enum TripStop {

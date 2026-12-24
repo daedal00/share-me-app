@@ -18,7 +18,7 @@ struct SuggestionCard: View {
                 } message: { match in
                     Text("\(match.suggestion.advertiser) paid to be suggested with things that mention \(match.because.formatted(.list(type: .and))). Your iPhone made the match. Neither \(AppInfo.name) nor the advertiser is told what you save.")
                 }
-                .sheet(item: $paywall) { PaywallView(reason: $0) }
+                .paywallSheet($paywall)
         }
     }
 

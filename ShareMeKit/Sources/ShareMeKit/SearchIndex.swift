@@ -15,9 +15,11 @@ public struct SearchDocument: Sendable, Equatable {
     public var picture: PictureWords
     /// When it was saved, first and last.
     public var dates: [Date]
+    /// `title` was made up, because nothing says what this is.
+    public var isUnnamed: Bool
 
     public init(id: UUID, category: ItemCategory, platform: SourcePlatform = .text, title: String, caption: String = "", note: String = "", author: String = "",
-                details: [String] = [], collections: [String] = [], picture: PictureWords = PictureWords(), dates: [Date] = []) {
+                details: [String] = [], collections: [String] = [], picture: PictureWords = PictureWords(), dates: [Date] = [], isUnnamed: Bool = false) {
         self.id = id
         self.category = category
         self.platform = platform
@@ -29,6 +31,7 @@ public struct SearchDocument: Sendable, Equatable {
         self.collections = collections
         self.picture = picture
         self.dates = dates
+        self.isUnnamed = isUnnamed
     }
 
     public init(id: UUID, item: ParsedItem, note: String?, collections: [String], picture: PictureWords = PictureWords(), dates: [Date]) {
@@ -39,7 +42,24 @@ public struct SearchDocument: Sendable, Equatable {
                   note: note ?? "", author: item.author ?? "",
                   details: ([place?.name, place?.city, place?.kind, place?.address, product?.store, product?.brand, product?.price,
                             item.platform == .web ? item.sourceURL?.host : nil].compactMap { $0 } + (item.details.trip?.stops ?? [])),
-                  collections: collections, picture: picture, dates: dates)
+                  collections: collections, picture: picture, dates: dates, isUnnamed: SaveName.isMissing(in: item))
+    }
+}
+
+extension SearchDocument {
+    /// What someone might call this kind of thing though the post never does: nobody writes "food" under a recipe. It counts
+    /// for less than anything the save says itself.
+    fileprivate var everydayWords: String {
+        switch category {
+        case .recipe: return DinnerFit.isTreat(title) ? "food eat cook" : "food eat cook dinner"
+        case .place:
+            let symbols = Set(details.map { PlaceDetails(kind: $0).symbolName })
+            // Nothing says what it is. Most places people save are for eating.
+            if symbols.subtracting(["mappin"]).isEmpty { return "restaurant food eat" }
+            return symbols.isDisjoint(with: ["fork.knife", "cup.and.saucer.fill", "birthday.cake.fill", "mug.fill", "wineglass.fill"]) ? "" : "restaurant food eat"
+        case .product: return "buy"
+        case .trip, .idea: return ""
+        }
     }
 }
 
@@ -49,8 +69,20 @@ public struct SearchDocument: Sendable, Equatable {
 /// of a longer word, and, when nothing else fits, as a typo. A save counts for more the more of the words it has, the
 /// rarer they are, and where it has them: a title says more than a caption. One that has all of them is always shown. One
 /// that has only some is shown if it does nearly as well as the best, because people remember some things wrong.
+///
+/// A save nobody has named yet comes after those with a name, if all that fits is what kind of thing it is, what's in
+/// its picture, where it's from or when it was saved. What its own words say counts like anyone's.
 public struct SearchIndex: Sendable {
-    private struct Posting { let slot: Int32; let weight: Float }
+    private struct Posting {
+        let slot: Int32; let weight: Float
+        /// Only told apart for saves without a name.
+        var source = Source.words
+    }
+    /// How much a match says about one save among many. "Food" and "red" are in hundreds of pictures, but "red nails" isn't.
+    private enum Source: Int, Comparable {
+        case kind, picture, words
+        static func < (one: Source, other: Source) -> Bool { one.rawValue < other.rawValue }
+    }
     private struct Term {
         let letters: [UInt16]
         let mask: UInt64
@@ -59,6 +91,7 @@ public struct SearchIndex: Sendable {
     private struct Slot {
         let id: UUID
         let dates: [Date]
+        let isUnnamed: Bool
         var isGone = false
     }
 
@@ -96,41 +129,53 @@ public struct SearchIndex: Sendable {
     private mutating func add(_ document: SearchDocument) {
         remove(document.id)
         let slot = Int32(slots.count)
-        slots.append(Slot(id: document.id, dates: document.dates))
+        slots.append(Slot(id: document.id, dates: document.dates, isUnnamed: document.isUnnamed))
         slotOf[document.id] = Int(slot)
         known[document.id] = document
 
         var words: [Int: Float] = [:], ideas: [Int: Float] = [:]
-        for (text, weight) in Self.fields(of: document) where !text.isEmpty {
+        var wordSources: [Int: Source] = [:], ideaSources: [Int: Source] = [:]
+        for (text, weight, source) in Self.fields(of: document) where !text.isEmpty {
             // Nobody reads that far, and one endless page mustn't slow down the rest.
             let split = SearchWords.split(String(text.prefix(8_000)))
             let stemmed = split.map(SearchWords.stem)
             for (word, stem) in zip(split, stemmed) {
                 let number = number(of: word, stem: stem)
                 words[number] = max(words[number] ?? 0, weight)
+                if document.isUnnamed { wordSources[number] = max(wordSources[number] ?? .kind, source) }
             }
             for id in SearchConcepts.shared.meanings(of: split, stems: stemmed).joined() {
                 ideas[id] = max(ideas[id] ?? 0, weight)
-                for wide in SearchConcepts.shared.kinds(of: id) { ideas[wide] = max(ideas[wide] ?? 0, weight * 0.9) }
+                let kinds = SearchConcepts.shared.kinds(of: id)
+                for wide in kinds { ideas[wide] = max(ideas[wide] ?? 0, weight * 0.9) }
+                if document.isUnnamed { for idea in kinds + [id] { ideaSources[idea] = max(ideaSources[idea] ?? .kind, source) } }
             }
         }
+        // By meaning alone. As words they would also come up for "seafood" and "foot".
+        let everyday = SearchWords.split(document.everydayWords)
+        for id in SearchConcepts.shared.meanings(of: everyday, stems: everyday.map(SearchWords.stem)).joined() where ideas[id] == nil { ideas[id] = 0.35; ideaSources[id] = .kind }
         // "@pages.and.paws" is also typed as one word.
         let handle = SearchWords.split(document.author).joined()
-        if !handle.isEmpty { words[number(of: handle, stem: handle)] = 0.8 }
-        for (number, weight) in words { terms[number].postings.append(Posting(slot: slot, weight: weight)) }
-        for (id, weight) in ideas { meanings[id, default: []].append(Posting(slot: slot, weight: weight)) }
-        let subject = "\(document.title)\n\(document.caption)\n\(document.picture.things.joined(separator: " "))"
+        if !handle.isEmpty {
+            let number = number(of: handle, stem: handle)
+            words[number] = 0.8
+            wordSources[number] = .words
+        }
+        for (number, weight) in words { terms[number].postings.append(Posting(slot: slot, weight: weight, source: wordSources[number] ?? .words)) }
+        for (id, weight) in ideas { meanings[id, default: []].append(Posting(slot: slot, weight: weight, source: ideaSources[id] ?? .words)) }
+        let subject = "\(document.isUnnamed ? "" : document.title)\n\(document.caption)\n\(document.picture.things.joined(separator: " "))"
         if let interest = InterestFinder.interest(in: subject, category: document.category), let number = Interest.all.firstIndex(of: interest) {
-            interests[number, default: []].append(Posting(slot: slot, weight: 0.7))
+            interests[number, default: []].append(Posting(slot: slot, weight: 0.7, source: document.isUnnamed ? .kind : .words))
         }
     }
 
-    private static func fields(of document: SearchDocument) -> [(String, Float)] {
-        [(document.title, 1), (document.note, 0.95), (document.author, 0.85), (document.caption, 0.65),
-         (document.picture.things.joined(separator: " . ").replacingOccurrences(of: "_", with: " "), 0.65), (document.picture.colors.joined(separator: " . "), 0.6), (document.picture.text, 0.6),
-         (document.category == .idea ? "" : document.category == .product ? "shopping" : document.category.displayName, 0.6),
-         (document.platform == .web || document.platform == .text ? "" : document.platform.displayName, 0.6)]
-            + document.details.map { ($0, 0.95) } + document.collections.map { ($0, 0.9) }
+    private static func fields(of document: SearchDocument) -> [(text: String, weight: Float, source: Source)] {
+        [(document.title, document.isUnnamed ? 0.5 : 1, document.isUnnamed ? .kind : .words), (document.note, 0.95, .words), (document.author, 0.85, .words),
+         (document.caption, 0.65, .words), (document.picture.things.joined(separator: " . ").replacingOccurrences(of: "_", with: " "), 0.65, .picture),
+         (document.picture.colors.joined(separator: " . "), 0.6, .picture), (document.picture.text, 0.6, .words),
+         (document.category == .idea ? "" : document.category == .product ? "shopping" : document.category.displayName, 0.6, .kind),
+         (document.platform == .web || document.platform == .text ? "" : document.platform.displayName, 0.6, .kind)]
+            + document.details.map { ($0, 0.95, .words) } + document.collections.map { ($0, 0.9, .kind) }
     }
 
     private mutating func number(of word: String, stem: String) -> Int {
@@ -168,13 +213,14 @@ public struct SearchIndex: Sendable {
         guard !asked.isEmpty else {
             // With only a date: what's about that month, then what was saved in it.
             return slots.indices.filter { isWanted[$0] && (dated == nil || dated![$0] >= 0.9) }
-                .sorted { (-(dated?[$0] ?? 1), ages[$0]) < (-(dated?[$1] ?? 1), ages[$1]) }.map { slots[$0].id }
+                .sorted { (-(dated?[$0] ?? 1), slots[$0].isUnnamed ? 1 : 0, ages[$0]) < (-(dated?[$1] ?? 1), slots[$1].isUnnamed ? 1 : 0, ages[$1]) }.map { slots[$0].id }
         }
 
         var scores = [Float](repeating: 0, count: slots.count), total: Float = 0
-        var hasAll = isWanted
+        var hasAll = isWanted, telling = [Int](repeating: 0, count: slots.count)
         let size = Float(isWanted.reduce(0) { $0 + ($1 ? 1 : 0) })
-        for (best, isThere) in matches(for: Array(asked.prefix(12))) {
+        for (best, isThere, source) in matches(for: Array(asked.prefix(12))) {
+            for slot in telling.indices { telling[slot] += source[slot].rawValue }
             for slot in hasAll.indices where !isThere[slot] { hasAll[slot] = false }
             // How many it's in says how much it means. One nobody has can't tell saves apart.
             var count: Float = 0
@@ -205,7 +251,18 @@ public struct SearchIndex: Sendable {
         }
         guard best > 0 else { return [] }
         let shown = scores.indices.filter { isShown[$0] }
-        let order = Dictionary(uniqueKeysWithValues: shown.map { ($0, scores[$0] / best + 0.06 / (1 + ages[$0] / 60)) })
+        var order = Dictionary(uniqueKeysWithValues: shown.map { ($0, scores[$0] / best + 0.06 / (1 + ages[$0] / 60)) })
+        // One without a name that fits only by its kind, picture or month goes right after those that have a name and fit
+        // about as well. When some of the words are missing, a picture may be the best there is to go by.
+        let isBroad = { (slot: Int) in hasAll[slot] && slots[slot].isUnnamed && telling[slot] < Source.words.rawValue && (dated?[slot] ?? 0) <= 1 }
+        let broad = shown.filter(isBroad)
+        let named = broad.isEmpty ? [] : shown.filter { hasAll[$0] && !isBroad($0) }.map { order[$0]! }
+        for slot in broad {
+            let own = order[slot]!
+            guard let last = named.filter({ $0 >= own * 0.85 }).min(), last <= own else { continue }
+            // Between themselves they stay in order.
+            order[slot] = last - 0.001 * (2 - own)
+        }
         return shown.sorted { (order[$0]!, slots[$0].id.uuidString) > (order[$1]!, slots[$1].id.uuidString) }.map { slots[$0].id }
     }
 
@@ -239,17 +296,20 @@ public struct SearchIndex: Sendable {
         }.max() ?? 0.15
     }
 
-    /// For each word, how well each save has it, and whether that's enough to say it's there.
-    private func matches(for words: [String]) -> [(best: [Float], isThere: [Bool])] {
+    /// For each word, how well each save has it, whether that's enough to say it's there, and what says so.
+    private func matches(for words: [String]) -> [(best: [Float], isThere: [Bool], source: [Source])] {
         let stemmed = words.map(SearchWords.stem)
         let concepts = SearchConcepts.shared.meanings(of: words, stems: stemmed)
         return words.indices.map { index in
             let word = words[index], stem = stemmed[index]
             var best = [Float](repeating: 0, count: slots.count), isThere = [Bool](repeating: false, count: slots.count)
+            var source = [Source](repeating: .kind, count: slots.count)
             func take(_ postings: [Posting], _ quality: Float) {
                 for posting in postings {
                     best[Int(posting.slot)] = max(best[Int(posting.slot)], posting.weight * quality)
-                    if quality >= Self.isThere { isThere[Int(posting.slot)] = true }
+                    guard quality >= Self.isThere else { continue }
+                    isThere[Int(posting.slot)] = true
+                    source[Int(posting.slot)] = max(source[Int(posting.slot)], posting.source)
                 }
             }
             var isKnown = false
@@ -264,7 +324,7 @@ public struct SearchIndex: Sendable {
             }
             partial(word, isKnown: isKnown, take)
             if !isKnown { for id in SearchConcepts.shared.guess(word) { take(meanings[id] ?? [], 0.55) } }
-            return (best, isThere)
+            return (best, isThere, source)
         }
     }
 

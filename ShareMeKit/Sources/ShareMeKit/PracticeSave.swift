@@ -1,18 +1,6 @@
 import Foundation
 
-/// When the sales screen may come up by itself. Otherwise it only answers a tap on something in Pro.
-public enum SalesMoment {
-    /// Enough to know whether saving is useful to them.
-    public static let saves = 5
-
-    /// `saves` are the ones people made themselves, without the sample.
-    public static func isDue(saves: Int, wasShown: Bool, isForSale: Bool, hasPro: Bool, hasPrices: Bool) -> Bool {
-        saves >= Self.saves && !wasShown && isForSale && !hasPro && hasPrices
-    }
-}
-
-/// What people can practice saving with, about whatever they said they save most. It isn't something they wanted to
-/// keep, so it doesn't count as a save.
+/// What people can practice saving with, about whatever they said they save most.
 public enum PracticeSave {
     /// A trip has something to show for everyone who hasn't said.
     public static func category(for interests: [ItemCategory]) -> ItemCategory { interests.first ?? .trip }
@@ -59,14 +47,4 @@ public enum PracticeSave {
             """
         }
     }
-
-    private static let all = ItemCategory.allCases.map { split(text(for: $0)) }
-
-    /// Apps can change the spaces and lines of what's shared.
-    public static func matches(_ text: String) -> Bool {
-        guard text.utf16.count < 2000 else { return false }
-        return all.contains(split(text))
-    }
-
-    private static func split(_ text: String) -> [Substring] { text.split(whereSeparator: \.isWhitespace) }
 }

@@ -139,8 +139,8 @@ final class CollectingTests: XCTestCase {
         func text(_ date: Date, _ hasTime: Bool, at moment: Date, _ summary: String?) -> String {
             CollectionDay.reminderText(for: date, hasTime: hasTime, at: moment, summary: summary, calendar: calendar, locale: Locale(identifier: "en_GB"))
         }
-        XCTAssertEqual(text(date(11, 15), true, at: date(10, 18), "10 looks"), "Tomorrow, 15:00 · 10 looks")
-        XCTAssertEqual(text(date(11), false, at: date(11, 9), nil), "Today")
+        XCTAssertEqual(text(date(11, 15), true, at: date(10, 18), "10 looks"), "Thursday, 15:00 · 10 looks")
+        XCTAssertEqual(text(date(11), false, at: date(11, 9), nil), "Thursday")
     }
 
     private func calendar(in zone: String, _ identifier: Calendar.Identifier = .gregorian) -> Calendar {
@@ -164,7 +164,7 @@ final class CollectingTests: XCTestCase {
             XCTAssertEqual([time.day, time.hour, time.minute], [26, 15, 30], zone)
             // The evening before, by the clock there.
             let reminder = try XCTUnwrap(CollectionDay.reminder(for: day, hasTime: false, now: now, calendar: there))
-            XCTAssertEqual(CollectionDay.reminderText(for: day, hasTime: false, at: reminder, summary: nil, calendar: there, locale: english), "Tomorrow", zone)
+            XCTAssertEqual(CollectionDay.reminderText(for: day, hasTime: false, at: reminder, summary: nil, calendar: there, locale: english), "Saturday", zone)
         }
     }
 

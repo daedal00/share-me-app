@@ -38,7 +38,7 @@ struct RecipeSection: View {
                 }
             }
         }
-        .sheet(item: $paywall) { PaywallView(reason: $0) }
+        .paywallSheet($paywall)
     }
 
     private var facts: [Fact] {
