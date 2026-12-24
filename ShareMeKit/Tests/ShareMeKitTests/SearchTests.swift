@@ -182,6 +182,56 @@ final class SearchTests: XCTestCase {
         Search("who", "madridcome market", "s4"),
     ]
 
+    /// A third set, written after the first review of search and before anything was changed for it.
+    static let fresh: [Search] = [
+        Search("half", "gloss after balayage", "h1"),
+        Search("half", "boulder gym beginner night", "w7"),
+        Search("half", "that lamp that looks like a mushroom", "d2"),
+        Search("half", "pizza cash only", "c4"),
+        Search("half", "what to bring to a concert", "k6"),
+        Search("half", "oats for breakfast", "r9"),
+        Search("half", "salmon with broccoli tray bake", "r8"),
+        Search("half", "tram old town lisbon", "t5"),
+        Search("half", "handmade coffee dripper", "s3"),
+        Search("half", "tips for hanging frames", "d6"),
+        Search("typo", "photocrad binder", "k3"),
+        Search("typo", "limewsh bedroom", "d1"),
+        Search("typo", "bracelona squid", "c2"),
+        Search("typo", "cardigen", "o9"),
+        Search("typo", "kyto temples", "t8"),
+        Search("typo", "bluetooh headphone", "s5"),
+        Search("typo", "김치복음밥", "r3"),
+        Search("form", "sleeving photocards", "k3"),
+        Search("form", "stretch for desk workers", "w6"),
+        Search("form", "thrifting brooklyn", "s2"),
+        Search("form", "roasted tomatoes balcony", "p5"),
+        Search("form", "cooking noodles with butter", "r2"),
+        Search("language", "blazer negro oficina", "o5"),
+        Search("language", "lightstick battery", "k4"),
+        Search("language", "winter coat short people", "o3"),
+        Search("language", "뉴욕 피자", "c4"),
+        Search("language", "크리스마스 네일", "n4"),
+        Search("language", "libro para papá", "b5"),
+        Search("language", "sofá verde", "d5"),
+        Search("language", "aespa winter", "k2"),
+        Search("picture", "picture of a pink flower", "p6"),
+        Search("picture", "yellow building", "d8"),
+        Search("picture", "purple concert", "k6"),
+        Search("picture", "orange lamp", "d2"),
+        Search("where", "uniqlo pants", "o1"),
+        Search("where", "things to do in madrid", "c5", "s4"),
+        Search("where", "san francisco bakery", "c9"),
+        Search("when", "recipes from october", "r3", "r6"),
+        Search("when", "skirt in august", "o6"),
+        Search("who", "bakerbea oats", "r9"),
+    ]
+
+    func testFreshSearches() {
+        let (score, problems) = Self.score(Self.fresh, Self.new)
+        XCTAssertEqual(Self.fresh.count, 40)
+        XCTAssertEqual(score.topThree, 40, "\(score)\nBefore: \(Self.score(Self.fresh, Self.old).score)\n" + problems.joined(separator: "\n"))
+    }
+
     func testUnseenSearches() {
         let (score, problems) = Self.score(Self.unseen, Self.new)
         XCTAssertEqual(Self.unseen.count, 40)
