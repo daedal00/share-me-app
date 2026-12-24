@@ -8,12 +8,13 @@ final class RemoteInboxTests: XCTestCase {
           {"id":"0F4C2B1A-0000-5000-8000-000000000001","createdAt":"2026-12-22T09:00:00.123Z","url":"https://www.instagram.com/reel/C4orzo/?igsh=abc","text":"Lemon orzo","note":"friday"},
           {"id":"0F4C2B1A-0000-5000-8000-000000000002","createdAt":"2026-12-22T09:00:01Z","text":"Miso noodles\\n\\nIngredients\\n8 oz spaghetti\\n2 tbsp miso\\n\\nMethod\\n1. Boil the spaghetti until tender."},
           {"id":"0F4C2B1A-0000-5000-8000-000000000003","createdAt":"2026-12-22T09:00:02Z","url":"tel:123"},
+          {"id":"0F4C2B1A-0000-5000-8000-000000000004","createdAt":"2026-12-22T09:00:02Z","reelId":"17900000000000001"},
           {"id":"","createdAt":"2026-12-22T09:00:03Z","text":"no id"},
           {"id":"0F4C2B1A-0000-5000-8000-000000000005","createdAt":"yesterday","text":"no date"}
         ]}
         """.utf8))
         XCTAssertTrue(inbox.connected)
-        XCTAssertEqual(inbox.entries.count, 3, "two that can't be read don't hold back the rest")
+        XCTAssertEqual(inbox.entries.count, 4, "two that can't be read don't hold back the rest")
         XCTAssertEqual(inbox.entries[0].input.url?.absoluteString, "https://www.instagram.com/reel/C4orzo/")
         XCTAssertEqual(inbox.entries[0].note, "friday")
         XCTAssertNil(inbox.entries[0].parsed, "the phone still reads the full page")
@@ -22,6 +23,10 @@ final class RemoteInboxTests: XCTestCase {
         XCTAssertEqual(inbox.entries[1].platform, .instagram)
         XCTAssertEqual(ExtractionPipeline.parse(input: inbox.entries[1].input, metadata: nil).details.recipe?.ingredients.count, 2)
         XCTAssertNil(inbox.entries[2].input.url)
+        XCTAssertEqual(inbox.entries[3].reelID, "17900000000000001")
+        XCTAssertNil(inbox.entries[3].input.url, "no link is made up from the number")
+        XCTAssertEqual(inbox.entries[3].platform, .instagram)
+        XCTAssertEqual(try JSONDecoder().decode(InboxEntry.self, from: JSONEncoder().encode(inbox.entries[3])), inbox.entries[3])
     }
 
     func testFindsTheCode() {

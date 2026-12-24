@@ -54,6 +54,8 @@ struct SettingsView: View {
                     }
                 }
 
+                if Features.isOn(.dailyPick) { DailyPickSettings(hasWeekly: weekly && Features.isOn(.weeklyReminder)) }
+
                 if Features.isOn(.weeklyReminder) { Section {
                     Toggle("Weekly Reminder", isOn: Binding(get: { weekly }, set: setWeekly)).switchStyle()
                 } footer: {

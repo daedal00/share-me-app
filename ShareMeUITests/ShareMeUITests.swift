@@ -407,6 +407,11 @@ final class ShareMeUITests: XCTestCase {
         openCard("Recipe: Crispy chili eggs")
         XCTAssertTrue(button(beginning: "1 tbsp chili crisp").waitForExistence(timeout: 3))
         snapshot("62-from-instagram")
+        // Instagram gave no link to this one, and the page says so.
+        let noLink = app.staticTexts["noLink"]
+        revealInItem(noLink)
+        XCTAssertTrue(noLink.label.contains("didn’t give us a link"))
+        snapshot("66-from-instagram-no-link")
     }
 
     func testCollections() {
@@ -527,6 +532,72 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(noAlert.waitForExistence(timeout: 3))
     }
 
+    // MARK: Daily Pick
+
+    func testDailyPickIsOfferedOnceAfterFirstUse() {
+        launch("-seedSampleData", "-askDailyPick", "-clock", "17:04")
+        let question = app.staticTexts["dailyPickQuestion"], tonight = app.buttons["makeItTonight"].firstMatch
+        XCTAssertTrue(tonight.waitForExistence(timeout: 5))
+        XCTAssertFalse(question.waitForExistence(timeout: 4), "never before anything was used")
+        tonight.tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["dailyPickExample"].firstMatch.exists)
+        app.buttons["declineDailyPick"].tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+
+        openCard("Trip:")
+        let plan = app.buttons["planItem"]
+        revealInItem(plan)
+        plan.tap()
+        button(beginning: "Tomorrow Evening").tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+        XCTAssertFalse(question.waitForExistence(timeout: 4), "asked once is enough")
+
+        // It can still be turned on, and it's off until then.
+        app.buttons["Settings"].tap()
+        let daily = app.switches["Daily Pick"]
+        XCTAssertTrue(daily.waitForExistence(timeout: 5))
+        XCTAssertEqual(daily.value as? String, "0")
+        XCTAssertFalse(app.descendants(matching: .any)["dailyPickTime"].firstMatch.exists)
+    }
+
+    func testDailyPickCanBeHidden() {
+        launch("-seedSampleData", "-askDailyPick", "-clock", "17:04", "-features", "dailyPick=off")
+        let tonight = app.buttons["makeItTonight"].firstMatch
+        XCTAssertTrue(tonight.waitForExistence(timeout: 5))
+        tonight.tap()
+        XCTAssertFalse(app.staticTexts["dailyPickQuestion"].waitForExistence(timeout: 5))
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.switches["Weekly Reminder"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.switches["Daily Pick"].exists)
+    }
+
+    func testDailyPickLight() { photographDailyPick("light") }
+    func testDailyPickDark() { photographDailyPick("dark", "-forceDarkMode") }
+
+    /// The question, then Settings once it's on.
+    private func photographDailyPick(_ mode: String, _ arguments: String...) {
+        app.launchArguments = ["-uiTesting", "-showcase", "-askDailyPick", "-clock", "17:04"] + arguments
+        app.launch()
+        let tonight = app.buttons["makeItTonight"].firstMatch
+        XCTAssertTrue(tonight.waitForExistence(timeout: 5))
+        tonight.tap()
+        let question = app.staticTexts["dailyPickQuestion"]
+        XCTAssertTrue(question.waitForExistence(timeout: 8))
+        sleep(1)
+        snapshot("design-\(mode)-33-daily-pick-question")
+        app.buttons["turnOnDailyPick"].tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+        app.buttons["Settings"].tap()
+        let daily = app.switches["Daily Pick"]
+        XCTAssertTrue(daily.waitForExistence(timeout: 5))
+        XCTAssertEqual(daily.value as? String, "1")
+        XCTAssertTrue(app.descendants(matching: .any)["dailyPickTime"].firstMatch.exists)
+        sleep(1)
+        snapshot("design-\(mode)-34-daily-pick-settings")
+    }
+
     func testPlanningAndPlaying() {
         launch("-seedSampleData")
         XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
@@ -618,7 +689,7 @@ final class ShareMeUITests: XCTestCase {
 
     func testHiddenFeaturesLeaveNoTrace() {
         launch("-seedSampleData", "-samplePrices", "-features",
-               "picks=off,planning=off,catchUp=off,weeklyReminder=off,playPosts=off,moreLikeThis=off,collections=off,groceries=off,pro=off")
+               "picks=off,planning=off,catchUp=off,weeklyReminder=off,dailyPick=off,playPosts=off,moreLikeThis=off,collections=off,groceries=off,pro=off")
         XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["picksHeadline"].exists)
         XCTAssertFalse(app.buttons["groceriesButton"].exists)
