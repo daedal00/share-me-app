@@ -17,6 +17,8 @@ const (
 	maxField     = 300
 	maxListItems = 200
 	maxList      = 12_000 // all of a list's lines together
+	maxPlaces    = 50
+	maxFacts     = 12
 )
 
 // limit cuts everything taken from a page to size.
@@ -40,8 +42,15 @@ func (item ParsedItem) limited() ParsedItem {
 		r.Ingredients, r.Steps = clipList(r.Ingredients), clipList(r.Steps)
 	}
 	if p := item.Details.Place; p != nil {
-		p.Name, p.Address, p.City, p.Kind = clip(p.Name, maxField), clip(p.Address, maxField), clip(p.City, maxField), clip(p.Kind, maxField)
+		*p = p.limited()
 	}
+	item.Details.Places = clipPlaces(item.Details.Places)
+	facts := item.Details.Facts
+	item.Details.Facts = nil
+	for _, fact := range facts[:min(len(facts), maxFacts)] {
+		item.Details.Facts = append(item.Details.Facts, clip(fact, maxField))
+	}
+	item.Details.List, item.Details.Steps = clipList(item.Details.List), clipList(item.Details.Steps)
 	if p := item.Details.Product; p != nil {
 		p.Price, p.Store, p.Brand = clip(p.Price, maxField), clip(p.Store, maxField), clip(p.Brand, maxField)
 	}
@@ -52,6 +61,23 @@ func (item ParsedItem) limited() ParsedItem {
 		}
 	}
 	return item
+}
+
+func (p PlaceDetails) limited() PlaceDetails {
+	p.Name, p.Address, p.City, p.Kind = clip(p.Name, maxField), clip(p.Address, maxField), clip(p.City, maxField), clip(p.Kind, maxField)
+	return p
+}
+
+func clipPlaces(places []PlaceDetails) (out []PlaceDetails) {
+	left := maxList
+	for _, p := range places[:min(len(places), maxPlaces)] {
+		p = p.limited()
+		if left -= len(p.Name) + len(p.Address) + len(p.City) + len(p.Kind); left < 0 {
+			break
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 func clip(s string, n int) string { return strings.ToValidUTF8(truncate(s, n), "") }

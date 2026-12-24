@@ -62,6 +62,11 @@ type ItemDetails struct {
 	Place   *PlaceDetails   `json:"place,omitempty"`
 	Product *ProductDetails `json:"product,omitempty"`
 	Trip    *TripDetails    `json:"trip,omitempty"`
+	// For any category. Nothing here fills them yet.
+	Places []PlaceDetails `json:"places,omitempty"`
+	Facts  []string       `json:"facts,omitempty"`
+	List   []string       `json:"list,omitempty"`
+	Steps  []string       `json:"steps,omitempty"`
 }
 
 // ParsedItem is the response body of POST /v1/extract.
