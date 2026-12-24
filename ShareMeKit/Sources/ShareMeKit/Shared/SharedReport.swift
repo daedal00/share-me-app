@@ -6,6 +6,7 @@ public struct SharedReport: Identifiable, Equatable, Sendable {
     public enum Subject: Equatable, Sendable {
         case person(SharedDisplay.Person)
         case post(SharedDisplay.Post)
+        case collection
     }
 
     public let id = UUID()
@@ -17,6 +18,7 @@ public struct SharedReport: Identifiable, Equatable, Sendable {
         let isOwn = switch subject {
         case .person(let person): person.isMe
         case .post(let post): post.addedBy.allSatisfy(\.isMe)
+        case .collection: shared.people.allSatisfy(\.isMe) && shared.strangers.isEmpty
         }
         guard !isOwn else { return nil }
         (self.subject, collection, reference) = (subject, shared.name, shared.reference)
@@ -29,17 +31,19 @@ public struct SharedReport: Identifiable, Equatable, Sendable {
         switch subject {
         case .person(let person): return person.name
         case .post(let post): return post.content.title
+        case .collection: return collection
         }
     }
 
     /// Everything the email says besides what the person writes. The screen shows this too.
     public var details: [String] {
-        let about: [String]
+        var about: [String] = []
         switch subject {
         case .person(let person): about = ["Person: \(line(person.name)) (\(person.id.text))"]
         case .post(let post):
             let people = post.addedBy.filter { !$0.isMe }.map { "\(line($0.name)) (\($0.id.text))" }
             about = ["Save: \(line(post.content.title))", post.content.url.map { "Link: \(line($0.absoluteString, 500))" }, "Added by: \(people.joined(separator: ", "))"].compactMap { $0 }
+        case .collection: break
         }
         return about + ["Collection: \(line(collection))" + (reference.map { " (\($0))" } ?? "")]
     }

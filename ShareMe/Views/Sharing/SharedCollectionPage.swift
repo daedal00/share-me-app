@@ -307,6 +307,7 @@ struct SharedCollectionPage: View {
             }
         }
         Divider()
+        if let offered = SharedReport.offered(.collection, in: shared) { ReportButton { report = offered } }
         if shared.isOver {
             Button(role: .destructive) { forget(shared) } label: { Label("Remove From This iPhone", systemImage: "trash") }
         } else {

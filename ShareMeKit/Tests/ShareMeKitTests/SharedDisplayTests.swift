@@ -715,6 +715,15 @@ final class SharedReportTests: XCTestCase {
         XCTAssertEqual(person.details, ["Person: Ben & Co Collection: Other (\(ben.id.text))", "Collection: Nails (abc)"])
     }
 
+    func testAWholeCollectionCanBeReported() throws {
+        let report = try XCTUnwrap(SharedReport(.collection, in: shared()))
+        XCTAssertEqual(report.name, "Nails")
+        XCTAssertEqual(report.details, ["Collection: Nails (abc)"])
+        var alone = shared()
+        alone.people = [me]
+        XCTAssertNil(SharedReport(.collection, in: alone), "there's nobody else")
+    }
+
     func testWhatCanBeDoneAboutItNow() throws {
         var mine = SharedDisplay(name: "Nails", style: CollectionStyle(.looks, .tried), people: [me, ben], posts: [], isMine: true)
         XCTAssertEqual(try XCTUnwrap(SharedReport(.person(ben), in: mine)).whatToDoNow(in: mine),
