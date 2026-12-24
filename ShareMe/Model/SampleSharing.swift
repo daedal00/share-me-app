@@ -176,12 +176,16 @@ final class SampleSharing: SharingService {
 
     func leave(_ id: UUID) async throws { try change(id) { $0.state = $0.isMine ? .ended : .left } }
     func forget(_ shared: SharedDisplay) async throws { collections.removeAll { $0.id == shared.id } }
-    func startAgain(_ id: UUID) async throws -> UUID { try copy(id, myName: AppConfig.sharedName ?? "Ana") }
-    func startOwn(from shared: SharedDisplay, myName: String) async throws -> UUID { try copy(shared.id, myName: myName) }
+    func startAgain(_ id: UUID, withDone: Bool) async throws -> UUID { try copy(id, withDone, myName: AppConfig.sharedName ?? "Ana") }
+    func startOwn(from shared: SharedDisplay, withDone: Bool, myName: String) async throws -> UUID { try copy(shared.id, withDone, myName: myName) }
 
-    private func copy(_ id: UUID, myName: String) throws -> UUID {
+    private func copy(_ id: UUID, _ withDone: Bool, myName: String) throws -> UUID {
         guard let old = collections.first(where: { $0.id == id }) else { throw SharedError.notAllowed }
-        let new = SharedDisplay(name: old.name, style: old.style, people: [Person(name: myName, isMe: true, isOwner: true)], posts: old.posts, showsPictures: true)
+        let new = SharedDisplay(name: old.name, style: old.style, people: [Person(name: myName, isMe: true, isOwner: true)], posts: old.posts.map { post in
+            var post = post
+            if !withDone { (post.isDone, post.doneBy) = (false, nil) }
+            return post
+        }, showsPictures: true)
         collections.append(new)
         return new.id
     }

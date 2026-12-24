@@ -5,13 +5,15 @@ import SwiftData
 /// Between the library and a shared collection. Neither changes the other afterwards.
 @MainActor
 enum SharedCopies {
-    /// What would be sent. A note or a photo isn't in it.
+    /// What can be offered to others. `SharedOffer` decides what goes, and a note or a photo never does.
     /// - Parameter collection: whose ticks they are, because the same save can be ticked off in one collection and not in another.
     ///   Without it, nothing counts as ticked off.
-    static func offer(_ items: [Item], from collection: ItemCollection? = nil, room: Int = SharedOffer.most) -> SharedOffer {
-        SharedOffer(items.map { item in
-            SharedOffer.Save(id: item.id, item: item.parsed, hasName: !item.isUnnamed, isDone: collection.map(item.isDone(in:)) ?? false)
-        }, room: room)
+    static func saves(_ items: [Item], from collection: ItemCollection? = nil) -> [SharedOffer.Save] {
+        items.map { item in
+            // A picture without a post is one's own.
+            SharedOffer.Save(id: item.id, item: item.parsed, hasOwnName: item.titleIsEdited, hasOwnPicture: item.hasOwnPicture || (item.imageURL != nil && item.sourceURL == nil),
+                             isDone: collection.map(item.isDone(in:)) ?? false)
+        }
     }
 
     /// The person's own collection of what's in a shared one: the one it was shared from, or else one just for this.

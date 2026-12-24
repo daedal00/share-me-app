@@ -9,6 +9,8 @@ struct SavePicker: View {
     /// Everything saved.
     let library: [Item]
     var footnote: String?
+    /// What the button says when something else comes before they're added.
+    var next: String?
     let onAdd: ([Item]) -> Void
     @State private var text = ""
     /// Kept while they search for more.
@@ -40,7 +42,7 @@ struct SavePicker: View {
             .background(Color.page)
             .floatingAtBottom {
                 ActionBar {
-                    Button(chosen.isEmpty ? "Add" : chosen.count == 1 ? "Add 1 Save" : "Add \(chosen.count) Saves", action: add)
+                    Button(next ?? (chosen.isEmpty ? "Add" : chosen.count == 1 ? "Add 1 Save" : "Add \(chosen.count) Saves"), action: add)
                         .buttonStyle(.main)
                         .disabled(chosen.isEmpty)
                         .accessibilityIdentifier("addChosenSaves")

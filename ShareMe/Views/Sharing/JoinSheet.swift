@@ -118,7 +118,7 @@ struct JoinSheet: View {
         if greeting != nil {
             Button(action: join) { ActionLabel("Join", isBusy: sharing.isWorking, spinner: .white) }
                 .buttonStyle(.main)
-                .disabled(name.trimmedName == nil)
+                .disabled(name.personName == nil)
                 .busy(sharing.isWorking)
                 .accessibilityIdentifier("join")
         } else if invite == nil {
@@ -130,7 +130,7 @@ struct JoinSheet: View {
     }
 
     private func join() {
-        guard let invite, let name = name.trimmedName else { return }
+        guard let invite, let name = name.personName else { return }
         problem = nil
         Task {
             do {

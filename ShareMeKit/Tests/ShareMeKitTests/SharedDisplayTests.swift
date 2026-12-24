@@ -176,7 +176,7 @@ final class SharedDisplayTests: XCTestCase {
     func testSharingFromTheLibrary() async throws {
         let ana = ClientPhone(routes, clock), source = UUID(), from = UUID()
         func save(_ title: String, isDone: Bool = false) -> SharedOffer.Save {
-            SharedOffer.Save(id: source, item: ParsedItem(category: .idea, title: title, platform: .web), hasName: true, isDone: isDone)
+            SharedOffer.Save(id: source, item: ParsedItem(category: .idea, title: title, platform: .web), hasOwnName: true, hasOwnPicture: false, isDone: isDone)
         }
         let offer = SharedOffer([save("Red", isDone: true), save("Blue")])
         let id = try await ana.client.share(offer, withDone: false, name: "Nails", style: CollectionStyle(.haveWant, .tried), myName: "Ana", on: site, startedFrom: from)
@@ -203,14 +203,14 @@ final class SharedDisplayTests: XCTestCase {
 
     func testAllOfThemOrNone() async throws {
         let ana = ClientPhone(routes, clock)
-        let many = SharedOffer((0..<150).map { SharedOffer.Save(id: UUID(), item: ParsedItem(category: .idea, title: "\($0)", platform: .web), hasName: true, isDone: false) })
+        let many = SharedOffer((0..<150).map { SharedOffer.Save(id: UUID(), item: ParsedItem(category: .idea, title: "\($0)", platform: .web), hasOwnName: true, hasOwnPicture: false, isDone: false) })
         let style = CollectionStyle(.list, .done)
         let id = try await ana.client.share(many, withDone: false, name: "Many", style: style, myName: "Ana", on: site, startedFrom: nil)
         do { try await ana.client.add(many, withDone: false, to: id); XCTFail("it worked") } catch { XCTAssertEqual(error as? SharedError, .full) }
         let shown = try await display(ana, id)
         XCTAssertEqual(shown.posts.count, 150)
         let files = ana.files.count
-        let tooMany = SharedOffer((0...SharedLimit.saves).map { SharedOffer.Save(id: UUID(), item: ParsedItem(category: .idea, title: "\($0)", platform: .web), hasName: true, isDone: false) }, room: .max)
+        let tooMany = SharedOffer((0...SharedLimit.saves).map { SharedOffer.Save(id: UUID(), item: ParsedItem(category: .idea, title: "\($0)", platform: .web), hasOwnName: true, hasOwnPicture: false, isDone: false) }, room: .max)
         do { _ = try await ana.client.share(tooMany, withDone: false, name: "Many", style: style, myName: "Ana", on: site, startedFrom: nil); XCTFail("it worked") } catch { XCTAssertEqual(error as? SharedError, .full) }
         let all = try await ana.client.all()
         XCTAssertEqual(all.map(\.id), [id], "no half of one stays behind")
@@ -292,9 +292,10 @@ final class SharedDisplayTests: XCTestCase {
 
 /// Sharing from the library and back.
 final class SharedOfferTests: XCTestCase {
-    private func save(_ title: String, url: String? = nil, picture: String? = nil, raw: String = "", hasName: Bool = true, isDone: Bool = false, details: ItemDetails = .empty) -> SharedOffer.Save {
-        SharedOffer.Save(id: UUID(), item: ParsedItem(category: .idea, title: title, imageURL: picture.flatMap(URL.init(string:)), platform: .instagram,
-                                                      sourceURL: url.flatMap(URL.init(string:)), rawText: raw, details: details), hasName: hasName, isDone: isDone)
+    private func save(_ title: String, url: String? = nil, picture: String? = nil, raw: String = "", summary: String? = nil, hasOwnName: Bool = true, isDone: Bool = false, details: ItemDetails = .empty) -> SharedOffer.Save {
+        SharedOffer.Save(id: UUID(), item: ParsedItem(category: .idea, title: title, summary: summary, imageURL: picture.flatMap(URL.init(string:)), platform: .instagram,
+                                                      sourceURL: url.flatMap(URL.init(string:)), rawText: raw, details: details),
+                         hasOwnName: hasOwnName, hasOwnPicture: picture == "own:picture", isDone: isDone)
     }
 
     func testWhatIsSent() throws {
@@ -312,11 +313,78 @@ final class SharedOfferTests: XCTestCase {
     }
 
     func testAPhotoAloneStaysHere() {
-        let offer = SharedOffer([save("Photo", picture: "own:picture", hasName: false), save("Photo", url: "https://example.com/a", hasName: false),
-                                 save("Photo", hasName: false, details: ItemDetails(place: PlaceDetails(name: "Pier")))])
-        XCTAssertEqual(offer.parts.count, 2)
+        let offer = SharedOffer([save("Photo", picture: "own:picture", hasOwnName: false), save("Photo", url: "https://example.com/a", hasOwnName: false),
+                                 save("Photo", picture: "own:picture", hasOwnName: false, details: ItemDetails(place: PlaceDetails(name: "Pier"))),
+                                 save("Yuna", picture: "own:picture")])
+        XCTAssertEqual(offer.parts.map(\.content.title), ["Photo", "A picture", "Yuna"])
         XCTAssertEqual(offer.onlyPhotos, 1)
         XCTAssertEqual(offer.leftOut, 0)
+    }
+
+    /// What someone photographed or typed goes only if they say so, and its name isn't made from it.
+    func testWordsOfOnesOwnStayHereUntilOneSaysSo() throws {
+        let words = "SECRET words", details = ItemDetails(recipe: RecipeDetails(ingredients: [words]), facts: [words])
+        let saves = [
+            save(words, picture: "own:picture", raw: words, summary: words, hasOwnName: false, details: details),
+            save(words, raw: words, summary: words, hasOwnName: false, details: details),
+            save("Named", raw: words, summary: words, details: details),
+            // The link was among the words in the picture.
+            save(words, url: "https://example.com/SECRET", picture: "own:picture", raw: words, summary: words, hasOwnName: false),
+            save("From a post", url: "https://example.com/a", summary: "Its caption", hasOwnName: false),
+        ]
+        func sent(_ offer: SharedOffer) throws -> String { String(decoding: try JSONEncoder().encode(offer.parts.map(\.content)), as: UTF8.self) }
+        let offer = SharedOffer(saves)
+        let json = try sent(offer)
+        XCTAssertFalse(json.contains("SECRET"), json)
+        XCTAssertEqual(offer.parts.map(\.content.title), ["A picture", "A note", "Named", "A picture", "From a post"])
+        XCTAssertEqual(offer.parts.map(\.hasMore), [true, true, true, true, false])
+        XCTAssertEqual(offer.onlyNames, 4)
+        XCTAssertEqual(offer.parts[0].content, SharedContent(ParsedItem(category: .idea, title: "A picture", platform: .text)), "and nothing else")
+        XCTAssertEqual(offer.parts[4].content.summary, "Its caption")
+
+        let whole = SharedOffer(saves, whole: [saves[1].id])
+        XCTAssertEqual(whole.parts.map(\.isWhole), [false, true, false, false, true])
+        XCTAssertEqual(whole.parts[1].content.summary, words)
+        XCTAssertEqual(whole.parts[1].content.details.facts, [words])
+        XCTAssertEqual(whole.parts.filter { $0.id != saves[1].id }, offer.parts.filter { $0.id != saves[1].id })
+        XCTAssertEqual(SharedWords.sent(whole), ["The name, link, picture and details of 1 save, with a short text from the caption.", "Only the name of 3 saves from your own pictures or texts.",
+                                                 "The name and details of 1 save from your own pictures or texts.", "And that you added them."])
+        XCTAssertEqual(SharedWords.sent(SharedOffer([])), [])
+    }
+
+    /// Whatever is sent can be read on screen first.
+    func testEverythingSentIsShown() throws {
+        let place = PlaceDetails(name: "Pier", address: "1 Main St", city: "Lisbon", kind: "Café", latitude: 38.25, longitude: -9.5)
+        let other = PlaceDetails(name: "Tower", address: "2 Side St", city: "Porto", kind: "Sight", latitude: 41.25, longitude: -8.5)
+        let details = ItemDetails(recipe: RecipeDetails(servings: "4", totalTime: "25 min", ingredients: ["1 lemon"], steps: ["Stir"]), place: place,
+                                  product: ProductDetails(price: "$12", store: "Shop", brand: "Brand"), trip: TripDetails(stops: ["Big Sur"], durationDays: 3),
+                                  places: [other], facts: ["Shape: almond"], list: ["Yarn"], steps: ["Knit"])
+        let item = ParsedItem(category: .place, title: "A title", summary: "A summary", imageURL: URL(string: "https://i.ytimg.com/a.jpg"), author: "@someone",
+                              platform: .youtube, sourceURL: URL(string: "https://youtu.be/abc"), details: details)
+        let content = SharedContent(item), shown = content.shown.flatMap(\.lines).joined(separator: "\n")
+        func leaves(_ value: Any) -> [String] {
+            if let values = value as? [String: Any] { return values.values.flatMap(leaves) }
+            if let values = value as? [Any] { return values.flatMap(leaves) }
+            return ["\(value)"]
+        }
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(content))
+        let hidden = leaves(json).filter { !shown.contains($0) }
+        XCTAssertEqual(leaves(json).count, 31)
+        XCTAssertEqual(Set(hidden), ["place", "youtube", "https://i.ytimg.com/a.jpg"], "said in words")
+        XCTAssertTrue(content.shown.contains(SharedContent.Shown(title: "Kind", lines: ["Place"])))
+        XCTAssertTrue(content.shown.contains(SharedContent.Shown(title: "From", lines: ["@someone", "YouTube"])))
+        XCTAssertTrue(content.shown.contains { $0.title == "Picture" })
+        XCTAssertEqual(SharedContent(ParsedItem(category: .idea, title: "A note", platform: .text)).shown.map(\.title), ["Name", "Kind"])
+    }
+
+    /// The name of a site goes by the link, whatever the sender says.
+    func testThePlatformComesFromTheLink() throws {
+        for (url, says, expected) in [("https://example.com/p/ABC/", "instagram", SourcePlatform.web), ("https://instagram.com.example.com/p/ABC/", "instagram", .web),
+                                      ("https://www.instagram.com/p/ABC/", "web", .instagram), ("", "tiktok", .text)] {
+            let json = #"{"title":"A","platform":"\#(says)","category":"idea","url":"\#(url)"}"#
+            guard case .save(_, let content) = try SharedRecord(.save, subject: SharedID(), json: Data(json.utf8)) else { return XCTFail() }
+            XCTAssertEqual(content.platform, expected, url)
+        }
     }
 
     func testNoMoreThanFits() {
@@ -353,9 +421,36 @@ final class SharedOfferTests: XCTestCase {
         for wrong in [nil, "", "example", "https://example.com", "example.com/a", "example.com:80", "a@example.com", "example.com#a", " example.com"] {
             XCTAssertNil(SharedInvite.site(domain: wrong), wrong ?? "nil")
         }
+        for around in ["(%)", "“%”", "%.", "<%>,"] {
+            XCTAssertEqual(SharedInvite.find(in: "Look: " + around.replacingOccurrences(of: "%", with: link.absoluteString), on: [site]), invite, around)
+        }
         XCTAssertNil(SharedInvite.find(in: "https://example.com/j/abc#def", on: [site]))
         XCTAssertNil(SharedInvite.find(in: SharedWords.message(name: "Nails", link: link), on: [URL(string: "https://other.example")!]))
         XCTAssertNil(SharedInvite.find(in: String(repeating: "a ", count: 5_000) + invite.code, on: [site]))
+    }
+
+    /// Nothing that's kept or read has the secret of an invite in it.
+    func testTheSecretOfAnInviteIsLeftOut() async throws {
+        let invite = SharedInvite(), link = try XCTUnwrap(invite.link(on: site)), secret = try XCTUnwrap(link.fragment)
+        let other = try XCTUnwrap(invite.link(on: URL(string: "https://elsewhere.example")!))
+        for text in [link.absoluteString, "Join (\(link.absoluteString)). See you", invite.code, "code: \(invite.code)!", other.absoluteString,
+                     link.absoluteString.replacingOccurrences(of: "#", with: "%23"), String(repeating: "a ", count: 5_000) + link.absoluteString] {
+            XCTAssertTrue(SharedInvite.isIn(text), text)
+            let safe = SharedInvite.withoutSecrets(text)
+            XCTAssertFalse(safe.contains(secret), safe)
+            XCTAssertTrue(safe.contains(invite.id.text), "the rest stays")
+            for input in [ShareInput(text: text), ShareInput(url: link, text: text)] {
+                XCTAssertTrue(input.holdsInvite)
+                let read = await ExtractionPipeline(fetcher: nil).read(input).item
+                for kept in [read, ExtractionPipeline.parse(input: input, metadata: nil)] {
+                    XCTAssertFalse(String(decoding: try JSONEncoder().encode(kept), as: UTF8.self).contains(secret), text)
+                }
+                XCTAssertFalse(input.withoutInviteSecret.holdsInvite)
+            }
+        }
+        XCTAssertEqual(SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: link)).url?.fragment, nil)
+        for text in ["https://example.com/a#part", "Buy yarn. Then knit", "https://www.instagram.com/p/ABC/"] { XCTAssertEqual(SharedInvite.withoutSecrets(text), text) }
+        XCTAssertEqual(SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: URL(string: "https://example.com/a#part"))).url?.fragment, "part")
     }
 }
 
@@ -424,37 +519,10 @@ final class SharedWordsTests: XCTestCase {
     }
 
     func testEveryFailureHasWords() {
-        for around in ["(%)", "“%”", "%.", "<%>,"] {
-            XCTAssertEqual(SharedInvite.find(in: "Look: " + around.replacingOccurrences(of: "%", with: link.absoluteString), on: [site]), invite, around)
-        }
         let all: [SharedFailure] = [.badRequest, .unauthorized, .notAllowed, .notFound, .oldKey, .changed, .waiting, .paused, .taken, .tooMany, .full, .removed, .left, .ended,
                                     .used, .tooBig, .slowDown, .tooManyStarted, .busy, .failed, .off, .offline, .unreachable, .later, .ownInvite, .alreadyIn, .needsNewCollection]
         for failure in all {
             for task in [SharedWords.Task.looking, .joining, .sharing, .inviting, .removing, .changing] {
-
-    /// Nothing that's kept or read has the secret of an invite in it.
-    func testTheSecretOfAnInviteIsLeftOut() async throws {
-        let invite = SharedInvite(), link = try XCTUnwrap(invite.link(on: site)), secret = try XCTUnwrap(link.fragment)
-        let other = try XCTUnwrap(invite.link(on: URL(string: "https://elsewhere.example")!))
-        for text in [link.absoluteString, "Join (\(link.absoluteString)). See you", invite.code, "code: \(invite.code)!", other.absoluteString,
-                     link.absoluteString.replacingOccurrences(of: "#", with: "%23"), String(repeating: "a ", count: 5_000) + link.absoluteString] {
-            XCTAssertTrue(SharedInvite.isIn(text), text)
-            let safe = SharedInvite.withoutSecrets(text)
-            XCTAssertFalse(safe.contains(secret), safe)
-            XCTAssertTrue(safe.contains(invite.id.text), "the rest stays")
-            for input in [ShareInput(text: text), ShareInput(url: link, text: text)] {
-                XCTAssertTrue(input.holdsInvite)
-                let read = await ExtractionPipeline(fetcher: nil).read(input).item
-                for kept in [read, ExtractionPipeline.parse(input: input, metadata: nil)] {
-                    XCTAssertFalse(String(decoding: try JSONEncoder().encode(kept), as: UTF8.self).contains(secret), text)
-                }
-                XCTAssertFalse(input.withoutInviteSecret.holdsInvite)
-            }
-        }
-        XCTAssertEqual(SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: link)).url?.fragment, nil)
-        for text in ["https://example.com/a#part", "Buy yarn. Then knit", "https://www.instagram.com/p/ABC/"] { XCTAssertEqual(SharedInvite.withoutSecrets(text), text) }
-        XCTAssertEqual(SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: URL(string: "https://example.com/a#part"))).url?.fragment, "part")
-    }
                 let words = SharedWords.problem(failure, while: task)
                 XCTAssertTrue(words.hasSuffix("."), words)
                 XCTAssertFalse(words.contains("_") || words.contains("server"), words)
@@ -465,6 +533,18 @@ final class SharedWordsTests: XCTestCase {
         XCTAssertFalse(SharedWords.problem(SharedFailure.notFound, while: .inviting).contains("Ask for a new one"))
         XCTAssertTrue(SharedWords.problem(SharedError.full, while: .changing).contains("200"))
         XCTAssertTrue(SharedWords.problem(SharedError.unreadable, while: .looking).contains("invite"))
+    }
+
+    /// "Added by you" is only ever about the person who reads it.
+    func testNobodyIsCalledYou() throws {
+        for name in ["you", "You", " YOU ", "y o u", "“you”", "yöu", "ｙｏｕ", "уоu", "Υου", "y\u{200D}ou", "yo\u{301}u", "y0u"] {
+            XCTAssertFalse(SharedWords.canBeName(name), name)
+            XCTAssertEqual(SharedGreeting(name: "Nails", ownerName: name).limited().ownerName, "Someone", name)
+        }
+        for name in ["Ana", "Youssef", "Yuna", "Younes", "Юля", "유나", "Ю"] {
+            XCTAssertTrue(SharedWords.canBeName(name), name)
+            XCTAssertEqual(SharedGreeting(name: "Nails", ownerName: name).limited().ownerName, name)
+        }
     }
 
     func testNames() {

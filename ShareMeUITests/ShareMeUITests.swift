@@ -619,6 +619,22 @@ final class ShareMeUITests: XCTestCase {
         let done = app.switches["shareDone"].firstMatch
         revealInItem(done)
         XCTAssertEqual(done.value as? String, "0", "what's ticked off stays private until they say so")
+        // The one that got its name from the words in a picture goes without them, until they say so.
+        let first = app.buttons.matching(identifier: "offeredSave").firstMatch
+        for _ in 0..<4 where !first.isHittable { app.swipeDown() }
+        XCTAssertTrue(first.label.hasPrefix("A picture"), first.label)
+        first.tap()
+        let details = app.switches["shareDetails"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        XCTAssertEqual(details.value as? String, "0")
+        let words = app.staticTexts["Daisies on a sheer base. Ask for Mia, Friday at 3."]
+        XCTAssertFalse(words.exists)
+        details.switches.firstMatch.tap()
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        details.switches.firstMatch.tap()
+        XCTAssertTrue(words.waitForNonExistence(timeout: 5))
+        app.navigationBars["What They’ll See"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
         revealInItem(name)
         name.tap()
         name.typeText("Ana\n")
@@ -1464,6 +1480,14 @@ final class ShareMeUITests: XCTestCase {
         app.buttons["addToShared"].tap()
         XCTAssertTrue(app.buttons["addChosenSaves"].waitForExistence(timeout: 5))
         shoot("75-add-saves")
+        // Nothing is added before they've seen what goes.
+        for name in ["Cherries on nude", "Daisies"] {
+            revealInItem(app.buttons[name])
+            app.buttons[name].tap()
+        }
+        app.buttons["addChosenSaves"].tap()
+        XCTAssertTrue(app.buttons["addToSharedNow"].waitForExistence(timeout: 5))
+        shoot("107-look-before-adding")
         app.buttons["Cancel"].tap()
         app.buttons["Collection Options"].tap()
         app.buttons["People"].tap()
@@ -1503,6 +1527,19 @@ final class ShareMeUITests: XCTestCase {
         app.buttons["Share With Others"].tap()
         XCTAssertTrue(app.buttons["shareAndInvite"].waitForExistence(timeout: 5))
         shoot("81-share")
+        app.buttons["seeAllOffered"].tap()
+        XCTAssertTrue(app.navigationBars["What They’ll See"].waitForExistence(timeout: 5))
+        shoot("108-all-offered")
+        app.buttons.matching(identifier: "offeredSave").firstMatch.tap()
+        XCTAssertTrue(app.switches["shareDetails"].firstMatch.waitForExistence(timeout: 5))
+        shoot("109-one-offered")
+        app.switches["shareDetails"].firstMatch.switches.firstMatch.tap()
+        shoot("110-one-offered-whole")
+        for _ in 0..<2 {
+            app.navigationBars["What They’ll See"].buttons.element(boundBy: 0).tap()
+            sleep(1)
+        }
+        XCTAssertTrue(app.buttons["shareAndInvite"].waitForExistence(timeout: 5))
         app.swipeUp()
         shoot("82-share-below")
     }

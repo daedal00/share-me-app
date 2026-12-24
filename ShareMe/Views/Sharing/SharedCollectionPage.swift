@@ -11,6 +11,12 @@ struct SharedCollectionPage: View {
 
     private enum Naming { case collection, me }
 
+    /// Chosen to go in. They're looked at first.
+    private struct Adding: Identifiable {
+        let id = UUID()
+        let saves: [SharedOffer.Save]
+    }
+
     @Environment(\.modelContext) private var context
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -29,6 +35,9 @@ struct SharedCollectionPage: View {
     @State private var screen = Viewport()
     @State private var heroIsPast = false
     @State private var sheet: Sheet?
+    @State private var chosen: [SharedOffer.Save] = []
+    @State private var adding: Adding?
+    @State private var isAskingAboutTicks = false
     @State private var isLeaving = false
     /// Said among the people, and asked about once that sheet has gone.
     @State private var wantsToLeave = false
@@ -66,12 +75,18 @@ struct SharedCollectionPage: View {
         content
             .sheet(item: $sheet) {
                 if wantsToLeave { (wantsToLeave, isLeaving) = (false, true) }
+                if !chosen.isEmpty { (chosen, adding) = ([], Adding(saves: chosen)) }
             } content: { sheet in
                 switch sheet {
                 case .people: PeopleSheet(id: id) { wantsToLeave = true }
                 case .invite: InviteSheet(id: id)
-                case .saves: SavePicker(inside: inside(shared), library: library, footnote: "Your notes and photos stay with you.") { add($0, to: shared) }
+                case .saves: SavePicker(inside: inside(shared), library: library, footnote: "Your notes and photos stay with you.", next: "Continue") { chosen = SharedCopies.saves($0) }
                 case .map: StopsMapSheet(name: shared.name, stops: stops)
+                }
+            }
+            .sheet(item: $adding) { adding in
+                AddToSharedSheet(name: shared.name, saves: adding.saves, room: room(shared)) { offer in
+                    change { try await $0.add(offer, to: id) }
                 }
             }
             .modifier(Reporting(shared: shared, report: $report))
@@ -80,6 +95,7 @@ struct SharedCollectionPage: View {
     private func asking(_ content: some View, _ shared: SharedDisplay) -> some View {
         content
             .modifier(LeaveQuestion(shared: shared, isAsking: $isLeaving) { leave(shared, keepingCopy: $0) })
+            .modifier(TicksQuestion(shared: shared, isAsking: $isAskingAboutTicks) { goOn(shared, withDone: $0) })
             .confirmationDialog("Remove for everyone?", isPresented: Binding { removing != nil } set: { if !$0 { removing = nil } }, titleVisibility: .visible, presenting: removing) { post in
                 Button("Remove", role: .destructive) { change { try await $0.remove(post, from: id) } }
             } message: { _ in
@@ -93,7 +109,7 @@ struct SharedCollectionPage: View {
             .alert(naming == .me ? "Your Name" : "Rename for Everyone", isPresented: Binding { naming != nil } set: { if !$0 { naming = nil } }, presenting: naming) { what in
                 TextField("Name", text: $draft)
                 Button("Cancel", role: .cancel) {}
-                Button(what == .me ? "Continue" : "Save") { named(what, shared) }
+                Button(what == .me ? "Continue" : "Save") { named(what, shared) }.disabled(what == .me && draft.personName == nil)
             } message: { what in
                 if what == .me { Text("Everyone in the collection sees it. You’re asked only once.") }
             }
@@ -317,18 +333,7 @@ struct SharedCollectionPage: View {
         return Set(library.filter { item in sources.contains(item.id) || PostIdentity.key(for: item.sourceURL).map(posts.contains) == true }.map(\.id))
     }
 
-    private func add(_ items: [Item], to shared: SharedDisplay) {
-        let offer = SharedCopies.offer(items, room: SharedOffer.most - shared.posts.reduce(0) { $0 + $1.ids.count })
-        Task {
-            if !offer.parts.isEmpty { problem = await sharing.change(id) { try await $0.add(offer, to: id) } }
-            guard problem == nil else { return }
-            // Once the sheet has gone, or this would be lost.
-            try? await Task.sleep(for: .seconds(0.6))
-            let photos = offer.onlyPhotos
-            if photos > 0 { problem = "\(photos == 1 ? "A photo without a name" : "\(photos) photos without names") stayed with you. Photos aren’t shared, so there was nothing to add. Give it a name first." }
-            if offer.leftOut > 0 { problem = "\(offer.leftOut == 1 ? "1 save doesn’t" : "\(offer.leftOut) saves don’t") fit. A shared collection holds \(SharedOffer.most)." }
-        }
-    }
+    private func room(_ shared: SharedDisplay) -> Int { SharedOffer.most - shared.posts.reduce(0) { $0 + $1.ids.count } }
 
     @discardableResult
     private func saveCopy(_ shared: SharedDisplay) -> Bool {
@@ -337,16 +342,21 @@ struct SharedCollectionPage: View {
         return isSaved
     }
 
-    private func goOn(_ shared: SharedDisplay) {
+    /// - Parameter withDone: nil when they haven't been asked yet.
+    private func goOn(_ shared: SharedDisplay, withDone: Bool? = nil) {
         // Without the keys, nobody remembers who this person was.
         if shared.state == .withoutKeys, AppConfig.sharedName == nil, sharing.next(after: shared) == nil {
             draft = ""
             naming = .me
             return
         }
+        if withDone == nil, sharing.next(after: shared) == nil, shared.posts.contains(where: \.isDone) {
+            isAskingAboutTicks = true
+            return
+        }
         Task {
             do {
-                if let new = try await sharing.continueInNew(shared, myName: SharedNameField.known) { onGo(.shared(new)) }
+                if let new = try await sharing.continueInNew(shared, withDone: withDone == true, myName: SharedNameField.known) { onGo(.shared(new)) }
             } catch {
                 problem = SharedWords.problem(error, while: .sharing)
             }
@@ -358,8 +368,13 @@ struct SharedCollectionPage: View {
         switch what {
         case .collection: change { try await $0.rename(id, to: name) }
         case .me:
+            guard let name = name.personName else { return }
             AppConfig.sharedName = String(name.prefix(SharedNameField.longest))
-            goOn(shared)
+            Task {
+                // Once the question about the name has gone, or the next one would be lost.
+                try? await Task.sleep(for: .seconds(0.6))
+                goOn(shared)
+            }
         }
     }
 
@@ -413,6 +428,22 @@ private struct LeaveQuestion: ViewModifier {
         } message: {
             Text((shared.isMine ? "It ends for everyone. They keep what they’ve already seen, and nothing in your library changes."
                  : "You won’t see anything new. What you added stays with the others.") + (shared.isPaused ? " The others hear of it when sharing is back." : ""))
+        }
+    }
+}
+
+/// Whether what's ticked off goes along to a new one. Some of it may be what others did.
+private struct TicksQuestion: ViewModifier {
+    let shared: SharedDisplay
+    @Binding var isAsking: Bool
+    let onAnswer: (_ withDone: Bool) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Share what’s ticked off too?", isPresented: $isAsking, titleVisibility: .visible) {
+            Button("Leave It Out") { onAnswer(false) }
+            Button("Share It Too") { onAnswer(true) }
+        } message: {
+            Text("“\(shared.style.doneWord.label)” is on \(shared.posts.filter(\.isDone).count), and some of that may be from others. The people you invite would see it with your name.")
         }
     }
 }

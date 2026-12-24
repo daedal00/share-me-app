@@ -138,7 +138,8 @@ extension SharedClient {
 
     /// A new collection with the same saves, when this one can't go on: `keysRefused` or `needsNewCollection`. The old one stays
     /// until the owner stops it. Everyone has to be invited again.
-    public func startAgain(_ id: UUID) async throws -> UUID {
+    /// - Parameter withDone: whether what's ticked off goes along. Some of it may be someone else's.
+    public func startAgain(_ id: UUID, withDone: Bool) async throws -> UUID {
         try await ready()
         return try await alone(id) {
             guard try await self.pass(id).access.isOwner else { throw SharedError.notAllowed }
@@ -148,26 +149,26 @@ extension SharedClient {
             let gone = Set((access.change?.departed ?? [:]).keys).union((access.pending?.departed ?? [:]).keys)
             for person in gone where await self.isIn(person, id) { try await self.ask(id, byHand: true) { .remove($0, person) } }
             let (old, pass) = try await self.readable(id)
-            return try await self.copy(old, pass.access, myName: pass.myName, on: pass.server)
+            return try await self.copy(old, pass.access, withDone: withDone, myName: pass.myName, on: pass.server)
         }
     }
 
     /// Anyone's own collection with what this phone has of a shared one, also when that's over or its owner has lost their phone.
     /// They become its owner, with a new identity and keys, and invite people themselves. Nothing happens to the old one.
-    public func startOwn(from id: UUID, on server: URL) async throws -> UUID {
+    public func startOwn(from id: UUID, withDone: Bool, on server: URL) async throws -> UUID {
         try await ready()
         return try await alone(id) {
             let (old, pass) = try await self.readable(id)
-            return try await self.copy(old, pass.access, myName: pass.myName, on: server)
+            return try await self.copy(old, pass.access, withDone: withDone, myName: pass.myName, on: server)
         }
     }
 
     /// The same for one in `withoutKeys`.
-    public func startOwn(fromWithoutKeys id: SharedID, myName: String, on server: URL) async throws -> UUID {
+    public func startOwn(fromWithoutKeys id: SharedID, withDone: Bool, myName: String, on server: URL) async throws -> UUID {
         try await ready()
         guard let old = withoutKeys.first(where: { $0.id == id }) else { throw SharedError.notAllowed }
         // Who they were went with the keys. It's only for reading, and it's never stored.
-        return try await copy(old, SharedAccess(), myName: myName, on: server)
+        return try await copy(old, SharedAccess(), withDone: withDone, myName: myName, on: server)
     }
 
     private func readable(_ id: UUID) throws -> (SharedCollection, SharedPass) {
@@ -175,7 +176,7 @@ extension SharedClient {
         return (collection, entry.pass)
     }
 
-    private func copy(_ old: SharedCollection, _ access: SharedAccess, myName: String, on server: URL) async throws -> UUID {
+    private func copy(_ old: SharedCollection, _ access: SharedAccess, withDone: Bool, myName: String, on server: URL) async throws -> UUID {
         guard !old.isReadOnly else { throw SharedError.needsUpdate }
         let new = try await start(name: old.name(for: access), view: old.view(for: access), doneWord: old.doneWord(for: access),
                                   myName: myName, on: server, startedFrom: old.startedFrom)
@@ -184,7 +185,7 @@ extension SharedClient {
                 for save in old.saves(for: access) {
                     let copy = SharedID()
                     try collection.write(.save(copy, save.content), as: pass.access, source: old.sources[save.id])
-                    if save.isDone { try collection.write(.done(copy, true, at: save.doneAt), as: pass.access) }
+                    if withDone, save.isDone { try collection.write(.done(copy, true, at: nil), as: pass.access) }
                 }
             }
         } catch {

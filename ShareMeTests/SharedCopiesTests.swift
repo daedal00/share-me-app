@@ -67,13 +67,13 @@ final class SharedCopiesTests: XCTestCase {
         library.context.insert(card)
         for collection in [have, want] { card.file(in: collection) }
         card.markDone(true, in: have)
-        XCTAssertEqual(SharedCopies.offer([card], from: have).done, 1)
-        XCTAssertEqual(SharedCopies.offer([card], from: want).done, 0)
-        XCTAssertEqual(SharedCopies.offer([card]).done, 0)
+        XCTAssertEqual(SharedOffer(SharedCopies.saves([card], from: have)).done, 1)
+        XCTAssertEqual(SharedOffer(SharedCopies.saves([card], from: want)).done, 0)
+        XCTAssertEqual(SharedOffer(SharedCopies.saves([card])).done, 0)
         // Ticked off everywhere, and then not in one of them.
         card.markDone(true)
         card.markDone(false, in: want)
-        XCTAssertEqual(SharedCopies.offer([card], from: want).done, 0)
+        XCTAssertEqual(SharedOffer(SharedCopies.saves([card], from: want)).done, 0)
     }
 
     func testMyTicksComeBackInTheCopy() throws {
@@ -108,10 +108,23 @@ final class SharedCopiesTests: XCTestCase {
         item.markDone(true)
         let photo = Item(title: InboxEntry.pictureTitle, status: .parsed)
         photo.imageURLString = Item.ownPicture
-        let offer = SharedCopies.offer([item, photo])
+        let offer = SharedOffer(SharedCopies.saves([item, photo]))
         XCTAssertEqual(offer.parts.map(\.content.title), ["Red"])
         XCTAssertEqual(offer.onlyPhotos, 1)
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(offer.parts.map(\.content)), as: UTF8.self).contains("SECRET"))
+    }
+
+    /// Only a name that someone typed goes with a picture or a text of their own.
+    func testWhatWasReadFromOnesOwnIsNotOffered() throws {
+        let screenshot = Item(title: "SECRET", status: .parsed), text = Item(title: "SECRET", status: .parsed), named = Item(title: "SECRET", status: .parsed)
+        for item in [screenshot, text, named] { (item.rawText, item.summary) = ("SECRET words", "SECRET words") }
+        screenshot.imageURLString = Item.ownPicture
+        named.rename(to: "Yarn")
+        let saves = SharedCopies.saves([screenshot, text, named]), offer = SharedOffer(saves)
+        XCTAssertEqual(offer.parts.map(\.content.title), ["A picture", "A note", "Yarn"])
+        XCTAssertTrue(offer.parts.allSatisfy(\.hasMore))
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(offer.parts.map(\.content)), as: UTF8.self).contains("SECRET"))
+        XCTAssertEqual(SharedOffer(saves, whole: [text.id]).parts.map(\.content.title), ["A picture", "SECRET", "Yarn"])
     }
 
     /// Someone shares the invite they got with this app. It's a key, so it isn't kept.
@@ -132,7 +145,6 @@ final class SharedCopiesTests: XCTestCase {
         XCTAssertEqual(try library.items().map(\.rawText), ["Buy yarn"])
         XCTAssertTrue(library.inbox.entries().isEmpty)
     }
-}
 
     /// Switched off or not, it's an invite and never a save.
     func testAnInviteIsKnownWhileSharingIsOff() throws {
@@ -163,3 +175,4 @@ final class SharedCopiesTests: XCTestCase {
         library.processor.addCaption(link.absoluteString, to: items[0], in: library.context)
         XCTAssertFalse(items[0].rawText.contains(secret))
     }
+}

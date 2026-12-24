@@ -37,8 +37,8 @@ protocol SharingService: AnyObject {
 
     func leave(_ id: UUID) async throws
     func forget(_ shared: SharedDisplay) async throws
-    func startAgain(_ id: UUID) async throws -> UUID
-    func startOwn(from shared: SharedDisplay, myName: String) async throws -> UUID
+    func startAgain(_ id: UUID, withDone: Bool) async throws -> UUID
+    func startOwn(from shared: SharedDisplay, withDone: Bool, myName: String) async throws -> UUID
 }
 
 /// An invite for one person, ready to send.
@@ -209,10 +209,10 @@ final class Sharing {
     }
 
     /// The same saves in a new collection of this person's own. A second time opens the first one.
-    func continueInNew(_ shared: SharedDisplay, myName: String) async throws -> UUID? {
+    func continueInNew(_ shared: SharedDisplay, withDone: Bool, myName: String) async throws -> UUID? {
         if let next = next(after: shared) { return next }
         return try await once {
-            let id = shared.canStartAgain ? try await service.startAgain(shared.id) : try await service.startOwn(from: shared, myName: myName)
+            let id = shared.canStartAgain ? try await service.startAgain(shared.id, withDone: withDone) : try await service.startOwn(from: shared, withDone: withDone, myName: myName)
             AppConfig.sharedAgain[shared.id.uuidString] = id.uuidString
             return id
         }

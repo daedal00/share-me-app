@@ -291,7 +291,9 @@ struct SharedNameField: View {
                     .onChange(of: name) { _, new in if new.count > Self.longest { name = String(new.prefix(Self.longest)) } }
                     .accessibilityIdentifier("sharedNameField")
                     .fieldStyle(isFocused: focused)
-                Text("Everyone in the collection sees it. You’re asked only once.").font(.footnote).foregroundStyle(Color.inkSecondary)
+                Text(SharedWords.canBeName(name) ? "Everyone in the collection sees it. You’re asked only once." : "Everyone sees “you” where they did something themselves. Pick another name.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.inkSecondary)
             } else {
                 Text("They see you as \(name).").foregroundStyle(Color.ink)
                 Button("Use Another Name") {
@@ -308,6 +310,8 @@ struct SharedNameField: View {
 extension String {
     /// Without spaces around it, or nil if nothing is left.
     var trimmedName: String? { trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty }
+    /// The same, or nil if it can't be what someone is called.
+    var personName: String? { trimmedName.flatMap { SharedWords.canBeName($0) ? $0 : nil } }
 }
 
 // MARK: - Home

@@ -108,7 +108,7 @@ final class SharedClientTests: XCTestCase {
         await assertFails(.off) { try await ana.client.join(invite, myName: "B", on: site) }
         await assertFails(.off) { try await ana.client.invite(to: id) }
         await assertFails(.off) { try await ana.client.planRemoval(of: [], from: id) }
-        await assertFails(.off) { try await ana.client.startAgain(id) }
+        await assertFails(.off) { try await ana.client.startAgain(id, withDone: false) }
         await ana.client.syncAll()
         await ana.client.connectionReturned()
         var asked = await routes.asked.count
@@ -467,7 +467,7 @@ final class SharedClientTests: XCTestCase {
             XCTAssertTrue(shown.canChange)
         }
 
-        let new = try await ana.client.startAgain(id)
+        let new = try await ana.client.startAgain(id, withDone: false)
         try await ana.client.sync(new)
         let titles = try await ana.titles(new)
         XCTAssertEqual(titles, ["Lemon orzo"])
@@ -713,7 +713,7 @@ final class SharedClientTests: XCTestCase {
         let old = try await ben.entry(his)
 
         await routes.forgetAsked()
-        let own = try await ben.client.startOwn(from: his, on: site)
+        let own = try await ben.client.startOwn(from: his, withDone: false, on: site)
         let asked = await routes.asked.count
         XCTAssertEqual(asked, 0, "it needs no one")
         ben.reopen()
@@ -722,7 +722,7 @@ final class SharedClientTests: XCTestCase {
         XCTAssertEqual(entry.collection.info(for: entry.access), .info(name: "Dinners", view: "looks", doneWord: "Cooked"))
         XCTAssertEqual(entry.collection.members(for: entry.access).map(\.name), ["Ben"])
         let saves = entry.collection.saves(for: entry.access)
-        XCTAssertEqual(Set(saves.map { "\($0.content.title) \($0.isDone)" }), ["Lemon orzo true", "Tacos false"])
+        XCTAssertEqual(Set(saves.map { "\($0.content.title) \($0.isDone)" }), ["Lemon orzo false", "Tacos false"], "what's ticked off stays behind, unless they say so")
         XCTAssertTrue(Set(saves.map(\.id)).isDisjoint(with: old.collection.saves(for: old.access).map(\.id)))
         XCTAssertNotEqual(entry.access.collection, old.access.collection)
         XCTAssertNotEqual(entry.access.me.id, old.access.me.id)
@@ -730,6 +730,10 @@ final class SharedClientTests: XCTestCase {
         XCTAssertEqual(tokens.count, 2)
         let after = try await ben.entry(his)
         XCTAssertEqual(after.collection, old.collection, "nothing happens to the old one")
+        let ticked = try await ben.entry(ben.client.startOwn(from: his, withDone: true, on: site))
+        let done = ticked.collection.saves(for: ticked.access).filter(\.isDone)
+        XCTAssertEqual(done.map(\.content.title), ["Lemon orzo"])
+        XCTAssertEqual(done.map(\.doneAt), [nil], "but not when")
 
         // Now Ben invites.
         try await ben.client.sync(own)
@@ -751,7 +755,7 @@ final class SharedClientTests: XCTestCase {
         try await ana.client.leave(id)
         await assertFails(.ended) { try await others[3].phone.syncLater(others[3].id) }
         for (phone, its) in others {
-            let own = try await phone.client.startOwn(from: its, on: site), titles = try await phone.titles(own)
+            let own = try await phone.client.startOwn(from: its, withDone: false, on: site), titles = try await phone.titles(own)
             XCTAssertEqual(titles, ["Lemon orzo"])
             try await phone.client.sync(own)
             _ = try await phone.client.invite(to: own)
@@ -766,7 +770,7 @@ final class SharedClientTests: XCTestCase {
         let old = try await collection(ana, id)
         try ana.secrets.set(nil, for: id.uuidString)
         ana.reopen()
-        let own = try await ana.client.startOwn(fromWithoutKeys: old, myName: "Ana", on: site)
+        let own = try await ana.client.startOwn(fromWithoutKeys: old, withDone: false, myName: "Ana", on: site)
         try await ana.client.sync(own)
         ana.reopen()
         let entry = try await ana.entry(own), without = await ana.client.withoutKeys
@@ -774,7 +778,7 @@ final class SharedClientTests: XCTestCase {
         XCTAssertTrue(entry.access.isOwner)
         XCTAssertNotEqual(entry.collection.id, old)
         XCTAssertEqual(without.map(\.id), [old])
-        do { _ = try await ana.client.startOwn(fromWithoutKeys: SharedID(), myName: "Ana", on: site); XCTFail("it worked") } catch {}
+        do { _ = try await ana.client.startOwn(fromWithoutKeys: SharedID(), withDone: false, myName: "Ana", on: site); XCTFail("it worked") } catch {}
     }
 
     func testAFailedCopyLeavesNothing() async throws {
@@ -793,7 +797,7 @@ final class SharedClientTests: XCTestCase {
         let client = SharedClient(store: store, secrets: ben.secrets, transport: routes, isOn: { true }, now: { [clock] in clock.now })
         _ = try await client.all()
         writes.isOn = false
-        await assertFails(.failed) { try await client.startOwn(from: his, on: site) }
+        await assertFails(.failed) { try await client.startOwn(from: his, withDone: false, on: site) }
         let ids = try await client.all().map(\.id)
         XCTAssertEqual(ids, [his])
         XCTAssertEqual(ben.secrets.stored.count, 1)
@@ -824,7 +828,7 @@ final class SharedClientTests: XCTestCase {
         let entry = try await ana.entry(id)
         XCTAssertEqual(entry.collection.saves(for: entry.access).count, 2, "what was written is still here")
 
-        let new = try await ana.client.startAgain(id)
+        let new = try await ana.client.startAgain(id, withDone: false)
         let titles = try await ana.titles(new), members = await members(collection), newID = try await self.collection(ana, new)
         XCTAssertEqual(Set(titles), ["Lemon orzo", "Tacos"])
         XCTAssertFalse(members.contains(ben), "whoever was removed loses their access first")

@@ -107,6 +107,33 @@ public enum SharedWords {
         return all.isEmpty ? nil : "With " + list(all)
     }
 
+    static func commas(_ words: [String?]) -> String { words.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ") }
+
+    // MARK: Before anything is sent
+
+    /// What goes, in short. The person can open each save to see all of it.
+    public static func sent(_ offer: SharedOffer) -> [String] {
+        func saves(_ count: Int) -> String { count == 1 ? "1 save" : "\(count) saves" }
+        let names = offer.onlyNames, agreed = offer.parts.filter { $0.hasMore && $0.isWhole }.count, posts = offer.parts.count - names - agreed
+        var lines: [String] = []
+        if posts > 0 { lines.append("The name, link, picture and details of \(saves(posts)), with a short text from the caption.") }
+        if names > 0 { lines.append("Only the name of \(saves(names)) from your own pictures or texts.") }
+        if agreed > 0 { lines.append("The name and details of \(saves(agreed)) from your own pictures or texts.") }
+        if !lines.isEmpty { lines.append("And that you added \(offer.parts.count == 1 ? "it" : "them").") }
+        return lines
+    }
+
+    /// What doesn't go, and why.
+    public static func notSent(_ offer: SharedOffer) -> [String] {
+        var lines: [String] = []
+        if offer.onlyPhotos > 0 { lines.append(offer.onlyPhotos == 1 ? "1 photo without a name stays with you." : "\(offer.onlyPhotos) photos without names stay with you.") }
+        if offer.leftOut > 0 { lines.append("\(offer.leftOut == 1 ? "1 save doesn’t" : "\(offer.leftOut) saves don’t") fit. A shared collection holds \(SharedOffer.most).") }
+        return lines
+    }
+
+    /// Whether others could take this name for the person who reads it: "Added by you".
+    public static func canBeName(_ name: String) -> Bool { !SharedLimit.meansYou(name) }
+
     // MARK: Invites
 
     /// "Friday, January 1".

@@ -105,11 +105,11 @@ extension SharedCollections {
         if shared.state == .withoutKeys { try await client.forget(withoutKeys: withoutKeys(shared.id)) } else { try await client.forget(shared.id) }
     }
 
-    func startAgain(_ id: UUID) async throws -> UUID { try await client.startAgain(id) }
+    func startAgain(_ id: UUID, withDone: Bool) async throws -> UUID { try await client.startAgain(id, withDone: withDone) }
 
-    func startOwn(from shared: SharedDisplay, myName: String) async throws -> UUID {
-        guard shared.state == .withoutKeys else { return try await client.startOwn(from: shared.id, on: server()) }
-        return try await client.startOwn(fromWithoutKeys: withoutKeys(shared.id), myName: myName, on: server())
+    func startOwn(from shared: SharedDisplay, withDone: Bool, myName: String) async throws -> UUID {
+        guard shared.state == .withoutKeys else { return try await client.startOwn(from: shared.id, withDone: withDone, on: server()) }
+        return try await client.startOwn(fromWithoutKeys: withoutKeys(shared.id), withDone: withDone, myName: myName, on: server())
     }
 
     private func withoutKeys(_ id: UUID) async throws -> SharedID {

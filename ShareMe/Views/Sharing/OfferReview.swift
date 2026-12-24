@@ -1,0 +1,163 @@
+import SwiftUI
+import ShareMeKit
+
+/// What goes to the others if these saves are shared. Each one opens to show all of it.
+struct OfferReview: View {
+    let saves: [SharedOffer.Save]
+    let offer: SharedOffer
+    /// The pictures and texts of one's own that go with their details.
+    @Binding var whole: Set<UUID>
+
+    var body: some View {
+        // Those with something to decide come first.
+        let parts = offer.parts.filter(\.hasMore) + offer.parts.filter { !$0.hasMore }
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(SharedWords.sent(offer), id: \.self) { Text($0) }
+            VStack(spacing: 0) { ForEach(parts.prefix(3)) { OfferedRow(part: $0, saves: saves, whole: $whole) } }
+            if parts.count > 3 {
+                NavigationLink { OfferedList(saves: saves, ids: parts.map(\.id), whole: $whole) } label: { OptionLabel(text: "See All \(parts.count) Saves", symbol: "list.bullet") }
+                    .buttonStyle(.option)
+                    .accessibilityIdentifier("seeAllOffered")
+            }
+            ForEach(SharedWords.notSent(offer), id: \.self) { Text($0).font(.subheadline).foregroundStyle(Color.inkSecondary) }
+        }
+    }
+}
+
+private struct OfferedRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let part: SharedOffer.Part
+    let saves: [SharedOffer.Save]
+    @Binding var whole: Set<UUID>
+
+    var body: some View {
+        NavigationLink {
+            if let save = saves.first(where: { $0.id == part.id }) { OfferedSave(save: save, whole: $whole) }
+        } label: {
+            HStack(spacing: 14) {
+                OfferedPicture(part: part)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(part.content.title).font(.headline).foregroundStyle(Color.ink).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+                    Text(part.isWhole ? "See what goes" : "Only the name goes").font(.subheadline).foregroundStyle(Color.inkSecondary)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Chevron()
+            }
+        }
+        .buttonStyle(RowButtonStyle(minHeight: 72))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("offeredSave")
+    }
+}
+
+private struct OfferedPicture: View {
+    let part: SharedOffer.Part
+
+    var body: some View {
+        SharedThumb(post: SharedDisplay.Post(ids: [SharedID(uuid: part.id)], content: part.content, addedBy: [], picture: part.content.imageURL, source: part.id))
+    }
+}
+
+private struct OfferedList: View {
+    let saves: [SharedOffer.Save]
+    /// The order stays the same while they decide.
+    let ids: [UUID]
+    @Binding var whole: Set<UUID>
+
+    var body: some View {
+        let parts = Dictionary(SharedOffer(saves, whole: whole).parts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        ScrollView {
+            LazyVStack(spacing: 0) { ForEach(ids.compactMap { parts[$0] }) { OfferedRow(part: $0, saves: saves, whole: $whole) } }
+                .padding(.horizontal, Metrics.margin)
+        }
+        .background(Color.page)
+        .navigationTitle("What They’ll See")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Everything that goes of one save, word for word.
+private struct OfferedSave: View {
+    let save: SharedOffer.Save
+    @Binding var whole: Set<UUID>
+
+    var body: some View {
+        ScrollView {
+            if let part = SharedOffer([save], whole: whole).parts.first {
+                VStack(alignment: .leading, spacing: 0) {
+                    if part.hasMore { choice(part) }
+                    if part.content.imageURL != nil { OfferedPicture(part: part).padding(.top, 16) }
+                    ForEach(Array(part.content.shown.enumerated()), id: \.offset) { _, shown in
+                        PageSection(shown.title) {
+                            VStack(alignment: .leading, spacing: 8) { ForEach(Array(shown.lines.enumerated()), id: \.offset) { Text($0.element) } }
+                        }
+                    }
+                }
+                .foregroundStyle(Color.ink)
+                .padding(.horizontal, Metrics.margin)
+                .padding(.vertical, 12)
+                .frame(maxWidth: Metrics.textWidth, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .background(Color.page)
+        .navigationTitle("What They’ll See")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func choice(_ part: SharedOffer.Part) -> some View {
+        let isWhole: Binding<Bool> = Binding { whole.contains(save.id) } set: { if $0 { whole.insert(save.id) } else { whole.remove(save.id) } }
+        return VStack(alignment: .leading, spacing: 6) {
+            Toggle("Share the details too", isOn: isWhole).switchStyle().accessibilityIdentifier("shareDetails")
+            Text(part.isWhole ? "They get everything below. It comes from your own picture or text, so read it first." : "This comes from your own picture or text, so only the name goes. Turn it on to see what else could.")
+                .font(.footnote)
+                .foregroundStyle(Color.inkSecondary)
+        }
+    }
+}
+
+/// Before saves go into a collection that's shared already.
+struct AddToSharedSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let name: String
+    let saves: [SharedOffer.Save]
+    /// How many more it can hold.
+    let room: Int
+    let onAdd: (SharedOffer) -> Void
+    @State private var whole: Set<UUID> = []
+
+    var body: some View {
+        let offer = SharedOffer(saves, whole: whole, room: room)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    NameText(text: "Add to “\(name)”", size: 46, line: 42, tracking: -1, maxLines: 4, minimumScale: 0.6)
+                    PageSection("What they’ll see") { OfferReview(saves: saves, offer: offer, whole: $whole) }
+                    PageSection("What stays with you") { Text(Self.staysHere) }
+                }
+                .foregroundStyle(Color.ink)
+                .padding(.horizontal, Metrics.margin)
+                .padding(.vertical, 12)
+                .frame(maxWidth: Metrics.textWidth, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            .background(Color.page)
+            .floatingAtBottom {
+                ActionBar {
+                    Button(offer.parts.isEmpty ? "Add" : offer.parts.count == 1 ? "Add 1 Save" : "Add \(offer.parts.count) Saves") {
+                        onAdd(offer)
+                        dismiss()
+                    }
+                    .buttonStyle(.main)
+                    .disabled(offer.parts.isEmpty)
+                    .accessibilityIdentifier("addToSharedNow")
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+    }
+
+    static let staysHere = "Your notes, your own photos and screenshots, favorites, and when you saved, planned or did something."
+}
