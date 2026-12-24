@@ -82,6 +82,7 @@ enum SearchWords {
     static let empty: Set<String> = Set("""
     a an the this that those these some any of from in on at to for with by and or is was were are be been it its i me my we our you your he she they who which what where when how
     about like something somewhere thing things one ones post posts saved save video reel find show had have did do there near want
+    recommended recommend recommends friend friends sent showed told get got rid need
     el la los las un una unos de del al en con por para que y o es era mi mis tu su sus lo esa ese eso esta este esto aquel aquella donde cual como algo cosa guarde
     그 저 이 거 것 그거 저거 있는 하는 했던 봤던 본 어디 뭐 좀 저장한 저장했던 관련
     """.split(whereSeparator: \.isWhitespace).map(String.init))

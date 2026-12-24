@@ -28,6 +28,7 @@ struct ShareMeApp: App {
             if AppConfig.hasArgument("-showcase") { SampleData.insertShowcase(into: container.mainContext) }
             if AppConfig.hasArgument("-sampleLinks") { SampleData.insertLinks(into: container.mainContext) }
             if AppConfig.hasArgument("-sampleCollections") { SampleData.insertCollections(into: container.mainContext) }
+            if AppConfig.hasArgument("-messyLibrary") { SampleData.insertMessyLibrary(into: container.mainContext) }
             #endif
         }
         // Set before launch finishes, or the tap that opened the app is lost.

@@ -49,17 +49,28 @@ public struct SearchDocument: Sendable, Equatable {
 extension SearchDocument {
     /// What someone might call this kind of thing though the post never does: nobody writes "food" under a recipe. It counts
     /// for less than anything the save says itself.
-    fileprivate var everydayWords: String {
+    fileprivate var everydayWords: (words: String, weight: Float) {
+        let usual: Float = 0.35
         switch category {
-        case .recipe: return DinnerFit.isTreat(title) ? "food eat cook" : "food eat cook dinner"
+        case .recipe: return (DinnerFit.isTreat(title) ? "food eat cook" : "food eat cook dinner", usual)
         case .place:
-            let symbols = Set(details.map { PlaceDetails(kind: $0).symbolName })
-            // Nothing says what it is. Most places people save are for eating.
-            if symbols.subtracting(["mappin"]).isEmpty { return "restaurant food eat" }
-            return symbols.isDisjoint(with: ["fork.knife", "cup.and.saucer.fill", "birthday.cake.fill", "mug.fill", "wineglass.fill"]) ? "" : "restaurant food eat"
-        case .product: return "buy"
-        case .trip, .idea: return ""
+            // Its name may say what it is when nothing else does: "Joe's Pizza".
+            let symbols = Set((details + [title]).map { PlaceDetails(kind: $0).symbolName }).subtracting(["mappin"])
+            // Most places people save are for eating, but it's only a guess, so it comes after those that say so.
+            if symbols.isEmpty { return ("restaurant food eat", 0.2) }
+            return (symbols.isDisjoint(with: ["fork.knife", "cup.and.saucer.fill", "birthday.cake.fill", "mug.fill", "wineglass.fill"]) ? "" : "restaurant food eat", usual)
+        case .product: return ("buy", usual)
+        case .trip, .idea: return ("", usual)
         }
+    }
+
+    /// What a text shows without saying it: nobody writes "phone number" beside one.
+    fileprivate var facts: String {
+        let text = [caption, note, picture.text].joined(separator: "\n")
+        // Cheap, and true of hardly any text without one.
+        guard text.utf8.contains(where: { (48...57).contains($0) }),
+              text.range(of: #"(\(\d{3}\) ?|\b\d{3}[-. ])\d{3}[-. ]\d{4}\b"#, options: .regularExpression) != nil else { return "" }
+        return "phone number"
     }
 }
 
@@ -152,8 +163,9 @@ public struct SearchIndex: Sendable {
             }
         }
         // By meaning alone. As words they would also come up for "seafood" and "foot".
-        let everyday = SearchWords.split(document.everydayWords)
-        for id in SearchConcepts.shared.meanings(of: everyday, stems: everyday.map(SearchWords.stem)).joined() where ideas[id] == nil { ideas[id] = 0.35; ideaSources[id] = .kind }
+        let (usual, weight) = document.everydayWords
+        let everyday = SearchWords.split(usual)
+        for id in SearchConcepts.shared.meanings(of: everyday, stems: everyday.map(SearchWords.stem)).joined() where ideas[id] == nil { ideas[id] = weight; ideaSources[id] = .kind }
         // "@pages.and.paws" is also typed as one word.
         let handle = SearchWords.split(document.author).joined()
         if !handle.isEmpty {
@@ -172,7 +184,7 @@ public struct SearchIndex: Sendable {
     private static func fields(of document: SearchDocument) -> [(text: String, weight: Float, source: Source)] {
         [(document.title, document.isUnnamed ? 0.5 : 1, document.isUnnamed ? .kind : .words), (document.note, 0.95, .words), (document.author, 0.85, .words),
          (document.caption, 0.65, .words), (document.picture.things.joined(separator: " . ").replacingOccurrences(of: "_", with: " "), 0.65, .picture),
-         (document.picture.colors.joined(separator: " . "), 0.6, .picture), (document.picture.text, 0.6, .words),
+         (document.picture.colors.joined(separator: " . "), 0.6, .picture), (document.picture.text, 0.6, .words), (document.facts, 0.6, .words),
          (document.category == .idea ? "" : document.category == .product ? "shopping" : document.category.displayName, 0.6, .kind),
          (document.platform == .web || document.platform == .text ? "" : document.platform.displayName, 0.6, .kind)]
             + document.details.map { ($0, 0.95, .words) } + document.collections.map { ($0, 0.9, .kind) }
@@ -347,8 +359,8 @@ public struct SearchIndex: Sendable {
         let letters = SearchWords.letters(word), mask = SearchWords.mask(letters)
         let isKorean = Words.isKorean(word)
         let typos = isKnown ? 0 : SearchWords.allowedTypos(letters)
-        // One letter in the middle of a word is chance, except in Korean, where it can be all of it.
-        let canBeInside = letters.count >= 3 || isKorean
+        // A few letters in the middle of a word are chance, "ana" in "banana", except in Korean, where one can be all of it.
+        let canBeInside = letters.count >= 4 || isKorean
         for term in terms where !term.postings.isEmpty {
             if mask & ~term.mask == 0, term.letters.count > letters.count {
                 if term.letters.starts(with: letters) {

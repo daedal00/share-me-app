@@ -1,5 +1,5 @@
+#if DEBUG
 import Foundation
-@testable import ShareMeKit
 
 /// A made-up library of 300 saves about 12 things and a few others, to measure search on: 100 written one by one, which the searches in
 /// `SearchTests` look for, and 200 put together from lists of words, which get in their way.
@@ -186,3 +186,4 @@ enum SearchLibrary {
         }
     }()
 }
+#endif

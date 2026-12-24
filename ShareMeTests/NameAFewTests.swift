@@ -49,6 +49,18 @@ final class NameAFewTests: XCTestCase {
         XCTAssertNil(try tab())
     }
 
+    /// The search page reads the library again when this changes, so a new name is found by the search already typed.
+    func testSearchReadsAgainWhenAnyNameChanges() throws {
+        let item = addLink("one")
+        var seen = [LibrarySearch.changes(in: try library.items())]
+        for name in ["Chrome nails", "Silver nails"] {
+            item.rename(to: name)
+            let now = LibrarySearch.changes(in: try library.items())
+            XCTAssertNotEqual(now, seen.last, name)
+            seen.append(now)
+        }
+    }
+
     func testASearchWithADateOffersTheOnesFromAroundThen() throws {
         let recent = addLink("recent", daysAgo: 0), old = addLink("old", daysAgo: 200)
         addLink("named", daysAgo: 0).rename(to: "Ramen place")
