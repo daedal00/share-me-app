@@ -61,6 +61,7 @@ type Server struct {
 	Now       func() time.Time
 	Instagram *Instagram    // optional
 	Shared    *shared.Store // optional
+	AppID     string        // optional: the app that opens invites
 
 	Suggestions *Suggestions    // optional
 	Features    map[string]bool // overrides of what the app shows
@@ -86,6 +87,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/extract", s.extract)
 	s.inboxRoutes(mux)
 	s.sharedRoutes(mux)
+	s.linkRoutes(mux)
 	mux.HandleFunc("GET /v1/config", s.config)
 	if s.Suggestions != nil {
 		mux.Handle("GET /v1/suggestions", s.Suggestions)
