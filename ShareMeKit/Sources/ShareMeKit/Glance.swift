@@ -64,7 +64,7 @@ public struct Glance: Equatable, Sendable {
         paper = Paper.match(category: item.category, title: item.title, ingredients: ingredients)
         switch item.category {
         case .recipe:
-            cover = CoverWords.lines(for: ingredients).map(Cover.words) ?? .title(shortTitle)
+            cover = CoverWords.lines(of: names).map(Cover.words) ?? .title(shortTitle)
         case .place:
             if let latitude = details.place?.latitude, let longitude = details.place?.longitude {
                 cover = .map(latitude: latitude, longitude: longitude)
@@ -88,8 +88,13 @@ public struct Glance: Equatable, Sendable {
         return isReel ? "reel" : ExtractionPipeline.kind(of: item.sourceURL, on: item.platform).lowercased()
     }
 
+    /// Whether it's only a link as far as can be told without its details. For nearly all saves that settles it.
+    public static func looksLinkOnly(_ item: ParsedItem) -> Bool {
+        (item.sourceURL != nil || item.platform != .text) && TextTools.trimmed(item.rawText).isEmpty && (SaveName.isMadeUp(item) || SaveName.saysOnlyWho(item))
+    }
+
     private static func isLinkOnly(_ item: ParsedItem) -> Bool {
-        guard item.sourceURL != nil || item.platform != .text, TextTools.trimmed(item.rawText).isEmpty, SaveName.isMadeUp(item) || SaveName.saysOnlyWho(item) else { return false }
+        guard looksLinkOnly(item) else { return false }
         switch item.category {
         case .recipe: return item.details.recipe?.isEmpty != false
         case .place: return item.details.place?.searchQuery == nil && item.details.place?.latitude == nil

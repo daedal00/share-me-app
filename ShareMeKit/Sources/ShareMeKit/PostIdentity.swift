@@ -27,6 +27,18 @@ public enum PostIdentity {
         return "web:\(site)\(trimmedPath)" + (kept.isEmpty ? "" : "?\(kept)")
     }
 
+    /// What every address with the same `key` has in it, in large or small letters, so a library can look for just those. Nil
+    /// if there's nothing that surely is.
+    public static func commonPart(of url: URL?) -> String? {
+        guard let url = url.map(ShareInput.stripTracking), key(for: url) != nil else { return nil }
+        if let post = post(at: url) { return post.key.split(separator: ":", maxSplits: 1).last.map(String.init) }
+        // Other letters may be written as %20 in one address and as they are in another.
+        let isPlain = { (text: Substring) in text.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45, 46, 95].contains($0) } }
+        if let part = url.path.split(separator: "/").filter(isPlain).max(by: { $0.count < $1.count }) { return String(part) }
+        guard let host = url.host?.lowercased(), isPlain(host[...]) else { return nil }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
     /// Which post an address is for, and its address written out afresh from the id. Nil if the path isn't exactly a post's.
     private static func post(at url: URL) -> (key: String, address: String)? {
         let path = url.path

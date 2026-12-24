@@ -14,6 +14,16 @@ final class LibraryToolsTests: XCTestCase {
         let keys = groups.map { Set($0.map { PostIdentity.key(for: URL(string: $0)) }) }
         for key in keys { XCTAssertEqual(key.count, 1, "\(key)") }
         XCTAssertEqual(Set(keys).count, groups.count)
+        // A library looks for the saves with this in their address, so none of the same post may be without it.
+        for group in groups {
+            for one in group {
+                let part = PostIdentity.commonPart(of: URL(string: one))
+                for other in group { XCTAssertTrue(part.map { other.lowercased().contains($0.lowercased()) } != false, "\(part ?? "") \(other)") }
+            }
+        }
+        XCTAssertEqual(PostIdentity.commonPart(of: URL(string: "https://www.Example.com/caf%C3%A9/lemon-bars?utm_source=x")), "lemon-bars")
+        XCTAssertEqual(PostIdentity.commonPart(of: URL(string: "https://www.Example.com/caf%C3%A9/")), "example.com")
+        XCTAssertNil(PostIdentity.commonPart(of: URL(string: "tel:911")))
         XCTAssertNil(PostIdentity.key(for: nil))
         XCTAssertNil(PostIdentity.key(for: URL(string: "tel:911")))
     }

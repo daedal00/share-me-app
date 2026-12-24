@@ -17,6 +17,53 @@ final class RediscoveryTests: XCTestCase {
         Rediscovery.picks(from: items, cooks: cooks, now: now, calendar: calendar, limit: limit)
     }
 
+    // MARK: Quick ways to the same answer
+
+    /// Through both changes of the clock.
+    func testDaysAreCountedLikeTheCalendarDoes() {
+        var calendar = calendar
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        for month in [1, 4, 11, 12] {
+            let now = calendar.date(from: DateComponents(year: 2026, month: month, day: 5, hour: 15))!, today = calendar.startOfDay(for: now)
+            let days = Rediscovery.WholeDays(to: today, calendar: calendar)
+            for hours in stride(from: -70, through: 24 * 90, by: 1) {
+                for seconds in [0.0, 1799] {
+                    let date = now.addingTimeInterval(Double(-hours) * 3600 + seconds)
+                    let expected = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: today).day!
+                    XCTAssertEqual(days.since(date), min(expected, Rediscovery.WholeDays.most), "\(date)")
+                }
+            }
+        }
+    }
+
+    func testTheShuffleGoesByTheIDAsItIsWritten() {
+        let day = date(22, 0)
+        for _ in 0..<50 {
+            let id = UUID()
+            var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+            for byte in "\(id.uuidString)\(Int(day.timeIntervalSince1970))".utf8 { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3 }
+            XCTAssertEqual(Rediscovery.DailyShuffle(day: day).place(of: id), Double(hash >> 40) / Double(1 << 24))
+        }
+    }
+
+    func testSectionsAreThoseOfEachDate() {
+        var calendar = calendar
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        // Early in a month, so the last seven days began in the one before.
+        for day in [1, 3, 8, 22] {
+            let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: day, hour: 1))!
+            let dates = stride(from: -30, through: 24 * 120, by: 1).map { now.addingTimeInterval(Double(-$0) * 3600) }
+            for dates in [dates, dates.shuffled()] {
+                let groups = DateSection.group(dates, now: now, calendar: calendar) { $0 }
+                XCTAssertEqual(groups.flatMap(\.items), dates)
+                for group in groups { for date in group.items { XCTAssertEqual(group.section, DateSection.of(date, now: now, calendar: calendar), "\(date)") } }
+                for (one, next) in zip(groups, groups.dropFirst()) { XCTAssertNotEqual(one.section, next.section) }
+            }
+        }
+    }
+
+    // MARK: Picks
+
     func testPlansComeFirstAndFuturePlansWait() {
         let recipe = Rediscovery.Candidate(category: .recipe, savedAt: date(1, 9))
         let today = Rediscovery.Candidate(category: .idea, savedAt: date(21, 9), plannedFor: date(22, 20))

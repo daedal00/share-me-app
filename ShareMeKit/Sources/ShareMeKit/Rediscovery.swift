@@ -83,9 +83,9 @@ public enum Rediscovery {
     public static func picks(from candidates: [Candidate], cooks: Bool = false, now: Date = Date(), calendar: Calendar = .current, limit: Int = 5) -> [Pick] {
         let today = calendar.startOfDay(for: now)
         // Whole days, so nothing comes or goes partway through one.
-        func daysSince(_ date: Date) -> Int {
-            calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: today).day ?? 0
-        }
+        let days = WholeDays(to: today, calendar: calendar)
+        func daysSince(_ date: Date) -> Int { days.since(date) }
+        let shuffle = DailyShuffle(day: today)
         let asksAboutDinner = cooks && isDinnerTime(now, calendar: calendar) && savesRecipes(candidates)
             && !hasDinner(in: candidates, on: now, calendar: calendar)
         var planned: [(pick: Pick, date: Date)] = []
@@ -110,7 +110,7 @@ public enum Rediscovery {
             guard isNew ? isDinner : (opened.map { daysSince($0) >= 5 } ?? true) else { continue }
 
             let moment: Reason? = isDinner ? .tonight : weekendReason(for: item.category, now: now, calendar: calendar)
-            var score = min(Double(daysSince(opened ?? item.savedAt)) / 30, 2) + dailyShuffle(item.id, day: today)
+            var score = min(Double(daysSince(opened ?? item.savedAt)) / 30, 2) + shuffle.place(of: item.id)
             if moment != nil { score += 3 }
             if opened == nil { score += 1 }
             if item.isFavorite { score += 1 }
@@ -212,7 +212,7 @@ public enum Rediscovery {
 
     /// A recipe planned for this evening. Baking cookies tonight still leaves dinner to decide.
     private static func isTonightsDinner(_ item: Candidate, now: Date, calendar: Calendar) -> Bool {
-        guard item.category == .recipe, item.dinnerFit != .treat, !item.isDone, let date = item.plannedFor else { return false }
+        guard item.category == .recipe, !item.isDone, let date = item.plannedFor, item.dinnerFit != .treat else { return false }
         return calendar.isDate(date, inSameDayAs: now) && calendar.component(.hour, from: date) >= 16
     }
 
@@ -230,16 +230,52 @@ public enum Rediscovery {
     }
 
     private static func best(_ entries: [Scored]) -> [Scored] {
-        entries.sorted { ($0.score, $0.pick.id.uuidString) > ($1.score, $1.pick.id.uuidString) }
+        entries.sorted { $0.score == $1.score ? $0.pick.id.uuidString > $1.pick.id.uuidString : $0.score > $1.score }
     }
 
-    /// 0 to 1, the same all day for the same item. `hashValue` differs on every launch, so it can't be used here.
-    private static func dailyShuffle(_ id: UUID, day: Date) -> Double {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in "\(id.uuidString)\(Int(day.timeIntervalSince1970))".utf8 {
-            hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3
+    /// How many days ago something was, up to two months: longer makes no difference here. Asking the calendar about every
+    /// save would take long in a large library.
+    struct WholeDays {
+        static let most = 61
+        private let today: Date, tomorrow: Date, calendar: Calendar
+        /// Today's, yesterday's and so on.
+        private let mornings: [Date]
+
+        init(to today: Date, calendar: Calendar) {
+            (self.today, self.calendar) = (today, calendar)
+            tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today
+            mornings = (0..<Self.most).compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }.map { calendar.startOfDay(for: $0) }
         }
-        return Double(hash >> 40) / Double(1 << 24)
+
+        func since(_ date: Date) -> Int {
+            if date >= tomorrow { return calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: today).day ?? 0 }
+            var low = 0, high = mornings.count
+            while low < high {
+                let middle = (low + high) / 2
+                if mornings[middle] <= date { high = middle } else { low = middle + 1 }
+            }
+            return low
+        }
+    }
+
+    struct DailyShuffle {
+        private let day: [UInt8]
+        init(day: Date) { self.day = Array("\(Int(day.timeIntervalSince1970))".utf8) }
+
+        /// 0 to 1, the same all day for the same item. `hashValue` differs on every launch, so it can't be used here.
+        func place(of id: UUID) -> Double {
+            var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+            func add(_ byte: UInt8) { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3 }
+            // The id as it's written, without making a string of it for every save.
+            withUnsafeBytes(of: id.uuid) { bytes in
+                for (index, byte) in bytes.enumerated() {
+                    if [4, 6, 8, 10].contains(index) { add(UInt8(ascii: "-")) }
+                    for half in [byte >> 4, byte & 15] { add(half < 10 ? 48 + half : 55 + half) }
+                }
+            }
+            day.forEach(add)
+            return Double(hash >> 40) / Double(1 << 24)
+        }
     }
 }
 

@@ -27,9 +27,13 @@ public final class ReadAttempts {
         unfinished = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String: Int].self, from: $0) } ?? [:]
     }
 
-    public func began(_ id: UUID) {
-        guard reading.insert(id).inserted, !isPaused else { return }
-        count(id)
+    public func began(_ id: UUID) { began([id]) }
+
+    /// Several at once are written down at once: hundreds may come together.
+    public func began(_ ids: [UUID]) {
+        let new = ids.filter { reading.insert($0).inserted }
+        guard !new.isEmpty, !isPaused else { return }
+        new.forEach(count)
         save()
     }
 

@@ -7,7 +7,11 @@ public enum CoverWords {
 
     /// The lines for a cover, or nil when too few names are clean and the title says more.
     public static func lines(for ingredients: [String]) -> [String]? {
-        let names = names(for: ingredients).prefix(linesOnCover).map { $0.prefix(1).uppercased() + $0.dropFirst() }
+        lines(of: names(for: ingredients))
+    }
+
+    static func lines(of names: [String]) -> [String]? {
+        let names = names.prefix(linesOnCover).map { $0.prefix(1).uppercased() + $0.dropFirst() }
         return names.count < 2 ? nil : names
     }
 
