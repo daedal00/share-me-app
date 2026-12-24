@@ -78,18 +78,16 @@ extension SharedClient {
         do { try await ask(id, byHand: true) { .pause($0, person) } } catch SharedFailure.badRequest {} // gone already
     }
 
-    /// Someone left by themselves. Not while there's someone new who hasn't had time to say who they are: they would have to go.
-    func someoneLeft(_ id: UUID) -> Bool {
-        guard let entry = entries[id], let collection = entry.collection, entry.pass.access.isOwner, !entry.needsNewCollection else { return false }
-        let present = collection.present(entry.pass.access)
-        return entry.members.isSubset(of: present) && !present.isSubset(of: entry.members)
+    /// Not while there's someone new who hasn't had time to say who they are: they would have to go.
+    func shouldChangeKeys(_ id: UUID) -> Bool {
+        guard let entry = entries[id], !entry.needsNewCollection else { return false }
+        return entry.needsKeys && entry.strangers.isEmpty
     }
 
     /// Someone is in who isn't in the change that was begun, and who hasn't said who they are yet.
     func hasNewcomer(_ id: UUID) -> Bool {
-        guard let entry = entries[id], let collection = entry.collection, !collection.isServerWaiting else { return false }
-        let known = collection.present(entry.pass.access).union((entry.pass.access.pending?.departed ?? [:]).keys)
-        return !entry.members.isSubset(of: known)
+        guard let entry = entries[id], entry.collection?.isServerWaiting == false else { return false }
+        return !entry.strangers.isEmpty
     }
 
     /// Of whoever the owner has decided to remove, without new keys.
@@ -112,6 +110,7 @@ extension SharedClient {
             let time = now()
             try change(id) { collection, pass in try collection.accept(removal, access: &pass.access, now: time) }
             entries[id]?.members = entry.members.intersection(removal.change.members)
+            entries[id]?.serverNeedsKeys = false
         } catch SharedError.tooLarge {
             for person in goes(people, entry).intersection(entry.members) { try await ask(id, byHand: byHand) { .remove($0, person) } }
             entries[id]?.members = entry.members.subtracting(goes(people, entry))
@@ -166,7 +165,7 @@ extension SharedClient {
     private func inviteNow(_ id: UUID) async throws -> (invite: SharedInvite, expires: Date) {
         guard let entry = entries[id], entry.pass.access.isOwner, entry.pass.isStarted, entry.collection?.status == .active else { throw SharedError.notAllowed }
         // While someone still has to go, a newcomer would get keys that they have too.
-        guard try await catchUp(id, byHand: true) == .nothing, !someoneLeft(id) else { throw SharedFailure.waiting }
+        guard try await catchUp(id, byHand: true) == .nothing, entries[id]?.needsKeys == false else { throw SharedFailure.waiting }
         guard let entry = entries[id], let collection = entry.collection, let keys = entry.pass.access.change else { throw SharedError.notReady }
         let invite = SharedInvite(), time = now()
         // Kept first, so it can be cancelled even if the reply gets lost. The server ends it after a week.

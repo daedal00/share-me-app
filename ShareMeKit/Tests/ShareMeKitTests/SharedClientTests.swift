@@ -478,6 +478,79 @@ final class SharedClientTests: XCTestCase {
         XCTAssertFalse(members.contains(cara))
     }
 
+    /// Eve gets the keys and leaves before her phone has said who she is.
+    func testNewKeysWhenSomeoneNobodySawLeaves() async throws {
+        let (ana, id, others) = try await shared("Ben")
+        let collection = try await collection(ana, id), eve = SharedID()
+        await routes.with(collection) { $0.state.members.insert(eve); $0.state.members.remove(eve); $0.state.needsKeys = true }
+        // An invite would hand out the keys that Eve has.
+        await routes.answer("/keys", nil)
+        await assertFails(.unreachable) { try await ana.client.sync(id) }
+        await assertFails(.waiting) { try await ana.client.invite(to: id) }
+        try await ana.syncLater(id)
+        try await others[0].phone.syncLater(others[0].id)
+        for (phone, its) in [(ana, id), others[0]] {
+            let entry = try await phone.entry(its)
+            XCTAssertEqual(entry.access.keyNumber, 2)
+            XCTAssertNil(entry.problem)
+        }
+        // Once is enough.
+        try await ana.syncLater(id)
+        let number = try await ana.entry(id).access.keyNumber
+        XCTAssertEqual(number, 2)
+        _ = try await ana.client.invite(to: id)
+    }
+
+    /// Someone never says who they are, and that must not keep the keys as they are unnoticed.
+    func testStrangersWhoHoldUpNewKeysAreShown() async throws {
+        let (ana, id, others) = try await shared("Ben", "Zoe")
+        let collection = try await collection(ana, id), stranger = SharedID()
+        let me = try await person(ana, id), ben = try await person(others[0].phone, others[0].id)
+        await routes.with(collection) { _ = $0.state.members.insert(stranger) }
+        try await ana.client.sync(id)
+        var entry = try await ana.entry(id)
+        XCTAssertNil(entry.problem, "nobody has left yet")
+        XCTAssertEqual(entry.strangers, [stranger])
+
+        try await others[1].phone.client.leave(others[1].id)
+        try await ana.syncLater(id)
+        entry = try await ana.entry(id)
+        XCTAssertEqual(entry.problem, .strangersHoldUpKeys)
+        XCTAssertEqual(entry.access.keyNumber, 1)
+        await assertFails(.waiting) { try await ana.client.invite(to: id) }
+        let invites = await routes.count("/invites"), bens = try await others[0].phone.entry(others[0].id)
+        XCTAssertEqual(invites, 2, "only the first two")
+        XCTAssertNil(bens.problem, "only the owner can do something about it")
+
+        let plan = try await ana.client.planRemoval(of: entry.strangers, from: id)
+        XCTAssertEqual(plan.strangers, [stranger])
+        let paused = await routes.with(collection) { $0.state.paused }
+        XCTAssertEqual(paused, [stranger])
+        try await ana.client.remove(plan, from: id)
+        entry = try await ana.entry(id)
+        XCTAssertNil(entry.problem)
+        XCTAssertEqual(entry.access.keyNumber, 2)
+        let members = await members(collection)
+        XCTAssertEqual(members, [me, ben])
+    }
+
+    /// If they do say who they are, the keys change by themselves.
+    func testNewKeysOnceTheNewcomerIsKnown() async throws {
+        let (ana, id, others) = try await shared("Ben")
+        let guest = phone(), invite = try await ana.client.invite(to: id).invite
+        let its = try await guest.client.join(invite, myName: "Cara", on: site)
+        try await others[0].phone.client.leave(others[0].id)
+        try await ana.syncLater(id)
+        var entry = try await ana.entry(id)
+        XCTAssertEqual(entry.problem, .strangersHoldUpKeys)
+        try await guest.client.sync(its)
+        try await ana.syncLater(id)
+        try await guest.syncLater(its)
+        entry = try await ana.entry(id)
+        XCTAssertNil(entry.problem)
+        for number in [entry.access.keyNumber, try await guest.entry(its).access.keyNumber] { XCTAssertEqual(number, 2) }
+    }
+
     // MARK: 7. Refused keys
 
     func testRefusedKeysAreShown() async throws {

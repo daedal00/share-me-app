@@ -14,6 +14,7 @@ final class SharedServer {
         /// After a restore nobody writes until the owner's phone has said which keys are the latest.
         var isWaiting = false
         var paused: Set<SharedID> = []
+        var needsKeys = false
     }
 
     enum Answer {
@@ -41,7 +42,7 @@ final class SharedServer {
     }
 
     struct Reply: Encodable {
-        var run: String, keyNumber: Int, keys: Data?, after: Int, last: Int, hasMore: Bool, isFull: Bool, isWaiting: Bool, members: [SharedID]
+        var run: String, keyNumber: Int, keys: Data?, after: Int, last: Int, hasMore: Bool, isFull: Bool, isWaiting: Bool, needsKeys: Bool? = nil, members: [SharedID]
         var changes: [SharedNumbered]
     }
 
@@ -57,7 +58,7 @@ final class SharedServer {
         let last = hasMore ? changes.last?.number ?? after : max(state.last, after)
         if shuffled { changes.shuffle() }
         return Reply(run: state.run, keyNumber: state.keyNumber, keys: state.keys[member], after: after, last: last, hasMore: hasMore, isFull: isFull,
-                     isWaiting: state.isWaiting, members: Array(state.members), changes: changes)
+                     isWaiting: state.isWaiting, needsKeys: state.needsKeys && member == owner ? true : nil, members: Array(state.members), changes: changes)
     }
 
     /// Stops at the first record it won't take, so nothing later hides that it's missing. With a wrong key it takes none.
@@ -107,6 +108,7 @@ final class SharedServer {
         if let no = ownerOnly(member) { return no }
         guard keyNumber == state.keyNumber else { return .conflict }
         state.isWaiting = false
+        state.needsKeys = true
         return yes
     }
 
@@ -132,6 +134,7 @@ final class SharedServer {
         state.members.formIntersection(stays)
         state.keys = messages.filter { state.members.contains($0.key) }
         state.isWaiting = false
+        state.needsKeys = isRepeat
         return yes
     }
 }

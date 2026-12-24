@@ -42,12 +42,14 @@ public struct SharedPage: Decodable, Sendable {
     let isWaiting: Bool
     /// The last removal that the server no longer knows about.
     let forgotten: Int
+    /// Someone who had the latest keys may have gone, also if this phone never knew them. Only the owner hears of it.
+    let needsKeys: Bool
     /// Who the server lets in. Only for comparing with the records.
     public let members: Set<SharedID>
     let changes: [SharedNumbered]
     let broken: [SharedRefusal]
 
-    private enum CodingKeys: String, CodingKey { case run, keyNumber, keys, after, last, hasMore, isFull, isWaiting, forgotten, members, changes }
+    private enum CodingKeys: String, CodingKey { case run, keyNumber, keys, after, last, hasMore, isFull, isWaiting, forgotten, needsKeys, members, changes }
 
     /// Each record by itself, so a broken one can't hold up the others.
     private struct Lenient: Decodable {
@@ -78,6 +80,7 @@ public struct SharedPage: Decodable, Sendable {
         isFull = try container.decodeIfPresent(Bool.self, forKey: .isFull) ?? false
         isWaiting = try container.decodeIfPresent(Bool.self, forKey: .isWaiting) ?? false
         forgotten = try container.decodeIfPresent(Int.self, forKey: .forgotten) ?? 0
+        needsKeys = try container.decodeIfPresent(Bool.self, forKey: .needsKeys) ?? false
         members = Set(try container.decode([SharedID].self, forKey: .members))
         let all = try container.decode([Lenient].self, forKey: .changes)
         changes = all.compactMap(\.change)

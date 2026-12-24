@@ -90,6 +90,8 @@ actor PretendRoutes: SharedTransport {
             return SharedReply(status: 204)
         case ("POST", "leave"):
             server.state.members.remove(me)
+            server.state.needsKeys = true
+            invites = invites.filter { $0.value.collection != id || $0.value.usedBy != nil }
             gone[id, default: [:]][request.token!.text] = "left"
             return SharedReply(status: 204)
         case ("GET", "changes"):
@@ -108,12 +110,12 @@ actor PretendRoutes: SharedTransport {
             let person = SharedID(parts[3])!
             guard server.state.members.contains(person) || parts[4] == "remove" else { return Self.error(400, "bad_request") }
             if parts[4] == "pause" { return done(server.pause(person, by: me)) }
-            server.state.members.remove(person)
+            if server.state.members.remove(person) != nil { server.state.needsKeys = true }
             return SharedReply(status: 204)
         case ("POST", "keys"):
             return done(server.change(by: me, to: body.keyNumber!, at: body.position!, isRepeat: body.isRepeat!, removing: Set(body.remove!), messages: body.messages!))
         case ("POST", "invites"):
-            guard body.keyNumber == server.state.keyNumber else { return Self.error(409, "old_key") }
+            guard body.keyNumber == server.state.keyNumber, !server.state.needsKeys else { return Self.error(409, "old_key") }
             invites[body.id!.text] = Invite(collection: id, joinHash: body.joinHash!, greeting: body.greeting!, welcome: body.welcome!)
             return try json(["expires": "2030-01-01T00:00:00Z"])
         case ("DELETE", "invites"):
