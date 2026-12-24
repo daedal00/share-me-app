@@ -12,6 +12,8 @@ struct JoinSheet: View {
     @State private var name = SharedNameField.known
     @State private var problem: String?
     @State private var isLooking = false
+    /// The problem is one that trying again can't help.
+    @State private var isDead = false
     @FocusState private var focused: Bool
 
     init(invite: SharedInvite?, onJoined: @escaping (UUID) -> Void) {
@@ -95,7 +97,7 @@ struct JoinSheet: View {
             let found = try await sharing.service.look(invite)
             if !Task.isCancelled { greeting = found }
         } catch {
-            if !Task.isCancelled { problem = SharedWords.problem(error, while: .looking) }
+            if !Task.isCancelled { (problem, isDead) = (SharedWords.problem(error, while: .looking), SharedWords.isDeadInvite(error)) }
         }
         isLooking = false
     }
@@ -106,16 +108,18 @@ struct JoinSheet: View {
     private func greet(_ greeting: SharedGreeting) -> some View {
         NameText(text: "You’re invited", size: 46, line: 42, tracking: -1)
         InviteCard(name: greeting.name, owner: greeting.ownerName).padding(.top, 16)
+        SharedNameField(name: $name).padding(.top, Metrics.sectionGap)
         PageSection("What everyone in it sees") {
             Text("Your name, and what you add or tick off there. Your own library, notes and photos stay with you.")
         }
-        SharedNameField(name: $name).padding(.top, Metrics.sectionGap)
         if let problem { ProblemLabel(problem).padding(.top, 16).accessibilityIdentifier("joinProblem") }
     }
 
     @ViewBuilder
     private var button: some View {
-        if greeting != nil {
+        if isDead && invite != nil && problem != nil {
+            Button("Use Another", action: startOver).buttonStyle(.main).accessibilityLabel("Use Another Invite")
+        } else if greeting != nil {
             Button(action: join) { ActionLabel("Join", isBusy: sharing.isWorking, spinner: .white) }
                 .buttonStyle(.main)
                 .disabled(name.personName == nil)
@@ -125,9 +129,11 @@ struct JoinSheet: View {
             Button("Open Invite", action: use).buttonStyle(.main).disabled(text.trimmedName == nil).accessibilityIdentifier("openInvite")
         } else if problem != nil {
             Button { Task { await look() } } label: { ActionLabel("Try Again", isBusy: isLooking, spinner: .white) }.buttonStyle(.main).busy(isLooking)
-            Button("Use Another") { (invite, problem, text) = (nil, nil, "") }.buttonStyle(ActionButtonStyle(kind: .quiet, fills: false)).accessibilityLabel("Use Another Invite")
+            Button("Use Another", action: startOver).buttonStyle(ActionButtonStyle(kind: .quiet, fills: false)).accessibilityLabel("Use Another Invite")
         }
     }
+
+    private func startOver() { (invite, greeting, problem, text) = (nil, nil, nil, "") }
 
     private func join() {
         guard let invite, let name = name.personName else { return }
@@ -139,7 +145,7 @@ struct JoinSheet: View {
                 dismiss()
                 onJoined(id)
             } catch {
-                problem = SharedWords.problem(error, while: .joining)
+                (problem, isDead) = (SharedWords.problem(error, while: .joining), SharedWords.isDeadInvite(error))
             }
         }
     }
