@@ -190,6 +190,21 @@ final class OwnCopyTests: XCTestCase {
         XCTAssertEqual(Sample.properties(copy)[kCGImagePropertyPixelHeight] as? Int, 1600)
     }
 
+    func testAProgressivePhotoNeedsRoomWhateverItsBlocksSay() throws {
+        let image = try XCTUnwrap(UIImage(data: Sample.photo(width: 5000, height: 4000))?.cgImage)
+        let result = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(result as CFMutableData, "public.jpeg" as CFString, 1, nil))
+        let progressive = [kCGImagePropertyJFIFDictionary: [kCGImagePropertyJFIFIsProgressive: true]] as CFDictionary
+        CGImageDestinationAddImage(destination, image, progressive)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        var photo = result as Data
+        try XCTSkipIf(photo.range(of: Data([0xFF, 0xC2])) == nil, "this system doesn't write them")
+        // Without its JFIF block, which is optional.
+        if photo[2] == 0xFF, photo[3] == 0xE0 { photo.removeSubrange(2..<(4 + Int(photo[4]) << 8 + Int(photo[5]))) }
+        XCTAssertNil(PictureLoader.ownCopy(of: photo, in: .shareSheet))
+        XCTAssertNotNil(PictureLoader.ownCopy(of: photo, in: .app))
+    }
+
     func testWhatHasToBeOpenedWholeNeedsRoom() throws {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1

@@ -36,6 +36,32 @@ final class PictureLoaderTests: XCTestCase {
         XCTAssertFalse(fits(4_000, 3_000, bytes: 8, .shareSheet))
     }
 
+    func testProgressivePicturesAreToldApart() {
+        func segment(_ marker: UInt8, _ content: [UInt8]) -> [UInt8] { [0xFF, marker, UInt8((content.count + 2) >> 8), UInt8((content.count + 2) & 0xFF)] + content }
+        func picture(_ frame: UInt8, after segments: [[UInt8]] = []) -> Data {
+            Data([0xFF, 0xD8] + segments.flatMap { $0 } + segment(frame, [8, 0, 1, 0, 1, 1, 1, 0x11, 0]) + segment(0xDA, [1, 1, 0, 0, 63, 0]) + [0, 0xFF, 0xD9])
+        }
+        let jfif = segment(0xE0, Array("JFIF\0".utf8) + [1, 1, 0, 0, 1, 0, 1, 0, 0])
+        // A small preview is a whole picture of its own, and may be stored another way.
+        func exif(_ preview: UInt8) -> [UInt8] { segment(0xE1, Array("Exif\0\0".utf8) + Array(picture(preview))) }
+        let large = segment(0xE2, [UInt8](repeating: 0xFF, count: 60_000))
+        for before in [[], [jfif], [exif(0xC2)], [jfif, exif(0xC2), large, segment(0xDB, [0]), segment(0xC4, [0])], [[0xFF, 0xFF, 0xFF], jfif]] {
+            XCTAssertTrue(PictureLoader.isJPEGInOnePass(picture(0xC0, after: before)))
+            XCTAssertTrue(PictureLoader.isJPEGInOnePass(picture(0xC1, after: before)))
+        }
+        for before in [[], [jfif], [exif(0xC0)], [exif(0xC0), large, segment(0xC4, [0])]] {
+            XCTAssertFalse(PictureLoader.isJPEGInOnePass(picture(0xC2, after: before)))
+        }
+        // Part of something larger, where counting doesn't start at zero.
+        XCTAssertTrue(PictureLoader.isJPEGInOnePass((Data([1, 2, 3]) + picture(0xC0)).dropFirst(3)))
+        // Cut off or made up: never past the end, and never trusted.
+        let whole = picture(0xC0, after: [jfif])
+        for length in 0..<(whole.count - 30) { XCTAssertFalse(PictureLoader.isJPEGInOnePass(whole.prefix(length))) }
+        for bytes: [UInt8] in [[0xFF, 0xD8, 0xFF, 0xE0, 0, 0], [0xFF, 0xD8, 0xFF, 0xE0, 0xFF, 0xFF], [0xFF, 0xD8, 0, 0xC0], [0xFF, 0xD8, 0xFF, 0xD9], [0x89, 0x50]] {
+            XCTAssertFalse(PictureLoader.isJPEGInOnePass(Data(bytes)))
+        }
+    }
+
     func testAnEntryCanLoseItsPicture() throws {
         let inbox = SharedInbox(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         defer { try? FileManager.default.removeItem(at: inbox.directory) }
