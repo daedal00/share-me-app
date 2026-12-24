@@ -61,14 +61,16 @@ struct OptionLabel: View {
     var isBold = false
     var leadsOn = true
     @ScaledMetric(relativeTo: .body) private var size: CGFloat = 19
+    /// The same for every symbol, so the words under one another line up.
+    @ScaledMetric(relativeTo: .body) private var room: CGFloat = 28
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: isBold ? .semibold : .regular))
                 .foregroundStyle(symbolColor ?? color)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(minWidth: 24, alignment: .leading)
+                .frame(minWidth: room, alignment: .leading)
                 .accessibilityHidden(true)
             Text(text).font(isBold ? .headline : .body).foregroundStyle(color).multilineTextAlignment(.leading)
             Spacer(minLength: 8)
