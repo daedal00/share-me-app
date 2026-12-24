@@ -17,7 +17,7 @@ final class InboxProcessor {
     private var unsaved: [UUID: InboxEntry] = [:]
     /// Items that would have been sent to be read by AI, had the person been asked.
     private var waiting = Set<UUID>()
-    /// Takes a shared text that's an invite. It's a key, so it isn't kept as a save.
+    /// Takes a shared text that's an invite. It's a key, so it isn't kept as a save unless more came with it.
     @ObservationIgnored var takesInvite: (String) -> Bool = { _ in false }
     private let deepReader: DeepReader?
     private let saver: LibrarySaver
@@ -71,7 +71,7 @@ final class InboxProcessor {
 
         let collections = (try? context.fetch(FetchDescriptor<ItemCollection>())) ?? []
         for arrival in entries where unsaved[arrival.id] != arrival {
-            if takesInvite([arrival.input.text, arrival.input.url?.absoluteString].compactMap { $0 }.joined(separator: "\n")) {
+            if takesInvite([arrival.input.text, arrival.input.url?.absoluteString].compactMap { $0 }.joined(separator: "\n")), !arrival.holdsMoreThanInvite {
                 unsaved[arrival.id] = arrival
                 continue
             }

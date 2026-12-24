@@ -203,6 +203,28 @@ final class SharedCopiesTests: XCTestCase {
         XCTAssertFalse(item.title.contains(secret), item.title)
     }
 
+    /// A post or a message with an invite in it is still something they wanted to keep.
+    func testAShareWithAnInviteAndMoreInItIsSaved() throws {
+        let library = try TestLibrary()
+        let link = try XCTUnwrap(SharedInvite().link(on: XCTUnwrap(URL(string: "https://share.example")))), secret = try XCTUnwrap(link.fragment)
+        let another = try XCTUnwrap(SharedInvite().link(on: XCTUnwrap(URL(string: "https://share.example"))))
+        let ours = SharedWords.message(name: "Highway 1 with friends and everyone we know", link: link, opensApp: true)
+        for input in [ShareInput(text: ours), ShareInput(url: link, text: "Join us! \(link.absoluteString)"),
+                      ShareInput(text: "\(ours)\nThe motel is booked from Friday, and check in is after three in the afternoon."),
+                      ShareInput(url: URL(string: "https://a.example/big-sur"), text: "Join us too: \(link.absoluteString)"),
+                      ShareInput(text: "\(another.absoluteString) https://a.example/motel")] {
+            try library.inbox.save(InboxEntry(input: input.normalized()))
+        }
+        var taken = 0
+        library.processor.takesInvite = { _ in taken += 1; return true }
+        library.processor.drain(into: library.context)
+        let kept = try library.items().map { [$0.title, $0.rawText, $0.sourceURLString ?? ""].joined(separator: "\n") }
+        XCTAssertEqual(taken, 5, "each is still offered as an invite")
+        XCTAssertEqual(kept.count, 3, "\(kept)")
+        XCTAssertFalse(kept.contains { $0.contains(secret) }, "\(kept)")
+        XCTAssertTrue(library.inbox.entries().isEmpty)
+    }
+
     #if DEBUG
     /// The screens are tried with these, so one has to have words that wait for a yes.
     func testTheSampleHasOneToDecideAbout() throws {
