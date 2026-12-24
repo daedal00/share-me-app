@@ -44,6 +44,17 @@ public struct SharedReport: Identifiable, Equatable, Sendable {
         return about + ["Collection: \(line(collection))" + (reference.map { " (\($0))" } ?? "")]
     }
 
+    /// What helps at once, without waiting for an answer to the email.
+    public func whatToDoNow(in shared: SharedDisplay) -> String? {
+        guard !shared.isOver else { return nil }
+        var ways: [String] = []
+        if case .post = subject, shared.canChange { ways.append("You can remove this save for everyone.") }
+        if !shared.isMine { ways.append("If you leave, you see nothing more from the people here. Leave is under People.") } else if shared.canChange {
+            ways.append("You can remove a person under People. They see nothing new, and can’t add anything. They keep what they’ve already seen.")
+        }
+        return ways.isEmpty ? nil : ways.joined(separator: " ")
+    }
+
     public func mail(to address: String) -> URL? {
         guard !address.isEmpty else { return nil }
         var mail = URLComponents()

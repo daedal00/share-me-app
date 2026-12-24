@@ -715,6 +715,14 @@ final class SharedReportTests: XCTestCase {
         XCTAssertEqual(person.details, ["Person: Ben & Co Collection: Other (\(ben.id.text))", "Collection: Nails (abc)"])
     }
 
+    func testWhatCanBeDoneAboutItNow() throws {
+        var mine = SharedDisplay(name: "Nails", style: CollectionStyle(.looks, .tried), people: [me, ben], posts: [], isMine: true)
+        XCTAssertEqual(try XCTUnwrap(SharedReport(.person(ben), in: mine)).whatToDoNow(in: mine),
+                       "You can remove a person under People. They see nothing new, and can’t add anything. They keep what they’ve already seen.")
+        mine.state = .ended
+        XCTAssertNil(try XCTUnwrap(SharedReport(.person(ben), in: mine)).whatToDoNow(in: mine))
+    }
+
     func testNobodyReportsThemselves() {
         XCTAssertNil(SharedReport(.person(me), in: shared()))
         XCTAssertNil(SharedReport(.post(post([me])), in: shared()))
