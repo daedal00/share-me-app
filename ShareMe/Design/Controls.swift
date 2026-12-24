@@ -86,13 +86,18 @@ struct Chevron: View {
 /// One of several answers, one under the other.
 struct ChoiceRow: View {
     let title: String
+    var detail: String?
     let isSelected: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                Text(title).font(.title3.weight(.medium)).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.title3.weight(.medium)).foregroundStyle(Color.ink)
+                    if let detail { Text(detail).font(.subheadline).foregroundStyle(Color.inkSecondary) }
+                }
+                .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 CheckCircle(isOn: isSelected)
             }

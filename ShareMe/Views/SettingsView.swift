@@ -26,7 +26,7 @@ struct SettingsView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("\(AppInfo.name) Pro").font(.headline).foregroundStyle(Color.ink)
-                                    Text(Features.isOn(.groceries) ? "Combined groceries and recipe scaling" : "Recipe scaling").font(.subheadline).foregroundStyle(Color.inkSecondary)
+                                    Text(Self.proSummary).font(.subheadline).foregroundStyle(Color.inkSecondary)
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
@@ -53,6 +53,8 @@ struct SettingsView: View {
                         Text("Save a post’s link by sending it to our account.")
                     }
                 }
+
+                if Features.isOn(.dailyPick) { DailyPickSettings(hasWeekly: weekly && Features.isOn(.weeklyReminder)) }
 
                 if Features.isOn(.weeklyReminder) { Section {
                     Toggle("Weekly Reminder", isOn: Binding(get: { weekly }, set: setWeekly)).switchStyle()
@@ -94,6 +96,11 @@ struct SettingsView: View {
 }
 
 extension SettingsView {
+    private static var proSummary: String {
+        let recipes = Features.isOn(.groceries) ? "recipe scaling and combined groceries" : "recipe scaling"
+        return Features.isOn(.deepRead) && AppConfig.hostedURL != nil ? "Automatic Deep Read, \(recipes)" : recipes.prefix(1).uppercased() + recipes.dropFirst()
+    }
+
     private func setWeekly(_ on: Bool) {
         weekly = on
         Task {

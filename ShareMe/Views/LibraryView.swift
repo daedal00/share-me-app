@@ -14,13 +14,15 @@ enum Route: Hashable {
     case item(Item)
     /// A recipe, with cooking already started.
     case cooking(Item)
+    /// With the question of when already open.
+    case planning(Item)
     case collection(ItemCollection, CollectionOpening)
     /// Everything, or what's in a collection first.
     case search(ItemCollection?)
 
     var item: Item? {
         switch self {
-        case .item(let item), .cooking(let item): return item
+        case .item(let item), .cooking(let item), .planning(let item): return item
         case .collection, .search: return nil
         }
     }
@@ -29,7 +31,7 @@ enum Route: Hashable {
         switch self {
         case .collection(let collection, _): return collection
         case .search(let collection): return collection
-        case .item, .cooking: return nil
+        case .item, .cooking, .planning: return nil
         }
     }
 }
@@ -43,7 +45,7 @@ struct LibraryView: View {
     @Environment(LibrarySaver.self) private var saver
     @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Item.createdAt, order: .reverse) private var allItems: [Item]
-    @Query(filter: #Predicate<GroceryEntry> { !$0.isChecked }) private var groceries: [GroceryEntry]
+    @Query private var groceries: [GroceryEntry]
 
     @Query(sort: \ItemCollection.createdAt, order: .reverse) private var collections: [ItemCollection]
 
@@ -58,6 +60,8 @@ struct LibraryView: View {
     @State private var catchingUp: CatchUpBatch?
     @State private var path: [Route] = []
     @State private var paywall: PaywallReason?
+    @State private var isAskingDailyPick = false
+    @State private var showingDailyPick = false
     @State private var movement = Movement()
     @State private var screen = Viewport()
     /// What the hero looks like, once it's there.
@@ -96,13 +100,15 @@ struct LibraryView: View {
                 .onGeometryChange(for: Viewport.self) { Viewport($0) } action: { screen = $0 }
                 .navigationDestination(for: Route.self) { page($0).tint(Color.accentText) }
                 .modifier(sheets)
-                .modifier(SalesPrompt(isIdle: isIdle, movement: movement, paywall: $paywall))
+                .modifier(DailyPickPrompt(items: items, isIdle: isIdle && paywall == nil, movement: movement,
+                                          isAsking: $isAskingDailyPick, showing: $showingDailyPick))
+                .modifier(SalesPrompt(isIdle: isIdle && !isAskingDailyPick, movement: movement, paywall: $paywall))
                 .tint(Color.accentText)
                 .animation(.snappy, value: filter)
                 .animation(.snappy, value: items.count)
         }
         .tint(backTint ?? Color.accentText)
-        .onChange(of: router.itemToOpen, initial: true) { _, id in open(id) }
+        .onChange(of: router.itemToOpen, initial: true) { _, destination in open(destination) }
         .onChange(of: router.catchUpOn, initial: true) { _, named in
             guard let named else { return }
             router.catchUpOn = nil
@@ -127,6 +133,7 @@ struct LibraryView: View {
         switch route {
         case .item(let item): ItemDetailView(item: item, backTint: $backTint)
         case .cooking(let item): ItemDetailView(item: item, isCooking: true, backTint: $backTint)
+        case .planning(let item): ItemDetailView(item: item, isPlanning: true, backTint: $backTint)
         case .collection(let collection, let opening):
             CollectionPage(collection: collection, opening: opening, backTint: $backTint) { delete(collection) }
         case .search(let collection): SearchView(items: items, collection: collection, collections: hasInterests ? collections : []).onAppear { backTint = nil }
@@ -138,7 +145,7 @@ struct LibraryView: View {
         if items.isEmpty, !hasInterests || collections.isEmpty {
             EmptyLibraryView(topInset: screen.topInset, heroIsPast: $heroIsPast, onAdd: { showingAdd = true },
                              onStartCollection: hasInterests ? { startingCollection = true } : nil,
-                             onSample: { processor.add(ShareInput(text: PracticeRecipe.text), into: context) },
+                             onSample: { processor.add(ShareInput(text: PracticeSave.text(for: PracticeSave.category(for: AppConfig.interests))), into: context) },
                              onConnectInstagram: { showingInstagram = true })
                 .toolbar { settingsButton(heroIsPast ? nil : .brand) }
         } else {
@@ -245,8 +252,11 @@ struct LibraryView: View {
                 UndoBanner(title: pending.title) { undoableDelete.undo() }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if !items.isEmpty || !groceries.isEmpty || (hasInterests && !collections.isEmpty) {
-                HomeBar(groceries: Features.isOn(.groceries) ? groceries.count : nil, onGroceries: { showingGroceries = true },
+            let toBuy = groceries.count { !$0.isChecked }
+            if !items.isEmpty || toBuy > 0 || (hasInterests && !collections.isEmpty) {
+                // For people who cook, or who have a list already.
+                let hasUse = !groceries.isEmpty || items.contains { $0.category == .recipe }
+                HomeBar(groceries: Features.isOn(.groceries) && hasUse ? toBuy : nil, onGroceries: { showingGroceries = true },
                         onSearch: { path.append(.search(nil)) }, onAdd: { showingAdd = true })
             }
         }
@@ -281,18 +291,23 @@ struct LibraryView: View {
         let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let batch = ids.compactMap { byID[$0] }
         guard !batch.isEmpty else { return }
+        showingDailyPick = false
         path = [] // an item let go must not be open underneath
         catchingUp = CatchUpBatch(items: batch)
     }
 
     /// Opens the item a reminder was about, on top of whatever was showing.
-    private func open(_ id: UUID?) {
-        guard let id else { return }
+    private func open(_ destination: NotificationRouter.Destination?) {
+        guard let destination else { return }
         router.itemToOpen = nil
-        guard let item = items.first(where: { $0.id == id }) else { return }
+        guard let item = items.first(where: { $0.id == destination.item }) else { return }
         (showingAdd, showingSettings, showingGroceries, showingInstagram) = (false, false, false, false)
-        (organizing, catchingUp, showingAIQuestion, paywall, startingCollection) = (nil, nil, false, nil, false)
-        path = [.item(item)]
+        (organizing, catchingUp, showingAIQuestion, showingDailyPick, paywall, startingCollection) = (nil, nil, false, false, nil, false)
+        path = [destination.action == .planIt ? .planning(item) : .item(item)]
+        // Nil late at night, when it's a recipe to look at and no longer tonight's dinner.
+        if destination.action == .makeItTonight, !item.isDone, let date = PlanOption.tonight.date(now: AppConfig.now) {
+            Task { _ = await Reminders.plan(item, for: date) }
+        }
     }
 }
 

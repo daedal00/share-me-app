@@ -35,6 +35,7 @@ type InboxEntry struct {
 	CreatedAt time.Time `json:"createdAt"`
 	URL       string    `json:"url,omitempty"`
 	Text      string    `json:"text,omitempty"`
+	ReelID    string    `json:"reelId,omitempty"`
 	Note      string    `json:"note,omitempty"`
 }
 

@@ -57,7 +57,7 @@ struct AddLinkSheet: View {
                         .focused($focused)
                         .accessibilityIdentifier("addLinkField")
                         .fieldStyle(isFocused: focused)
-                    Text("A link saves the post. For the ingredients and steps, add its text too, pasted or from a screenshot.")
+                    Text("A link saves the post. Add its text too, pasted or from a screenshot, and you can search for what it says.")
                         .font(.footnote)
                         .foregroundStyle(Color.inkSecondary)
                     PasteButton(payloadType: String.self) { strings in

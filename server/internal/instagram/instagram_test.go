@@ -193,17 +193,23 @@ func TestWordsWithAPost(t *testing.T) {
 }
 
 func TestWhatGetsSaved(t *testing.T) {
-	for name, tc := range map[string]struct{ message, url, text string }{
-		"post":         {`"attachments":[{"type":"ig_post","payload":{"id":"1","title":"Café","url":"https://www.instagram.com/p/x/"}}]`, "https://www.instagram.com/p/x/", "Café"},
-		"old post":     {`"attachments":[{"type":"share","payload":{"url":"https://www.instagram.com/p/x/"}}]`, "https://www.instagram.com/p/x/", ""},
-		"media file":   {`"attachments":[{"type":"ig_reel","payload":{"title":"Tacos","url":"https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1&signature=x"}}]`, "", "Tacos"},
-		"file, no cap": {`"attachments":[{"type":"ig_reel","payload":{"url":"https://scontent.cdninstagram.com/x.mp4"}}]`, "none", ""},
-		"pasted link":  {`"text":"try this https://example.com/pie tonight"`, "https://example.com/pie", "try this  tonight"},
-		"photo":        {`"attachments":[{"type":"image","payload":{"url":"https://x.fbsbx.com/1"}}]`, "none", ""},
-		"chatter":      {`"text":"saturday"`, "none", ""},
-		"pasted file":  {`"text":"https://scontent.cdninstagram.com/x.mp4"`, "none", ""},
-		"odd link":     {`"attachments":[{"type":"share","payload":{"url":"javascript:alert(1)"}}]`, "none", ""},
-		"our own":      {`"is_echo":true,` + reel, "none", ""},
+	for name, tc := range map[string]struct{ message, url, text, reel string }{
+		"post":         {`"attachments":[{"type":"ig_post","payload":{"id":"1","title":"Café","url":"https://www.instagram.com/p/x/"}}]`, "https://www.instagram.com/p/x/", "Café", ""},
+		"old post":     {`"attachments":[{"type":"share","payload":{"url":"https://www.instagram.com/p/x/"}}]`, "https://www.instagram.com/p/x/", "", ""},
+		"media file":   {`"attachments":[{"type":"ig_reel","payload":{"title":"Tacos","url":"https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1&signature=x"}}]`, "", "Tacos", ""},
+		"file, no cap": {`"attachments":[{"type":"ig_reel","payload":{"url":"https://scontent.cdninstagram.com/x.mp4"}}]`, "none", "", ""},
+		"file and id":  {`"attachments":[{"type":"ig_reel","payload":{"reel_video_id":"17900000000000001","title":"Tacos","url":"https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1&signature=x"}}]`, "", "Tacos", "17900000000000001"},
+		"only an id":   {`"attachments":[{"type":"ig_reel","payload":{"reel_video_id":17900000000000001,"url":"https://scontent.cdninstagram.com/x.mp4"}}]`, "", "", "17900000000000001"},
+		"link and id":  {reel, "https://www.instagram.com/reel/C4orzo/", "Lemon orzo\n1 cup orzo", "7"},
+		"odd id":       {`"attachments":[{"type":"ig_reel","payload":{"reel_video_id":{"a":[1]},"title":"Tacos"}}]`, "", "Tacos", ""},
+		"address id":   {`"attachments":[{"type":"ig_reel","payload":{"reel_video_id":"https://x.fbsbx.com/1"}}]`, "none", "", ""},
+		"video, id":    {`"attachments":[{"type":"video","payload":{"reel_video_id":"1","url":"https://x.fbsbx.com/1"}}]`, "none", "", ""},
+		"pasted link":  {`"text":"try this https://example.com/pie tonight"`, "https://example.com/pie", "try this  tonight", ""},
+		"photo":        {`"attachments":[{"type":"image","payload":{"url":"https://x.fbsbx.com/1"}}]`, "none", "", ""},
+		"chatter":      {`"text":"saturday"`, "none", "", ""},
+		"pasted file":  {`"text":"https://scontent.cdninstagram.com/x.mp4"`, "none", "", ""},
+		"odd link":     {`"attachments":[{"type":"share","payload":{"url":"javascript:alert(1)"}}]`, "none", "", ""},
+		"our own":      {`"is_echo":true,` + reel, "none", "", ""},
 	} {
 		h, db, _ := setup(t)
 		link(t, db, "ann", "c")
@@ -215,7 +221,7 @@ func TestWhatGetsSaved(t *testing.T) {
 			if len(got) != 0 {
 				t.Errorf("%s: saved %+v", name, got)
 			}
-		} else if len(got) != 1 || got[0].URL != tc.url || got[0].Text != tc.text {
+		} else if len(got) != 1 || got[0].URL != tc.url || got[0].Text != tc.text || got[0].ReelID != tc.reel {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}

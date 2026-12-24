@@ -175,7 +175,7 @@ private struct CollectionCover: View {
         let pictures = saves.filter { $0.imageURLString != nil }
         if collection.style.view == .map, let place = saves.first(where: { $0.digest.details.place?.latitude != nil }), let latitude = place.digest.details.place?.latitude,
            let longitude = place.digest.details.place?.longitude {
-            MapCover(id: place.id, category: place.category, latitude: latitude, longitude: longitude) { FilledCover(item: place) }
+            MapCover(id: place.id, pin: place.digest.glance.pin, latitude: latitude, longitude: longitude) { FilledCover(item: place) }
         } else if pictures.count >= 4 {
             VStack(spacing: 2) {
                 HStack(spacing: 2) { tile(pictures[0]); tile(pictures[1]) }

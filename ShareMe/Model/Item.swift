@@ -23,6 +23,8 @@ final class Item {
     /// The address of the post's picture, or `ownPicture`.
     var imageURLString: String?
     var sourceURLString: String?
+    /// Instagram's number for a reel that was sent there. It isn't part of the reel's address, so it can't be made into a link.
+    var reelID: String?
     var author: String?
     var rawText: String = ""
     var note: String?
