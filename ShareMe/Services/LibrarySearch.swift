@@ -1,3 +1,4 @@
+import os
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -121,12 +122,23 @@ private struct SearchableItem: Sendable {
 enum PictureReader {
     private static let mostThings = 15
 
-    /// `isComplete` is false if Vision couldn't run, which happens in the simulator. Then it's worth another try later.
-    static func read(_ image: CGImage) async -> (words: PictureWords, isComplete: Bool) {
-        await Task.detached(priority: .utility) {
-            let things = VNClassifyImageRequest(), text = VNRecognizeTextRequest()
-            text.recognitionLevel = .accurate
-            text.automaticallyDetectsLanguage = true
+    private typealias Reading = (words: PictureWords, isComplete: Bool)
+    /// How often Vision never answered since launch. Each time leaves a thread behind, so after a few it's left alone.
+    private static let stalls = OSAllocatedUnfairLock(initialState: 0)
+    private static let mostStalls = 3
+
+    /// `isComplete` is false if Vision couldn't run, which happens in the simulator, or didn't answer within `limit` seconds,
+    /// which can happen the first time the system loads it. Then it's worth another try later.
+    static func read(_ image: CGImage, limit: TimeInterval = 30) async -> (words: PictureWords, isComplete: Bool) {
+        guard stalls.withLock({ $0 < mostStalls }) else { return (PictureWords(), false) }
+        let things = VNClassifyImageRequest(), text = VNRecognizeTextRequest()
+        text.recognitionLevel = .accurate
+        text.automaticallyDetectsLanguage = true
+        let reading = await FirstAnswer<Reading>.within(limit, qos: .utility, orElse: {
+            stalls.withLock { $0 += 1 }
+            things.cancel()
+            text.cancel()
+        }) {
             let handler = VNImageRequestHandler(cgImage: image)
             // One at a time, so one that fails doesn't take the other with it.
             let sawThings = (try? handler.perform([things])) != nil
@@ -135,7 +147,8 @@ enum PictureReader {
                 .sorted { $0.confidence > $1.confidence }.prefix(mostThings).map(\.identifier)
             let lines = (text.results ?? []).compactMap { $0.topCandidates(1).first }.filter { $0.confidence >= 0.4 }.map(\.string)
             return (PictureWords(things: labels, colors: colors(of: image), text: lines.joined(separator: "\n")), sawThings && sawText)
-        }.value
+        }
+        return reading ?? (PictureWords(), false)
     }
 
     private static func colors(of image: CGImage) -> [String] {

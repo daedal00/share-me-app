@@ -126,7 +126,7 @@ final class ShareModelTests: XCTestCase {
     func testReadingThatStallsIsGivenUp() async {
         let late = DispatchSemaphore(value: 0), started = Date()
         var gaveUp = false
-        let stalled = await FirstAnswer.within(0.2, orElse: { gaveUp = true }) {
+        let stalled = await FirstAnswer<String>.within(0.2, orElse: { gaveUp = true }) {
             late.wait()
             return "too late"
         }
@@ -136,7 +136,7 @@ final class ShareModelTests: XCTestCase {
         for _ in 0..<50 where !gaveUp { try? await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(gaveUp)
 
-        let quick = await FirstAnswer.within(30, orElse: { XCTFail("it answered") }) { "Lemon bars" }
+        let quick = await FirstAnswer<String>.within(30, orElse: { XCTFail("it answered") }) { "Lemon bars" }
         XCTAssertEqual(quick, "Lemon bars")
     }
 
