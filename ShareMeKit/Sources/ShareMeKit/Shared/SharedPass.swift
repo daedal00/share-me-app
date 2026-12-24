@@ -1,0 +1,124 @@
+import Foundation
+
+/// Proves to the server that this is a certain member. It belongs to one membership and one server, and is never reused.
+struct SharedToken: Codable, Equatable, Sendable {
+    let text: String
+
+    init() { text = SharedCrypto.random(32).base64URL }
+}
+
+/// One membership, as the Keychain keeps it: the keys, the token, and what's still to be told to the server.
+struct SharedPass: Codable, Equatable, Sendable {
+    /// Names the Keychain item, and the collection's file.
+    let file: UUID
+    /// The token goes nowhere else, also after the app has been set to another server.
+    let server: URL
+    let token: SharedToken
+    var access: SharedAccess
+    /// For the member record, in case it has to be written again.
+    var myName: String
+    /// False until the server has heard of a collection that was started here.
+    var isStarted = true
+    /// How often the server was asked to start it, and when to ask again. Each time counts towards the person's few a day.
+    var startsAsked = 0
+    var startAfter: Date?
+    /// The person has started as many as they can this month.
+    var hadTooMany = false
+    var goodbye: SharedGoodbye?
+    /// Invites made here and when they end, so nobody joins their own collection.
+    var invites: [SharedID: Date] = [:]
+}
+
+/// The person has left or stopped sharing. The server may be restored from before that, so it's repeated for as long as
+/// such backups exist, also when the collection is no longer on the phone.
+struct SharedGoodbye: Codable, Equatable, Sendable {
+    private static let day = 86_400.0
+    var since: Date
+    /// The server has said that it's over.
+    var isDone = false
+    var checkedAt: Date?
+
+    /// A server that never knew the collection, or has sharing switched off, never says so.
+    var isOver: Bool { checkedAt.map { $0.timeIntervalSince(since) > (isDone ? 14 : 180) * Self.day } ?? false }
+    func isDue(_ now: Date) -> Bool { !isOver && (checkedAt.map { now.timeIntervalSince($0) >= Self.day } ?? true) }
+}
+
+/// The person tapped Join. Kept from before the server is asked, because it may have said yes when the reply gets lost, and
+/// says it again only to the same identity and token.
+struct SharedJoin: Codable, Equatable, Sendable {
+    let file: UUID
+    let server: URL
+    let token: SharedToken
+    let me: SharedIdentity
+    let invite: SharedInvite
+    let myName: String
+    let at: Date
+}
+
+/// What one Keychain item holds. A join becomes a pass in a single write.
+enum SharedKeychainItem: Codable, Equatable, Sendable {
+    case join(SharedJoin), pass(SharedPass)
+}
+
+/// The Keychain, on this device only. If a secret isn't stored, nothing that depends on it may be sent.
+public protocol SharedSecrets: Sendable {
+    /// Throws when they can't be read now, which isn't the same as there being none.
+    func all() throws -> [String: Data]
+    /// Nil removes it. Replacing one must never leave a moment without either.
+    func set(_ data: Data?, for name: String) throws
+}
+
+extension SharedAccess: Codable {
+    public init(from decoder: Decoder) throws { try self.init(data: decoder.singleValueContainer().decode(Data.self)) }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(data())
+    }
+}
+
+extension SharedIdentity: Codable {
+    public init(from decoder: Decoder) throws { try self.init(secret: decoder.singleValueContainer().decode(Data.self)) }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(secret)
+    }
+}
+
+extension SharedInvite: Codable {
+    public init(from decoder: Decoder) throws {
+        guard let invite = SharedInvite(code: try decoder.singleValueContainer().decode(String.self)) else { throw SharedError.unreadable }
+        self = invite
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(code)
+    }
+}
+
+extension SharedToken: Secret {}
+extension SharedPass: Secret {}
+extension SharedJoin: Secret {}
+extension SharedKeychainItem: Secret {}
+
+// MARK: Links
+
+extension SharedInvite {
+    /// The secret comes after `#`, which browsers don't send to the server.
+    public func link(on site: URL) -> URL? {
+        guard SharedRequest.isSafe(site), var parts = URLComponents(url: site.appendingPathComponent("j/" + id.text), resolvingAgainstBaseURL: false) else { return nil }
+        parts.fragment = secret.base64URL
+        return parts.url
+    }
+
+    /// Reads a link to that site, or a pasted code.
+    public init?(_ text: String, on site: URL) {
+        let text = TextTools.trimmed(text)
+        guard text.contains("#") else { self.init(code: text); return }
+        guard text.utf8.count <= 500, let start = text.firstIndex(of: "#"), let link = URL(string: String(text[..<start])) else { return nil }
+        self.init(code: link.lastPathComponent + "." + text[text.index(after: start)...])
+        guard let own = self.link(on: site), own.absoluteString == text else { return nil }
+    }
+}

@@ -223,6 +223,8 @@ struct ActionRow<Content: View>: View {
 /// A page's main action, always in reach. It floats, and the page fades out under it.
 struct ActionBar<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.pageScheme) private var pageScheme
+    @Environment(\.colorScheme) private var scheme
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -239,7 +241,7 @@ struct ActionBar<Content: View>: View {
     @ViewBuilder
     private var backdrop: some View {
         if typeSize.isAccessibilitySize {
-            Color.page
+            Color.page.environment(\.colorScheme, pageScheme ?? scheme)
         } else {
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) { Color.clear } else { fade }
@@ -257,17 +259,38 @@ struct ActionBar<Content: View>: View {
 
 extension View {
     /// Puts an `ActionBar` at the bottom. iOS 26 softens what scrolls under it.
+    func floatingAtBottom(@ViewBuilder _ content: () -> some View) -> some View { modifier(FloatingAtBottom(bar: content())) }
+}
+
+private struct FloatingAtBottom<Bar: View>: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    let bar: Bar
+
     @ViewBuilder
-    func floatingAtBottom(@ViewBuilder _ content: () -> some View) -> some View {
+    func body(content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            safeAreaBar(edge: .bottom, spacing: 0, content: content)
+            content.safeAreaBar(edge: .bottom, spacing: 0) { marked }
         } else {
-            safeAreaInset(edge: .bottom, spacing: 0, content: content)
+            content.safeAreaInset(edge: .bottom, spacing: 0) { marked }
         }
         #else
-        safeAreaInset(edge: .bottom, spacing: 0, content: content)
+        content.safeAreaInset(edge: .bottom, spacing: 0) { marked }
         #endif
+    }
+
+    private var marked: some View { bar.environment(\.pageScheme, scheme) }
+}
+
+private struct PageSchemeKey: EnvironmentKey {
+    static let defaultValue: ColorScheme? = nil
+}
+
+private extension EnvironmentValues {
+    /// Light or dark as the page is. iOS 26 turns a floating bar dark over dark pictures, and a solid backing must not follow.
+    var pageScheme: ColorScheme? {
+        get { self[PageSchemeKey.self] }
+        set { self[PageSchemeKey.self] = newValue }
     }
 }
 
