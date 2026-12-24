@@ -90,8 +90,8 @@ struct LibraryView: View {
         }
     }
 
-    /// One that's shared is there once, under Shared. It comes back when the sharing ends.
-    private var ownCollections: [ItemCollection] { collections.filter { sharing.shared(from: $0.id) == nil } }
+    /// One that's shared is there once, under Shared. It comes back when the sharing ends or pauses.
+    private var ownCollections: [ItemCollection] { collections.filter { !sharing.isOn || sharing.shared(from: $0.id) == nil } }
 
     private var openCollection: ItemCollection? {
         guard case .collection(let id) = filter else { return nil }
@@ -123,6 +123,11 @@ struct LibraryView: View {
             sharing.toOpen = nil
             closeSheets()
             path = [.shared(id)]
+        }
+        .onChange(of: sharing.isComing) { _, isComing in
+            guard isComing else { return }
+            closeSheets()
+            path = []
         }
     }
 
@@ -238,7 +243,7 @@ struct LibraryView: View {
                         .padding(.top, hasHero || !today.isEmpty ? 26 : 4)
                         .padding(.bottom, 14)
                 }
-                if sharing.isOn, filter == .all { SharedShelf().padding(.top, 12).padding(.bottom, 14) }
+                if sharing.isOn || !sharing.collections.isEmpty, filter == .all { SharedShelf().padding(.top, 12).padding(.bottom, 14) }
                 if !items.isEmpty {
                     // Collections have covers of their own above, so they don't need tabs too.
                     FilterBar(selection: $filter, items: items, collections: Features.isOn(.collections) && !hasInterests ? ownCollections : [])

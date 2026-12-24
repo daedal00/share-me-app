@@ -54,6 +54,8 @@ struct SettingsView: View {
                     }
                 }
 
+                InviteSetting()
+
                 if Features.isOn(.dailyPick) { DailyPickSettings(hasWeekly: weekly && Features.isOn(.weeklyReminder)) }
 
                 if Features.isOn(.weeklyReminder) { Section {

@@ -30,7 +30,7 @@ The code still uses the project's first name, ShareMe. The name people see is se
 
 Purchases work in the Simulator straight away through `Config/ShareMe.storekit`.
 
-Before you ship, also set in `Config/Shared.xcconfig`: `PRIVACY_POLICY_URL` (App Review requires one) and, if you run the server, `SHAREME_API_URL`. While `SHAREME_API_URL` is empty, Deep Read is hidden and isn't sold on the paywall.
+Before you ship, also set in `Config/Shared.xcconfig`: `PRIVACY_POLICY_URL` (App Review requires one) and, if you run the server, `SHAREME_API_URL`. While `SHAREME_API_URL` is empty, Deep Read is hidden and isn't sold on the paywall. Set `SUPPORT_EMAIL` before turning on `sharedCollections`: "Report…" is hidden without it, and App Review expects a way to report what other people share.
 
 In the Simulator, the **+** button (or the **Paste a Link** button on an empty library) is the quickest way to add something.
 
@@ -121,7 +121,7 @@ The names are `picks`, `planning`, `catchUp`, `weeklyReminder`, `dailyPick`, `pl
 
 So a release build sells nothing until you set `SHAREME_API_URL` in the app and `SHAREME_FEATURES="pro=on"` on that server.
 
-Apps ask at most once an hour, when they're opened, and keep the last answer when offline. Hiding a feature never deletes what people made with it. With `pro=off` nothing is for sale, so scaling and combined groceries are free. Only the service the app ships with (`SHAREME_API_URL`) can turn on `instagram`, `pro`, `welcomeOffer`, `suggestions` and `sharedCollections`, or say anything about `pro` and `welcomeOffer`. Someone's own server decides the other features, and the app still asks ours about these, without saying who is asking. In development builds, Settings > Features switches them on one phone.
+Apps ask at most once an hour, when they're opened, and keep the last answer when offline. Hiding a feature never deletes what people made with it. Turning `sharedCollections` off pauses sharing: people still see what's on their phone and can save a copy or leave, but nothing is sent, and nobody can start, invite or join. With `pro=off` nothing is for sale, so scaling and combined groceries are free. Only the service the app ships with (`SHAREME_API_URL`) can turn on `instagram`, `pro`, `welcomeOffer`, `suggestions` and `sharedCollections`, or say anything about `pro` and `welcomeOffer`. Someone's own server decides the other features, and the app still asks ours about these, without saying who is asking. In development builds, Settings > Features switches them on one phone.
 
 ## Sponsored suggestions
 
@@ -194,6 +194,7 @@ The server won't start without access control. Pick one or both:
 | `SHAREME_SHARED` | *(off)* | `on` turns on the server side of shared collections. The app uses it only while the `sharedCollections` feature is on |
 | `SHAREME_SHARED_DATA` | `shared.db` (`/data/shared.db` in Docker) | Their own database file. Keep it on a persistent disk |
 | `SHAREME_SHARED_BACKUP` | *(none)* | File that gets a fresh copy of it, see below |
+| `SHAREME_APP_ID` | *(none)* | Team ID and bundle ID, like `ABCDE12345.com.example.shareme`. With `SHAREME_SHARED=on`, lets invites open the app, see below |
 | `SHAREME_SHARED_RESTORED` | *(none)* | Set to something new after restoring a copy made any other way |
 | `INSTAGRAM_USERNAME` | *(none)* | Account people send posts to. Set all four `INSTAGRAM_*` variables or none |
 | `INSTAGRAM_ACCESS_TOKEN` | *(none)* | That account's long-lived token. The server renews it |
@@ -212,6 +213,16 @@ The server can't read what's in a shared collection, and nobody else has a full 
 - Encrypt each copy and send it to another provider, soon after it changes. Keep the last 24 hourly and 13 daily ones and nothing older: what people delete must be gone from backups within 14 days.
 - **To restore:** stop the server, put the copy at `SHAREME_SHARED_DATA`, start it. The copy knows that it's one. Every collection then waits until its owner's phone has confirmed who is in it, because someone who was removed since may be back. That phone then makes new keys, once. Open invites stop working.
 - **A disk snapshot doesn't know that it's one.** After restoring that, also set `SHAREME_SHARED_RESTORED` to something new, like today's date, *before* the first start. Without it, people who were removed could get back in. The log has an error, "a phone is ahead of the shared collections", once the server can tell.
+
+### Invites that open the app
+
+Until this is set up, people copy the message they were sent and paste it in the app. That keeps working afterwards.
+
+1. Point a domain at the server, for example `share.example.com`, and set `SHAREME_APP_ID` there. The server then answers `/.well-known/apple-app-site-association` and shows a short page at `/j/…` to people without the app.
+2. Set `INVITE_DOMAIN = share.example.com` in `Config/Shared.xcconfig`.
+3. In Xcode, add the Associated Domains capability to the ShareMe target, with `applinks:$(INVITE_DOMAIN)`. It needs a paid developer account.
+
+What opens an invite comes after the `#` in its link, which browsers don't send. Put no analytics or other scripts on that domain, because a script on the page could read it.
 
 Request logs hold the kind of request (`/v1/shared/{id}/changes`) and never the ID. If a proxy in front of the server keeps logs, turn off paths there.
 

@@ -33,6 +33,7 @@ struct SharedCollectionPage: View {
     /// Said among the people, and asked about once that sheet has gone.
     @State private var wantsToLeave = false
     @State private var removing: SharedDisplay.Post?
+    @State private var report: SharedReport?
     @State private var problem: String?
     @State private var hasCopied = false
     @State private var naming: Naming?
@@ -49,7 +50,7 @@ struct SharedCollectionPage: View {
     private func page(_ shared: SharedDisplay) -> some View {
         let stops = shared.style.view == .map ? shared.stops : []
         let barLook = heroIsPast ? nil : stops.isEmpty ? HeroLook.paper(shared.style.view.paper) : HeroLook.paper(scheme == .dark ? .sea : .stone)
-        return asking(contents(shared, stops), shared, stops)
+        return asking(sheets(contents(shared, stops), shared, stops), shared)
             .floatingAtBottom { bar(shared) }
             .background(Color.page)
             .barOverHero(title: shared.name, look: barLook)
@@ -61,8 +62,7 @@ struct SharedCollectionPage: View {
             .sensoryFeedback(.success, trigger: hasCopied) { _, new in new }
     }
 
-    /// The sheets and the questions.
-    private func asking(_ content: some View, _ shared: SharedDisplay, _ stops: [PlacedStop]) -> some View {
+    private func sheets(_ content: some View, _ shared: SharedDisplay, _ stops: [PlacedStop]) -> some View {
         content
             .sheet(item: $sheet) {
                 if wantsToLeave { (wantsToLeave, isLeaving) = (false, true) }
@@ -74,6 +74,11 @@ struct SharedCollectionPage: View {
                 case .map: StopsMapSheet(name: shared.name, stops: stops)
                 }
             }
+            .modifier(Reporting(shared: shared, report: $report))
+    }
+
+    private func asking(_ content: some View, _ shared: SharedDisplay) -> some View {
+        content
             .modifier(LeaveQuestion(shared: shared, isAsking: $isLeaving) { leave(shared, keepingCopy: $0) })
             .confirmationDialog("Remove for everyone?", isPresented: Binding { removing != nil } set: { if !$0 { removing = nil } }, titleVisibility: .visible, presenting: removing) { post in
                 Button("Remove", role: .destructive) { change { try await $0.remove(post, from: id) } }
@@ -109,7 +114,7 @@ struct SharedCollectionPage: View {
                     PeopleRow(shared: shared) { sheet = .people }
                     notice(shared)
                     copied(shared)
-                    if shared.hidesPictures, !shared.isOver { hiddenPictures }
+                    if shared.hidesPictures, !shared.isOver, !shared.isPaused { hiddenPictures }
                     saves(shared)
                 }
                 .padding(.horizontal, Metrics.margin)
@@ -154,6 +159,8 @@ struct SharedCollectionPage: View {
             change { try await $0.mark(post, done: !post.isDone, in: id) }
         } remove: {
             removing = $0
+        } report: {
+            report = $0
         }
         if shared.posts.isEmpty {
             Text(shared.canChange ? "Nothing here yet. Whatever you add, everyone here sees." : "There was nothing in it.").foregroundStyle(Color.inkSecondary).padding(.top, 24)
@@ -241,7 +248,8 @@ struct SharedCollectionPage: View {
 
     @ViewBuilder
     private func copyButton(_ shared: SharedDisplay) -> some View {
-        if let copy = SharedCopies.collection(for: shared, in: collections), hasCopied, Features.isOn(.interests) {
+        // Not one that's just been deleted.
+        if let copy = SharedCopies.collection(for: shared, in: collections.filter { $0.id != undoableDelete.pendingCollection?.id }), hasCopied, Features.isOn(.interests) {
             Button("Open Your Copy") { onGo(.collection(copy, .page)) }.buttonStyle(.main).accessibilityIdentifier("openCopy")
         } else {
             Button(hasCopied ? "Saved" : "Save a Copy") { saveCopy(shared) }
@@ -403,8 +411,8 @@ private struct LeaveQuestion: ViewModifier {
             Button(shared.isMine ? "Save a Copy and Stop" : "Save a Copy and Leave") { onLeave(true) }
             Button(shared.isMine ? "Stop Sharing" : "Leave", role: .destructive) { onLeave(false) }
         } message: {
-            Text(shared.isMine ? "It ends for everyone. They keep what they’ve already seen, and nothing in your library changes."
-                 : "You won’t see anything new. What you added stays with the others.")
+            Text((shared.isMine ? "It ends for everyone. They keep what they’ve already seen, and nothing in your library changes."
+                 : "You won’t see anything new. What you added stays with the others.") + (shared.isPaused ? " The others hear of it when sharing is back." : ""))
         }
     }
 }

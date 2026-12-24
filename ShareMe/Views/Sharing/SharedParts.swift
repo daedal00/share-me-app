@@ -120,6 +120,7 @@ struct SharedPostActions {
     let canChange: Bool
     let mark: (SharedDisplay.Post) -> Void
     let remove: (SharedDisplay.Post) -> Void
+    let report: (SharedReport) -> Void
 }
 
 private struct SharedPostMenu: View {
@@ -129,10 +130,14 @@ private struct SharedPostMenu: View {
 
     var body: some View {
         NavigationLink(value: Route.sharedPost(shared.id, post.id)) { Label("Open", systemImage: "arrow.up.forward.square") }
+        let report = SharedReport.offered(.post(post), in: shared)
         if actions.canChange {
             Button { actions.mark(post) } label: { Label(shared.style.doneWord.action, systemImage: post.isDone ? "checkmark.circle.fill" : "circle") }
             Divider()
+            if let report { ReportButton { actions.report(report) } }
             Button(role: .destructive) { actions.remove(post) } label: { Label("Remove for Everyone", systemImage: "trash") }
+        } else if let report {
+            ReportButton { actions.report(report) }
         }
     }
 }
@@ -335,6 +340,21 @@ struct JoinButton: View {
         Button { sharing.joining = Sharing.Joining() } label: { OptionLabel(text: "Join With an Invite", symbol: "person.badge.plus") }
             .buttonStyle(.option)
             .accessibilityIdentifier("joinWithInvite")
+    }
+}
+
+/// In Settings, where people also look for it.
+struct InviteSetting: View {
+    @Environment(Sharing.self) private var sharing
+
+    var body: some View {
+        if sharing.canStart {
+            Section {
+                Button("Join With an Invite") { sharing.askForInvite() }.foregroundStyle(Color.ink).accessibilityIdentifier("joinFromSettings")
+            } footer: {
+                Text("For when someone shares a collection with you.")
+            }
+        }
     }
 }
 

@@ -59,6 +59,48 @@ final class SharedCopiesTests: XCTestCase {
         XCTAssertEqual(Set((mine.items ?? []).map(\.title)), ["Red", "Blue"])
     }
 
+    /// The same card can be in two collections, and be had in only one.
+    func testTicksAreThoseOfTheCollection() throws {
+        let library = try TestLibrary(), card = Item(title: "Yuna", status: .parsed)
+        let have = ItemCollection(name: "Mine", style: CollectionStyle(.haveWant, .have)), want = ItemCollection(name: "Wanted", style: CollectionStyle(.haveWant, .have))
+        for collection in [have, want] { library.context.insert(collection) }
+        library.context.insert(card)
+        for collection in [have, want] { card.file(in: collection) }
+        card.markDone(true, in: have)
+        XCTAssertEqual(SharedCopies.offer([card], from: have).done, 1)
+        XCTAssertEqual(SharedCopies.offer([card], from: want).done, 0)
+        XCTAssertEqual(SharedCopies.offer([card]).done, 0)
+        // Ticked off everywhere, and then not in one of them.
+        card.markDone(true)
+        card.markDone(false, in: want)
+        XCTAssertEqual(SharedCopies.offer([card], from: want).done, 0)
+    }
+
+    func testMyTicksComeBackInTheCopy() throws {
+        let library = try TestLibrary()
+        let shared = SharedDisplay(name: "Cards", style: CollectionStyle(.haveWant, .have), people: [me, ben], posts: [post("Yuna", doneBy: me), post("Sion", doneBy: ben)], isMine: false)
+        let copy = try XCTUnwrap(SharedCopies.save(shared, into: library.context, saver: library.saver, undoing: library.undoableDelete))
+        XCTAssertEqual((copy.items ?? []).filter { $0.isDone(in: copy) }.map(\.title), ["Yuna"])
+        XCTAssertTrue((copy.items ?? []).allSatisfy { !$0.isDone }, "having it says nothing about other collections")
+    }
+
+    /// Deleting one's own leaves the shared one alone, and a copy isn't put into something that's about to go.
+    func testCopyingIntoACollectionThatWasJustDeleted() throws {
+        let library = try TestLibrary(), mine = ItemCollection(name: "My nails")
+        library.context.insert(mine)
+        library.undoableDelete.delete(mine, isShared: true, in: library.context)
+        XCTAssertEqual(library.undoableDelete.text, "Deleted “My nails”. The shared version goes on.")
+        let shared = shared([post("Red")], from: mine.id)
+        XCTAssertEqual(SharedCopies.save(shared, into: library.context, saver: library.saver, undoing: library.undoableDelete)?.id, mine.id)
+        XCTAssertNil(library.undoableDelete.pendingCollection)
+
+        library.undoableDelete.delete(mine, isShared: true, in: library.context)
+        library.undoableDelete.commit(in: library.context)
+        let copy = SharedCopies.save(shared, into: library.context, saver: library.saver, undoing: library.undoableDelete)
+        XCTAssertEqual(copy?.id, shared.id, "a new one, once the first is gone")
+        XCTAssertEqual(try library.items().count, 1)
+    }
+
     func testWhatIsPrivateIsNotOffered() throws {
         let item = Item(category: .idea, platform: .instagram, title: "Red", sourceURL: URL(string: "https://www.instagram.com/p/ABC/"), status: .parsed, note: "SECRET note")
         item.rawText = "SECRET caption"

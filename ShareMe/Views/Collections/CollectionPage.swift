@@ -374,7 +374,7 @@ struct CollectionPage: View {
         }
         Divider()
         // LibraryView closes its page.
-        Button(role: .destructive) { undoableDelete.delete(collection, in: context) } label: { Label("Delete Collection", systemImage: "trash") }
+        Button(role: .destructive) { undoableDelete.delete(collection, isShared: sharing.shared(from: collection.id) != nil, in: context) } label: { Label("Delete Collection", systemImage: "trash") }
     }
 
     // MARK: Actions

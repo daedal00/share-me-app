@@ -13,8 +13,13 @@ APP_DISPLAY_NAME = Olmi
 TERMS_URL =
 PRIVACY_POLICY_URL =
 
-// Where people can write if their library won't open. Empty hides the button.
+// Where people can write if their library won't open, or to report something in a shared collection. Empty hides both,
+// so set it before turning sharedCollections on: App Review expects a way to report what others share.
 SUPPORT_EMAIL =
 
 // Your deployed ShareMe server (see server/), for example https:/$()/api.example.com. Empty hides Deep Read everywhere.
 SHAREME_API_URL =
+
+// A domain whose /j/ links open the app, for example share.example.com. Empty: invites link to the server above, and people
+// paste them. See "Invites that open the app" in README.md before setting it.
+INVITE_DOMAIN =

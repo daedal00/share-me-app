@@ -7,6 +7,7 @@ import ShareMeKit
 @MainActor
 final class SampleSharing: SharingService {
     let site = URL(string: "https://share.example")
+    var linkSites: [URL] { site.map { [$0] } ?? [] }
     var onChange: () -> Void = {}
     var isOnline: Bool { state != "offline" && state != "unsent" }
     /// The one that `-sharingState` is about. `-openShared` starts there.
@@ -146,6 +147,7 @@ final class SampleSharing: SharingService {
     func cancelInvites(in id: UUID) async throws { try change(id) { $0.hasInvites = false } }
 
     func look(_ invite: SharedInvite) async throws -> SharedGreeting {
+        guard Features.isOn(.sharedCollections) else { throw SharedFailure.off }
         if AppConfig.hasArgument("-usedInvite") { throw SharedFailure.used }
         return SharedGreeting(name: "Lisbon in May", ownerName: "Cara")
     }

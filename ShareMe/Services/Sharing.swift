@@ -6,8 +6,10 @@ import UIKit
 /// What the sharing screens need. `SharedCollections` does it for real, and samples stand in for it in picture tests.
 @MainActor
 protocol SharingService: AnyObject {
-    /// Where new ones are started, and what an invite's link begins with. Nil when this build has no server.
+    /// Where new ones are started. Nil when this build has no server.
     var site: URL? { get }
+    /// What an invite's link can begin with.
+    var linkSites: [URL] { get }
     var isOnline: Bool { get }
     /// Called when the connection comes or goes.
     var onChange: () -> Void { get set }
@@ -43,15 +45,18 @@ protocol SharingService: AnyObject {
 struct SentInvite: Equatable {
     let link: URL
     let expires: Date
+    var opensApp = false
+
+    func message(name: String) -> String { SharedWords.message(name: name, link: link, opensApp: opensApp) }
 
     /// It's a key. It stays off the person's other devices, and off this one's clipboard after ten minutes.
     @MainActor
     func copy(name: String) {
-        UIPasteboard.general.setItems([["public.utf8-plain-text": SharedWords.message(name: name, link: link)]], options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(600)])
+        UIPasteboard.general.setItems([["public.utf8-plain-text": message(name: name)]], options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(600)])
     }
 }
 
-/// Shared collections for the screens. Everything is empty while the switch is off.
+/// Shared collections for the screens. While the switch is off, those that are here are paused, and there's no way to more.
 @MainActor
 @Observable
 final class Sharing {
@@ -66,6 +71,8 @@ final class Sharing {
     /// Something is being done that mustn't be done twice.
     private(set) var isWorking = false
     var joining: Joining?
+    /// An invite is about to be shown. Home closes whatever is in front, because a sheet can't come on top of another one.
+    private(set) var isComing = false
     /// Home goes there and sets it back to nil.
     var toOpen: UUID?
 
@@ -92,26 +99,18 @@ final class Sharing {
 
     /// When the app opens.
     func opened() async {
-        guard isOn else {
-            collections = []
-            return
-        }
         await refresh()
+        guard isOn else { return }
         await service.opened()
         await refresh()
     }
 
     func refresh() async {
-        guard isOn else {
-            collections = []
-            return
-        }
         isOnline = service.isOnline
         do {
-            let all = try await service.all()
+            var all = try await service.all()
+            for index in all.indices { all[index].isPaused = !isOn }
             if all != collections { collections = all }
-        } catch SharedFailure.off {
-            collections = []
         } catch {} // the phone is locked, so what was here still holds
     }
 
@@ -172,7 +171,7 @@ final class Sharing {
         return await change(id) { try await $0.cancelInvites(in: id) }
     }
 
-    func findInvite(in text: String) -> SharedInvite? { service.site.flatMap { SharedInvite.find(in: text, on: $0) } }
+    func findInvite(in text: String) -> SharedInvite? { SharedInvite.find(in: text, on: service.linkSites) }
 
     /// Home shows it.
     func show(_ id: UUID) { toOpen = id }
@@ -181,12 +180,25 @@ final class Sharing {
     @discardableResult
     func open(_ text: String) -> Bool {
         guard canStart, let invite = findInvite(in: text) else { return false }
+        come(with: invite)
+        return true
+    }
+
+    /// Someone tapped an invite's link. If sharing is off they're told so, because otherwise the app would open and do nothing.
+    func openLink(_ url: URL) {
+        if let invite = findInvite(in: url.absoluteString) { come(with: invite) }
+    }
+
+    /// From a sheet, which closes first.
+    func askForInvite() { come(with: nil) }
+
+    private func come(with invite: SharedInvite?) {
+        isComing = true
         Task {
-            // A sheet can't come while another one goes.
             try? await Task.sleep(for: .seconds(0.6))
+            isComing = false
             joining = Joining(invite: invite)
         }
-        return true
     }
 
     // MARK: Going on with another one

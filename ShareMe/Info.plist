@@ -6,6 +6,8 @@
 	<string>$(APP_GROUP_ID)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>InviteDomain</key>
+	<string>$(INVITE_DOMAIN)</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>$(APP_DISPLAY_NAME) adds your grocery list to a list in Reminders when you ask it to.</string>
 	<key>PrivacyPolicyURL</key>

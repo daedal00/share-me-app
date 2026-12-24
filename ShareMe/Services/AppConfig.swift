@@ -69,7 +69,11 @@ enum AppConfig {
     static var termsURL: URL { info("TermsURL").flatMap(URL.init(string:)) ?? URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")! }
     static var privacyURL: URL? { info("PrivacyPolicyURL").flatMap(URL.init(string:)) }
 
-    static var supportEmail: String? { info("SupportEmail") }
+    /// UI tests can make one up: `-supportEmail help@example.com`.
+    static var supportEmail: String? { info("SupportEmail") ?? (isUITesting ? UserDefaults.standard.string(forKey: "supportEmail") : nil) }
+
+    /// Where links to an invite begin when they open the app. Nil until `INVITE_DOMAIN` is set.
+    static var inviteSite: URL? { SharedInvite.site(domain: info("InviteDomain")) }
 
     // MARK: Preferences
 

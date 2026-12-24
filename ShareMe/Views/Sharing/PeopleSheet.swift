@@ -18,6 +18,7 @@ struct PeopleSheet: View {
     @State private var problem: String?
     @State private var isPlanning = false
     @State private var isInviting = false
+    @State private var report: SharedReport?
 
     var body: some View {
         NavigationStack {
@@ -45,6 +46,7 @@ struct PeopleSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
         }
         .sheet(isPresented: $isInviting) { InviteSheet(id: id) }
+        .sheet(item: $report) { report in if let shared = sharing[id] { ReportSheet(report: report, shared: shared) } }
         .alert(asking?.words.title ?? "", isPresented: Binding { asking != nil } set: { if !$0 { asking = nil } }, presenting: asking) { asking in
             Button(asking.words.button, role: .destructive) { remove(asking.plan) }
             Button(asking.words.shouldWait ? "Wait" : "Cancel", role: .cancel) {}
@@ -58,7 +60,12 @@ struct PeopleSheet: View {
     private func person(_ person: SharedDisplay.Person, in shared: SharedDisplay) -> some View {
         let detail = [person.isMe ? "You" : nil, person.isOwner ? "Started this" : nil].compactMap { $0 }.joined(separator: " · ").nonEmpty
         return row(person.name, detail, letter: person.name) {
-            if shared.isMine, !person.isMe, shared.canChange { removeButton(person.id, name: person.name) }
+            HStack(spacing: 16) {
+                if let offered = SharedReport.offered(.person(person), in: shared) {
+                    Button("Report…") { report = offered }.buttonStyle(WordButtonStyle(fills: false)).accessibilityLabel("Report \(person.name)")
+                }
+                if shared.isMine, !person.isMe, shared.canChange { removeButton(person.id, name: person.name) }
+            }
         }
     }
 
@@ -101,7 +108,7 @@ struct PeopleSheet: View {
         if shared.canInvite {
             Button { isInviting = true } label: { OptionLabel(text: "Invite Someone", symbol: "person.badge.plus") }.buttonStyle(.option).accessibilityIdentifier("inviteFromPeople")
         }
-        if shared.isMine, shared.hasInvites { CancelInvitesRow(id: id) }
+        if shared.isMine, shared.hasInvites, !shared.isPaused { CancelInvitesRow(id: id) }
         Button {
             dismiss()
             onLeave()

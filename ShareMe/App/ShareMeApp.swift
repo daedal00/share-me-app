@@ -49,6 +49,8 @@ struct ShareMeApp: App {
         let sharing = Sharing(service: sample ?? SharedCollections(store: store))
         if AppConfig.hasArgument("-openShared") { sharing.toOpen = sample?.first }
         if AppConfig.hasArgument("-openInvite"), sharing.isOn { sharing.joining = Sharing.Joining(invite: SharedInvite()) }
+        // Stands in for a tap on a link.
+        if AppConfig.hasArgument("-tapInvite"), let link = sharing.service.linkSites.first.flatMap({ SharedInvite().link(on: $0) }) { sharing.openLink(link) }
         #else
         let sharing = Sharing(service: SharedCollections(store: store))
         #endif
@@ -132,15 +134,7 @@ struct RootView: View {
         .sheet(item: $sharePreview) { model in
             ShareSheetView(model: model)
         }
-        // Here, so an invite works for someone who has only just got the app.
-        .sheet(item: Binding { sharing.joining } set: { sharing.joining = $0 }) { joining in
-            JoinSheet(invite: joining.invite) { id in
-                AppConfig.onboardingDone = true
-                onboarding = false
-                sharing.show(id)
-            }
-        }
-        .onOpenURL { sharing.open($0.absoluteString) }
+        .modifier(InvitesOnTop(onboarding: $onboarding))
         .alert("Couldn’t Save", isPresented: Binding(get: { saver.showsProblem }, set: { saver.showsProblem = $0 })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -182,6 +176,24 @@ struct RootView: View {
 
     private func collectFromInstagram() async {
         if await instagram.collect() { processor.drain(into: context) }
+    }
+}
+
+/// Over everything, so an invite works for someone who has only just got the app.
+private struct InvitesOnTop: ViewModifier {
+    @Environment(Sharing.self) private var sharing
+    @Binding var onboarding: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: Binding { sharing.joining } set: { sharing.joining = $0 }) { joining in
+                JoinSheet(invite: joining.invite) { id in
+                    AppConfig.onboardingDone = true
+                    onboarding = false
+                    sharing.show(id)
+                }
+            }
+            .onOpenURL { sharing.openLink($0) }
     }
 }
 

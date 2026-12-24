@@ -2,7 +2,7 @@ import Foundation
 import ShareMeKit
 
 /// Connects shared collections to this app: its Keychain, its server and its switch. `client` does the work.
-/// While the switch is off, nothing is read or sent.
+/// While the switch is off, nothing is sent, and what's here already can only be read or left.
 @MainActor
 final class SharedCollections: SharingService {
     let client: SharedClient
@@ -10,6 +10,8 @@ final class SharedCollections: SharingService {
     var onChange: () -> Void = {}
     var isOnline: Bool { network?.isOnline ?? true }
     var site: URL? { Self.server }
+    /// Links from before there was a domain go on working.
+    var linkSites: [URL] { site.map { [Self.linkSite(for: $0), $0] } ?? [] }
 
     init(store: ProStore) {
         let directory = URL.applicationSupportDirectory.appendingPathComponent("Shared", isDirectory: true)
@@ -21,6 +23,9 @@ final class SharedCollections: SharingService {
 
     /// Where new ones are started. Each stays on the server it was started on.
     static var server: URL? { ServerClient.baseURL }
+
+    /// Our own server's invites are on the domain that opens the app, if there is one.
+    private static func linkSite(for server: URL) -> URL { server == AppConfig.hostedURL ? AppConfig.inviteSite ?? server : server }
 
     /// Only the App Store proof, without the one for Pro, and only to the server it's meant for.
     private static func proof(for server: URL, store: ProStore) async throws -> [String: String] {
@@ -80,8 +85,10 @@ extension SharedCollections {
     func invite(to id: UUID) async throws -> SentInvite {
         let made = try await client.invite(to: id)
         // The collection's own server, which may not be the one that new ones are started on.
-        guard let server = try await client.all().first(where: { $0.id == id })?.server, let link = made.invite.link(on: server) else { throw SharedFailure.failed }
-        return SentInvite(link: link, expires: made.expires)
+        guard let server = try await client.all().first(where: { $0.id == id })?.server else { throw SharedFailure.failed }
+        let site = Self.linkSite(for: server)
+        guard let link = made.invite.link(on: site) else { throw SharedFailure.failed }
+        return SentInvite(link: link, expires: made.expires, opensApp: site != server)
     }
 
     func cancelInvites(in id: UUID) async throws { try await client.cancelInvites(in: id) }

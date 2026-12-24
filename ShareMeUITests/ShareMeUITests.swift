@@ -536,7 +536,7 @@ final class ShareMeUITests: XCTestCase {
     }
 
     func testNothingAboutSharingWhileItIsOff() {
-        launch("-sampleCollections", "-sampleSharing", "-openInvite")
+        launch("-sampleCollections", "-openInvite")
         XCTAssertTrue(app.staticTexts["collectionDay"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["join"].exists)
         let nails = button(beginning: "Collection: Nails")
@@ -548,6 +548,61 @@ final class ShareMeUITests: XCTestCase {
         app.buttons["Collection Options"].tap()
         XCTAssertTrue(app.buttons["Delete Collection"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["Share With Others"].exists)
+    }
+
+    func testInvitesInSettings() {
+        launch("-sampleCollections", "-sampleSharing", "-features", "sharedCollections=on")
+        app.buttons["Settings"].tap()
+        let join = app.buttons["joinFromSettings"]
+        XCTAssertTrue(join.waitForExistence(timeout: 5))
+        join.tap()
+        XCTAssertTrue(field("inviteField").waitForExistence(timeout: 5))
+        app.buttons["notNow"].tap()
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["joinFromSettings"].exists)
+    }
+
+    /// Without it, the app would open and do nothing.
+    func testTappingAnInviteWhileSharingIsOff() {
+        launch("-sampleCollections", "-tapInvite")
+        let problem = app.staticTexts["joinProblem"]
+        XCTAssertTrue(problem.waitForExistence(timeout: 5))
+        XCTAssertTrue(problem.label.hasPrefix("Sharing is off right now"))
+    }
+
+    func testNoReportWithoutAnAddress() {
+        launch("-sampleCollections", "-sampleSharing", "-openShared", "-features", "sharedCollections=on")
+        XCTAssertTrue(app.buttons["sharedPeople"].waitForExistence(timeout: 5))
+        app.buttons["Collection Options"].tap()
+        app.buttons["People"].tap()
+        XCTAssertTrue(app.buttons["Remove Cara"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Report Cara"].exists)
+    }
+
+    func testStoppingBringsOnesOwnBack() {
+        launch("-sampleCollections", "-sampleSharing", "-features", "sharedCollections=on")
+        let nails = button(beginning: "Collection: Nails")
+        reveal(nails)
+        nails.tap()
+        app.buttons["Collection Options"].tap()
+        app.buttons["Share With Others"].tap()
+        let name = app.textFields["sharedNameField"]
+        XCTAssertTrue(app.buttons["shareAndInvite"].waitForExistence(timeout: 5))
+        revealInItem(name)
+        name.tap()
+        name.typeText("Ana\n")
+        app.buttons["shareAndInvite"].tap()
+        XCTAssertTrue(app.buttons["inviteDone"].waitForExistence(timeout: 5))
+        app.buttons["inviteDone"].tap()
+        XCTAssertTrue(app.buttons["sharedPeople"].waitForExistence(timeout: 5))
+        // Stopping brings one's own back, as it was.
+        app.buttons["Collection Options"].tap()
+        app.buttons["Stop Sharing"].tap()
+        let stop = app.buttons.matching(identifier: "Stop Sharing").firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        stop.tap()
+        reveal(button(beginning: "Collection: Nails"))
+        XCTAssertFalse(button(beginning: "Shared collection: Nails,").exists)
     }
 
     func testSharingACollection() {
@@ -1377,7 +1432,7 @@ final class ShareMeUITests: XCTestCase {
             snapshot("design-\(mode)-\(name)")
         }
         func goBack() { app.navigationBars.buttons.element(boundBy: 0).tap() }
-        app.launchArguments = ["-uiTesting", "-sampleCollections", "-sampleSharing", "-clock", "17:04", "-features", "sharedCollections=on"] + arguments
+        app.launchArguments = ["-uiTesting", "-sampleCollections", "-sampleSharing", "-clock", "17:04", "-supportEmail", "help@example.com", "-features", "sharedCollections=on"] + arguments
         app.launch()
         XCTAssertTrue(app.staticTexts["collectionDay"].waitForExistence(timeout: 5))
         let trip = button(beginning: "Shared collection: Highway 1")
@@ -1394,6 +1449,13 @@ final class ShareMeUITests: XCTestCase {
         bridge.tap()
         XCTAssertTrue(app.buttons["sharedDone"].waitForExistence(timeout: 5))
         shoot("73-shared-save")
+        app.buttons["More"].firstMatch.tap()
+        let report = app.buttons["Report…"]
+        XCTAssertTrue(report.waitForExistence(timeout: 3))
+        report.tap()
+        XCTAssertTrue(app.buttons["writeReport"].waitForExistence(timeout: 5))
+        shoot("106-report-save")
+        app.buttons["Cancel"].tap()
         goBack()
         app.buttons["invite"].tap()
         XCTAssertTrue(app.staticTexts["inviteLasts"].waitForExistence(timeout: 5))
@@ -1407,6 +1469,11 @@ final class ShareMeUITests: XCTestCase {
         app.buttons["People"].tap()
         XCTAssertTrue(app.buttons["leaveShared"].waitForExistence(timeout: 5))
         shoot("76-people")
+        app.buttons["Report Cara"].tap()
+        XCTAssertTrue(app.buttons["writeReport"].waitForExistence(timeout: 5))
+        shoot("103-report-person")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["Remove Cara"].waitForExistence(timeout: 5))
         app.buttons["Remove Cara"].tap()
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
         shoot("77-remove-someone")
@@ -1474,6 +1541,21 @@ final class ShareMeUITests: XCTestCase {
         app.buttons["invite"].tap()
         XCTAssertTrue(app.staticTexts["inviteProblem"].waitForExistence(timeout: 5))
         shoot("86-too-many-invites")
+
+        // Switched off again: still there to read, and to leave.
+        app.launchArguments = ["-uiTesting", "-sampleSharing", "-openShared", "-supportEmail", "help@example.com"] + arguments
+        app.launch()
+        XCTAssertTrue(field("sharedNotice").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["addToShared"].exists)
+        XCTAssertFalse(app.buttons["invite"].exists)
+        XCTAssertTrue(app.buttons["saveCopy"].exists)
+        shoot("104-paused")
+        app.buttons["Collection Options"].tap()
+        XCTAssertTrue(app.buttons["Stop Sharing"].waitForExistence(timeout: 3))
+        app.buttons["People"].tap()
+        XCTAssertTrue(app.buttons["leaveShared"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Remove Cara"].exists)
+        shoot("105-paused-people")
 
         let states = ["starting", "waiting", "stranger", "lateStranger", "newKeysLate", "offline", "unsent", "refused", "tooMany", "notFound", "stopped", "needsNew",
                       "ended", "removed", "withoutKeys", "needsUpdate"]

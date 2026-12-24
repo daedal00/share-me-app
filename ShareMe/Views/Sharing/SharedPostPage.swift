@@ -13,11 +13,12 @@ struct SharedPostPage: View {
     @State private var heroIsPast = false
     @State private var picture: Picture?
     @State private var isRemoving = false
+    @State private var report: SharedReport?
     @State private var problem: String?
 
     var body: some View {
         if let shared = sharing[id], let post = shared.posts.first(where: { $0.ids.contains(postID) }) {
-            page(post, shared)
+            asking(page(post, shared), post).modifier(Reporting(shared: shared, report: $report))
         } else {
             ContentUnavailableView("Not Here Any More", systemImage: "square.stack").onAppear { backTint = nil }
         }
@@ -45,10 +46,12 @@ struct SharedPostPage: View {
         .barOverHero(title: post.glance.name, look: barLook)
         .toolbarRole(.editor)
         .toolbar {
-            if shared.canChange {
+            let offered = SharedReport.offered(.post(post), in: shared)
+            if shared.canChange || offered != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button(role: .destructive) { isRemoving = true } label: { Label("Remove for Everyone", systemImage: "trash") }
+                        if let offered { ReportButton { report = offered } }
+                        if shared.canChange { Button(role: .destructive) { isRemoving = true } label: { Label("Remove for Everyone", systemImage: "trash") } }
                     } label: {
                         BarIcon(symbol: "ellipsis", look: barLook)
                     }
@@ -68,7 +71,10 @@ struct SharedPostPage: View {
             let loaded = await ImageStore.shared.picture(for: post.pictureID, from: url)
             if !Task.isCancelled { withAnimation(.easeOut(duration: 0.25)) { picture = loaded } }
         }
-        .confirmationDialog("Remove for everyone?", isPresented: $isRemoving, titleVisibility: .visible) {
+    }
+
+    private func asking(_ content: some View, _ post: SharedDisplay.Post) -> some View {
+        content.confirmationDialog("Remove for everyone?", isPresented: $isRemoving, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
                 Task {
                     problem = await sharing.change(id) { try await $0.remove(post, from: id) }

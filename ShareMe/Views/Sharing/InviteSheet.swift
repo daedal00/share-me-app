@@ -38,7 +38,7 @@ struct InviteSheet: View {
         .onDisappear(perform: onDone)
         .sheet(isPresented: $isSending) {
             if let invite, let shared = sharing[id] {
-                SendInvite(text: SharedWords.message(name: shared.name, link: invite.link)) { sent in
+                SendInvite(text: invite.message(name: shared.name)) { sent in
                     isSending = false
                     if sent { wasSent() }
                 }
