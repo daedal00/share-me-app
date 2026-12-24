@@ -61,6 +61,7 @@
 		5B25F004A56F304F86E4639F /* SharedParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC102A35F14E5711B6460167 /* SharedParts.swift */; };
 		5BC41EA291CB383DBD7492B1 /* CollectionParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1FA1CC6C587FB1E80BE2DDF /* CollectionParts.swift */; };
 		5C46E2847EA12D85CB21454E /* JoinSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D30AAFA135BF4ADDBBF12BE /* JoinSheet.swift */; };
+		5DF7F838EABCB452DD4CE4E2 /* NameAFewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 540E69F30AE16B31364EBA6B /* NameAFewTests.swift */; };
 		6173B7F5F7D1C0C9239DD33D /* InboxProcessorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD211C057F493E2A08D2A997 /* InboxProcessorTests.swift */; };
 		6266526C330ACAEC95F24CDB /* CollectionAlertsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB3C75ADE14E299C3D1E2AA9 /* CollectionAlertsTests.swift */; };
 		62C0EBA0146813CCF9B4E456 /* Sample-nail-gold.jpg in Resources */ = {isa = PBXBuildFile; fileRef = B30F3C65D9296AA84EBC293A /* Sample-nail-gold.jpg */; };
@@ -257,6 +258,7 @@
 		504B203152B62F3A75B729CC /* Sharing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sharing.swift; sourceTree = "<group>"; };
 		521124BAF40692FD4C9BBD96 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		52A389E3F3605ABBE3B549FD /* SuggestionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionStore.swift; sourceTree = "<group>"; };
+		540E69F30AE16B31364EBA6B /* NameAFewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NameAFewTests.swift; sourceTree = "<group>"; };
 		542521A2DE96EF4055DA29AD /* Digest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Digest.swift; sourceTree = "<group>"; };
 		56C1C47C79C035E6C02FA8FB /* NameAFewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NameAFewView.swift; sourceTree = "<group>"; };
 		5785061D3458B2219F999EAB /* PeopleSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeopleSheet.swift; sourceTree = "<group>"; };
@@ -688,6 +690,7 @@
 				BD211C057F493E2A08D2A997 /* InboxProcessorTests.swift */,
 				0F223560515B24E01F74E61E /* LargeLibraryTests.swift */,
 				BDBB0CF3D6CE9A22A74277D2 /* LibraryStoreTests.swift */,
+				540E69F30AE16B31364EBA6B /* NameAFewTests.swift */,
 				B8753E708EC21139DA67CE92 /* SavesImportTests.swift */,
 				8C7EE24FFCB8C948A50F2090 /* SharedCopiesTests.swift */,
 				84D5CCF5416283E1180D1ADE /* SharedKeychainTests.swift */,
@@ -1028,6 +1031,7 @@
 				6173B7F5F7D1C0C9239DD33D /* InboxProcessorTests.swift in Sources */,
 				FC174EA789B7A5482B31FD90 /* LargeLibraryTests.swift in Sources */,
 				79691ED7ED57A4342665C25C /* LibraryStoreTests.swift in Sources */,
+				5DF7F838EABCB452DD4CE4E2 /* NameAFewTests.swift in Sources */,
 				E103E1107AF788350521A9DC /* SavesImportTests.swift in Sources */,
 				F9A3976EAC632558A490DF9E /* ShareModelTests.swift in Sources */,
 				A1B876EA7B95835A8C9E2F69 /* SharedCopiesTests.swift in Sources */,

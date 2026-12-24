@@ -14,17 +14,20 @@ struct SearchView: View {
     @State private var text = ""
     @State private var isActive = true
     @State private var organizing: Item?
+    /// The ones without a name, while they're being looked through.
+    @State private var looking: Looking?
 
     private var query: String { text.trimmingCharacters(in: .whitespaces) }
 
-    private var results: [Item] {
-        guard collection != nil else { return LibrarySearch.shared.results(for: query, in: items) }
+    private var search: (items: [Item], isWeak: Bool) {
+        guard collection != nil else { return LibrarySearch.shared.find(query, in: items) }
         // From a collection, that's what's in it until something is typed. Then it's searched on its own, so a better
         // match elsewhere can't push out what's here.
         let inside = items.filter(isInside)
-        if query.isEmpty { return inside }
+        if query.isEmpty { return (inside, false) }
         let ids = Set(inside.map(\.id))
-        return LibrarySearch.shared.results(for: query, in: inside) + LibrarySearch.shared.results(for: query, in: items.filter { !ids.contains($0.id) })
+        let here = LibrarySearch.shared.find(query, in: inside), there = LibrarySearch.shared.find(query, in: items.filter { !ids.contains($0.id) })
+        return (here.items + there.items, here.isWeak && there.isWeak)
     }
 
     /// Found by name, to go straight to one.
@@ -69,10 +72,24 @@ struct SearchView: View {
         }
     }
 
+    /// When a search may have missed, the reason is often a save that nothing is known about.
+    private func offer(_ unnamed: [Item]) -> some View {
+        let count = unnamed.count, when = SearchIndex.savedAround(query) == nil ? "" : " from around then"
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(count == 1 ? "1 save\(when) has no name yet" : "\(count) saves\(when) have no name yet").font(.headline)
+            Button { looking = Looking(ids: Set(unnamed.map(\.id))) } label: { OptionLabel(text: count == 1 ? "Look at It" : "Look Through Them", symbol: "pencil") }
+                .buttonStyle(.option)
+                .accessibilityIdentifier("lookThrough")
+        }
+        .frame(maxWidth: Metrics.textWidth, alignment: .leading)
+        .padding(.horizontal, Metrics.margin)
+    }
+
     private func heading(_ text: String) -> some View { SectionTitle(text).padding(.horizontal, Metrics.margin) }
 
     var body: some View {
-        let results = results
+        let (results, isWeak) = search
+        let unnamed = isWeak ? LibrarySearch.unnamed(in: items, around: query) : []
         ScrollView {
             if results.isEmpty, !query.isEmpty, named.isEmpty {
                 VStack(spacing: 6) {
@@ -86,8 +103,12 @@ struct SearchView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, Metrics.margin)
                 .padding(.top, 36)
+                if !unnamed.isEmpty { offer(unnamed).padding(.top, 28) }
             } else {
-                VStack(alignment: .leading, spacing: 12) { found(results) }
+                VStack(alignment: .leading, spacing: 12) {
+                    if !unnamed.isEmpty { offer(unnamed).padding(.bottom, 8) }
+                    found(results)
+                }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 12)
             }
@@ -104,6 +125,13 @@ struct SearchView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $text, isPresented: $isActive, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(collection.map { "Search \($0.name)" } ?? "Names, places, notes, any word"))
         .sheet(item: $organizing) { CollectionPicker(item: $0) }
-        .task(id: [organizing?.id] + items.map(\.id)) { await LibrarySearch.shared.refresh(items) }
+        .sheet(item: $looking) { NameAFewView(only: $0.ids) }
+        // Again when one gets a name, so the same search finds it at once.
+        .task(id: [organizing?.id] + items.map(\.id) + items.filter(\.titleIsEdited).map(\.id)) { await LibrarySearch.shared.refresh(items) }
     }
+}
+
+private struct Looking: Identifiable {
+    let id = UUID()
+    let ids: Set<UUID>
 }

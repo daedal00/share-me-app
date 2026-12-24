@@ -26,6 +26,7 @@ struct ShareMeApp: App {
             if AppConfig.hasArgument("-seedSampleData") { SampleData.insert(into: container.mainContext) }
             #if DEBUG
             if AppConfig.hasArgument("-showcase") { SampleData.insertShowcase(into: container.mainContext) }
+            if AppConfig.hasArgument("-sampleLinks") { SampleData.insertLinks(into: container.mainContext) }
             if AppConfig.hasArgument("-sampleCollections") { SampleData.insertCollections(into: container.mainContext) }
             #endif
         }

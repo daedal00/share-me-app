@@ -198,6 +198,11 @@ public struct SearchIndex: Sendable {
     /// The saves that fit what was typed, best first. All of them, newest first, for nothing. Those not in `among` are left
     /// out and compared with nothing, so what's in a collection can be searched as if it were all there is.
     public func search(_ typed: String, among: Set<UUID>? = nil, now: Date = Date(), calendar: Calendar = .current) -> [UUID] {
+        find(typed, among: among, now: now, calendar: calendar).ids
+    }
+
+    /// The same, and whether it may have missed: something was typed and no save has all of it.
+    public func find(_ typed: String, among: Set<UUID>? = nil, now: Date = Date(), calendar: Calendar = .current) -> (ids: [UUID], isWeak: Bool) {
         let text = SearchWords.folded(String(typed.prefix(200)))
         let when = SearchDates(now: now, calendar: calendar).find(in: text)
         let all = SearchWords.split(when?.rest ?? text)
@@ -207,13 +212,14 @@ public struct SearchIndex: Sendable {
         // Ages, for what fits equally well.
         let ages = slots.map { slot in Float(max(0, now.timeIntervalSince(slot.dates.max() ?? .distantPast)) / 86_400) }
 
-        guard !asked.isEmpty || TextTools.trimmed(typed).isEmpty || when != nil else { return [] }
+        guard !asked.isEmpty || TextTools.trimmed(typed).isEmpty || when != nil else { return ([], true) }
         let isWanted = slots.map { slot in !slot.isGone && among?.contains(slot.id) != false }
         let dated = when.map(fit)
         guard !asked.isEmpty else {
             // With only a date: what's about that month, then what was saved in it.
-            return slots.indices.filter { isWanted[$0] && (dated == nil || dated![$0] >= 0.9) }
+            let ids = slots.indices.filter { isWanted[$0] && (dated == nil || dated![$0] >= 0.9) }
                 .sorted { (-(dated?[$0] ?? 1), slots[$0].isUnnamed ? 1 : 0, ages[$0]) < (-(dated?[$1] ?? 1), slots[$1].isUnnamed ? 1 : 0, ages[$1]) }.map { slots[$0].id }
+            return (ids, when != nil && ids.isEmpty)
         }
 
         var scores = [Float](repeating: 0, count: slots.count), total: Float = 0
@@ -229,7 +235,7 @@ public struct SearchIndex: Sendable {
             total += weight
             for slot in best.indices where best[slot] > 0 { scores[slot] += best[slot] * weight }
         }
-        guard total > 0 else { return [] }
+        guard total > 0 else { return ([], true) }
         for slot in scores.indices where scores[slot] > 0 {
             if !isWanted[slot] { scores[slot] = 0; continue }
             if let dated {
@@ -249,7 +255,7 @@ public struct SearchIndex: Sendable {
             best = scores.max() ?? 0
             for slot in naming where scores[slot] >= best * Self.enough { isShown[slot] = true }
         }
-        guard best > 0 else { return [] }
+        guard best > 0 else { return ([], true) }
         let shown = scores.indices.filter { isShown[$0] }
         var order = Dictionary(uniqueKeysWithValues: shown.map { ($0, scores[$0] / best + 0.06 / (1 + ages[$0] / 60)) })
         // One without a name that fits only by its kind, picture or month goes right after those that have a name and fit
@@ -263,12 +269,20 @@ public struct SearchIndex: Sendable {
             // Between themselves they stay in order.
             order[slot] = last - 0.001 * (2 - own)
         }
-        return shown.sorted { (order[$0]!, slots[$0].id.uuidString) > (order[$1]!, slots[$1].id.uuidString) }.map { slots[$0].id }
+        let ids = shown.sorted { (order[$0]!, slots[$0].id.uuidString) > (order[$1]!, slots[$1].id.uuidString) }.map { slots[$0].id }
+        return (ids, !shown.contains { hasAll[$0] })
+    }
+
+    /// Whether a save was saved around the date that was typed, going by when it was saved, first and last. Nil if none was.
+    public static func savedAround(_ typed: String, now: Date = Date(), calendar: Calendar = .current) -> (([Date]) -> Bool)? {
+        let text = SearchWords.folded(String(typed.prefix(200)))
+        guard let interval = SearchDates(now: now, calendar: calendar).find(in: text)?.interval else { return nil }
+        return { nearness($0, to: interval) >= 0.6 }
     }
 
     /// How well each save fits a date: by when it was saved, or because it says so itself.
     private func fit(_ when: SearchDates.Found) -> [Float] {
-        var fit = slots.indices.map { nearness($0, to: when.interval) }
+        var fit = slots.map { Self.nearness($0.dates, to: when.interval) }
         var words = [Float](repeating: 1, count: slots.count)
         for word in when.words {
             var best = [Float](repeating: 0, count: slots.count)
@@ -288,9 +302,9 @@ public struct SearchIndex: Sendable {
     }
 
     /// 1 inside, less just outside, since nobody remembers dates well.
-    private func nearness(_ slot: Int, to interval: DateInterval) -> Float {
+    private static func nearness(_ dates: [Date], to interval: DateInterval) -> Float {
         let slack = max(3 * 86_400, interval.duration * 0.2)
-        return slots[slot].dates.map { date -> Float in
+        return dates.map { date -> Float in
             if interval.contains(date) { return 1 }
             return date > interval.start.addingTimeInterval(-slack) && date < interval.end.addingTimeInterval(slack) ? 0.6 : 0.15
         }.max() ?? 0.15

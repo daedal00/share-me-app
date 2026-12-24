@@ -76,7 +76,7 @@ struct ShareSheetView: View {
         let look = look
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HeroView(look: look, picture: look.isPicture ? picture?.image : nil, size: .share, topInset: screen.topInset) { words(look) }
+                HeroView(look: look, picture: look.isPicture ? picture?.image : nil, size: model.asksName ? .shareAsking : .share, topInset: screen.topInset) { words(look) }
                 if let item = model.preview {
                     details(item)
                         .padding(.bottom, 24)
@@ -143,6 +143,8 @@ struct ShareSheetView: View {
 
     private func details(_ item: ParsedItem) -> some View {
         VStack(alignment: .leading, spacing: 24) {
+            // First, because a save with no name is hard to find again.
+            if model.asksName { nameQuestion }
             if !model.isLooking, !model.asksName, ReadQuality.needsCaption(item) {
                 Text("There isn’t much text with this link. To add it, open the post in \(AppInfo.name) and use a screenshot or paste the text.")
                     .font(.subheadline)
@@ -152,7 +154,6 @@ struct ShareSheetView: View {
                 Text("Save as").font(.headline).accessibilityAddTraits(.isHeader)
                 CategoryPicker(selection: model.category) { model.select($0) }
             }
-            if model.asksName { nameQuestion }
             VStack(alignment: .leading, spacing: 10) {
                 Text("Note").font(.headline).accessibilityAddTraits(.isHeader)
                 TextField("Note", text: $model.note, prompt: Text("Why did you save it?").foregroundStyle(Color.inkSecondary), axis: .vertical)

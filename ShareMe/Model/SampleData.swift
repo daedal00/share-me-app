@@ -53,6 +53,18 @@ enum SampleData {
         try? context.save()
     }
 
+    /// Thirty links that came by themselves, three days apart, so nothing says what any of them is (`-sampleLinks`).
+    @MainActor
+    static func insertLinks(into context: ModelContext) {
+        for number in 0..<30 {
+            let parsed = ExtractionPipeline.parse(input: ShareInput(url: URL(string: "https://www.instagram.com/reel/L\(number)x/")), metadata: nil)
+            let item = Item(createdAt: AppConfig.now.addingTimeInterval(Double(-number * 3) * 86_400 - 3600), title: parsed.title)
+            item.apply(parsed)
+            context.insert(item)
+        }
+        try? context.save()
+    }
+
     /// What Instagram's file has in it (`-sampleExport`), written as Instagram writes it and read by the same reader. The first
     /// is in the showcase already, and three have no caption.
     static var export: InstagramExport {
