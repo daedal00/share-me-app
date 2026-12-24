@@ -66,6 +66,8 @@ final class Item {
     var wordsAreAdded: Bool = false
     /// The import from Instagram it came in with. Nil for everything saved here.
     var importID: UUID?
+    /// The ids of collections the person put it in, or took it out of. An import's Undo leaves those as they are.
+    var handFiled: [String] = []
 
     init(id: UUID = UUID(), createdAt: Date = .now, category: ItemCategory = .idea, platform: SourcePlatform = .web,
          title: String, sourceURL: URL? = nil, status: ItemStatus = .pending, note: String? = nil) {
@@ -215,12 +217,20 @@ final class Item {
     @MainActor
     var needsName: Bool { needsName(digest) }
 
-    func file(in collection: ItemCollection) {
+    private func noteHandFiled(_ collection: ItemCollection) {
+        let id = collection.id.uuidString
+        if !handFiled.contains(id) { handFiled.append(id) }
+    }
+
+    /// - Parameter byHand: false for what an import or its Undo does, which says nothing about the person.
+    func file(in collection: ItemCollection, byHand: Bool = true) {
+        if byHand { noteHandFiled(collection) }
         guard collections?.contains(where: { $0.id == collection.id }) != true else { return }
         collections = (collections ?? []) + [collection]
     }
 
-    func takeOut(of collection: ItemCollection) {
+    func takeOut(of collection: ItemCollection, byHand: Bool = true) {
+        if byHand { noteHandFiled(collection) }
         forgetTicks(in: collection)
         collections?.removeAll { $0.id == collection.id }
     }

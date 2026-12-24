@@ -102,13 +102,14 @@ final class SavesImportTests: XCTestCase {
         let running = Task { await imports.start(saves(count, in: ["Nails"]), in: context) }
         while (imports.job?.done ?? 0) < SavesImport.step { try await Task.sleep(for: .milliseconds(2)) }
         // As it was on disk halfway.
-        let halfway = try Data(contentsOf: file)
+        let halfway = try Data(contentsOf: file), words = try Data(contentsOf: list)
         imports.stop()
         await running.value
         XCTAssertLessThan(try library.items().count, count)
         XCTAssertEqual(imports.job?.isFinished, true, "stopped where it was")
 
         try halfway.write(to: file)
+        try words.write(to: list)
         let next = SavesImport(saver: library.saver, file: file)
         XCTAssertEqual(next.job?.isFinished, false)
         await next.resume(in: context)
@@ -142,6 +143,66 @@ final class SavesImportTests: XCTestCase {
         XCTAssertEqual(try library.items().map(\.title).sorted(), ["Chrome nails", "Lighthouse"])
         XCTAssertEqual(own.collections?.count, 0)
         XCTAssertEqual(try collections().map(\.name).sorted(), ["Nails", "Road trip"], "one was there, and one has something in it")
+    }
+
+    /// The one whose address is `D<number>x`.
+    private func saved(_ number: Int) throws -> Item { try XCTUnwrap(library.items().first { $0.sourceURLString?.contains("/D\(number)x/") == true }) }
+
+    private func left() throws -> [String] { try library.items().compactMap { $0.sourceURL?.lastPathComponent }.sorted() }
+
+    private func collection(_ name: String) throws -> ItemCollection { try XCTUnwrap(collections().first { $0.name == name }) }
+
+    func testUndoKeepsWhatThePersonFiledOrTookOut() async throws {
+        await imports.start(saves(6, in: ["Nails", "Road trip"]), in: library.context)
+        let wedding = ItemCollection(name: "Wedding")
+        library.context.insert(wedding)
+        // Into one of their own, into one the import also uses, out of one, and out and back.
+        try saved(0).file(in: wedding)
+        try saved(1).file(in: try collection("Nails"))
+        try saved(2).takeOut(of: try collection("Nails"))
+        try saved(3).takeOut(of: try collection("Road trip"))
+        try saved(3).file(in: try collection("Road trip"))
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try left(), ["D0x", "D1x", "D2x", "D3x"])
+    }
+
+    func testUndoKeepsWhatIsOnTheGroceryListOrPutOff() async throws {
+        await imports.start(saves(3), in: library.context)
+        library.context.insert(GroceryEntry(text: "1 lemon", recipe: try saved(0)))
+        library.context.insert(GroceryEntry(text: "Milk"))
+        try saved(1).rest()
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try left(), ["D0x", "D1x"])
+    }
+
+    func testUndoKeepsWhatWasInADeletedCollection() async throws {
+        await imports.start(saves(4, in: ["Nails", "Road trip"]), in: library.context)
+        let deleting = UndoableDelete(saver: library.saver)
+        deleting.delete(try collection("Nails"), isShared: false, in: library.context)
+        deleting.commit(in: library.context)
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try left(), ["D0x", "D2x"])
+    }
+
+    func testUndoLeavesAFilingThePersonMadeTheirOwn() async throws {
+        let own = addOwn("Chrome nails", at: "https://www.instagram.com/reel/D0x/")
+        let other = addOwn("Gel nails", at: "https://www.instagram.com/reel/D2x/"), wedding = ItemCollection(name: "Wedding")
+        library.context.insert(wedding)
+        other.file(in: wedding)
+        await imports.start(saves(3, in: ["Nails"]), in: library.context)
+        own.takeOut(of: try collection("Nails"))
+        own.file(in: try collection("Nails"))
+        await imports.undo(in: library.context)
+        XCTAssertEqual(own.collections?.map(\.name), ["Nails"], "put back by hand")
+        XCTAssertEqual(other.collections?.map(\.name), ["Wedding"], "what the import did is undone")
+    }
+
+    func testUndoKeepsACollectionThePersonRenamed() async throws {
+        await imports.start(saves(4, in: ["Nails", "Road trip"]), in: library.context)
+        try collection("Nails").name = "Summer nails"
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try library.items().count, 0)
+        XCTAssertEqual(try collections().map(\.name), ["Summer nails"])
     }
 
     // MARK: Home
@@ -244,11 +305,12 @@ final class SavesImportTests: XCTestCase {
         let many = saves(captioned: Array(repeating: "Chrome tips for short nails", count: count))
         let running = Task { await imports.start(many, in: context) }
         while (imports.job?.done ?? 0) < SavesImport.step { try await Task.sleep(for: .milliseconds(2)) }
-        let halfway = try Data(contentsOf: file)
+        let halfway = try Data(contentsOf: file), words = try Data(contentsOf: list)
         imports.stop()
         await running.value
         XCTAssertFalse(String(decoding: halfway, as: UTF8.self).contains("Chrome tips"), "not written again at every step")
         try halfway.write(to: file)
+        try words.write(to: list)
         await SavesImport(saver: library.saver, file: file).resume(in: context)
         XCTAssertEqual(try library.items().filter { $0.title == "Chrome tips for short nails" }.count, count)
     }
@@ -272,6 +334,131 @@ final class SavesImportTests: XCTestCase {
         await library.settle()
         await imports.undo(in: library.context)
         XCTAssertEqual(try library.items().compactMap { $0.sourceURL?.lastPathComponent }.sorted(), ["W0x", "W1x", "W2x", "W3x"])
+    }
+
+    // MARK: What stays on disk
+
+    private var list: URL { file.deletingPathExtension().appendingPathExtension("list.json") }
+    private var isListed: Bool { FileManager.default.fileExists(atPath: list.path) }
+
+    func testCaptionsLeaveTheDiskWhenTheImportIsDoneOrStopped() async throws {
+        await imports.start(saves(captioned: ["Chrome tips"]), in: library.context)
+        XCTAssertFalse(isListed, "done")
+
+        let context = library.context
+        let running = Task { await imports.start(saves(SavesImport.step * 3), in: context) }
+        while (imports.job?.done ?? 0) < SavesImport.step { try await Task.sleep(for: .milliseconds(2)) }
+        imports.stop()
+        await running.value
+        XCTAssertFalse(isListed, "stopped on the way")
+
+        library.disk.isFull = true
+        await imports.start(saves(5, in: ["Nails"]), in: context)
+        XCTAssertTrue(isListed, "still to come")
+        imports.stop()
+        XCTAssertFalse(isListed, "stopped while waiting")
+    }
+
+    func testCaptionsLeaveTheDiskWhenTheImportIsSwitchedOff() async throws {
+        library.disk.isFull = true
+        await imports.start(saves(5), in: library.context)
+        let next = SavesImport(saver: library.saver, file: file, isOn: { false })
+        XCTAssertFalse(isListed)
+        XCTAssertEqual(next.job?.isFinished, true)
+    }
+
+    func testAnOldListIsNotUsedForANewImport() async throws {
+        library.disk.isFull = true
+        await imports.start(saves(captioned: ["One import"]), in: library.context)
+        let old = try Data(contentsOf: list)
+        await imports.start(saves(captioned: ["The next one"]), in: library.context)
+        // As if the new list had never been written.
+        try old.write(to: list)
+        XCTAssertEqual(SavesImport(saver: library.saver, file: file).job?.isFinished, true)
+        XCTAssertFalse(isListed)
+    }
+
+    // MARK: Copies from other apps
+
+    /// As iOS leaves a file another app hands over.
+    private func handedOver(_ text: String = "My saves") throws -> URL {
+        let folder = URL.documentsDirectory.appendingPathComponent("Inbox")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("\(UUID().uuidString).json")
+        try Data(text.utf8).write(to: file)
+        return file
+    }
+
+    private func exists(_ file: URL) -> Bool { FileManager.default.fileExists(atPath: file.path) }
+
+    func testCopiesAreRemovedAlsoThoseLeftFromBefore() async throws {
+        let leftOver = try handedOver(), file = try handedOver()
+        await imports.open([file], in: library.context)
+        XCTAssertFalse(exists(file))
+        XCTAssertFalse(exists(leftOver))
+    }
+
+    func testACopyThatArrivesWhileAnotherIsReadIsRemoved() async throws {
+        let first = try handedOver(), context = library.context
+        let reading = Task { await imports.open([first], in: context) }
+        while !imports.isReading { await Task.yield() }
+        let second = try handedOver()
+        await imports.open([second], in: context)
+        XCTAssertFalse(exists(second))
+        await reading.value
+    }
+
+    func testACopyIsRemovedWhileTheImportIsSwitchedOff() async throws {
+        let off = SavesImport(saver: library.saver, file: file, isOn: { false })
+        let copy = try handedOver()
+        await off.receive(copy, in: library.context)
+        XCTAssertFalse(exists(copy))
+        XCTAssertFalse(off.isAsked)
+        XCTAssertNil(off.problem)
+    }
+
+    /// The file's times can be a little ahead.
+    func testNothingIsDatedAfterNow() async throws {
+        let ahead = InstagramExport.Save(url: URL(string: "https://www.instagram.com/reel/D1x/")!, savedAt: now.addingTimeInterval(20 * 3600), collections: ["Nails"])
+        await imports.start([ahead], in: library.context)
+        let item = try saved(1)
+        XCTAssertLessThanOrEqual(item.createdAt, Date.now)
+        XCTAssertLessThanOrEqual(try collection("Nails").createdAt, Date.now)
+        // So sharing it again counts as doing something with it.
+        library.web.refuses = true
+        library.processor.add(ShareInput(text: "https://www.instagram.com/reel/D1x/"), into: library.context)
+        await library.settle()
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try left(), ["D1x"])
+    }
+
+    func testImportingAgainGivesWordsToASaveWithNone() async throws {
+        await imports.start(saves(captioned: [nil, nil, nil]), in: library.context)
+        try item(1).rename(to: "Zebra")
+        // Its page was reached, and had nothing to say.
+        library.web.page = LinkMetadata(url: try item(2).sourceURL!)
+        library.processor.readImported(try item(2), in: library.context)
+        await library.settle()
+        let caption = "Chrome tips for short nails"
+        await imports.start(saves(captioned: [caption, caption, caption]), in: library.context)
+        XCTAssertEqual(try (0..<3).map { try item($0).rawText }, [caption, "", caption])
+        XCTAssertEqual(try (0..<3).map { try item($0).title }, [caption, "Zebra", caption])
+        XCTAssertNil(try item(0).origin)
+        // Words that are there already stay.
+        await imports.start(saves(captioned: ["Something else", nil, nil]), in: library.context)
+        XCTAssertEqual(try item(0).rawText, caption)
+        XCTAssertEqual(try library.items().count, 3)
+    }
+
+    /// The file has captions from private accounts too, so none of them counts as the page's words.
+    func testAnImportedCaptionIsAskedAboutBeforeItIsShared() async throws {
+        let caption = "Chrome tips for short nails at the studio on Harbor Street"
+        await imports.start(saves(captioned: [caption]), in: library.context)
+        XCTAssertNil(try item(0).origin)
+        let part = try XCTUnwrap(SharedOffer(SharedCopies.saves(try library.items())).parts.first)
+        XCTAssertTrue(part.hasMore)
+        XCTAssertFalse(part.isWhole)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(part.content), as: UTF8.self).contains("Harbor"))
     }
 
     // MARK: Reading

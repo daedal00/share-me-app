@@ -156,12 +156,16 @@ final class ShareMeUITests: XCTestCase {
     /// Each picture is a save of its own, and the sheet says how many there are.
     func testSharingSeveralPictures() {
         for (mode, size) in [("light", [String]()), ("large", Self.largestText)] {
-            for (argument, shot, line, count) in [("-sharePictures", "124-share-pictures", "3 pictures saved", 3),
-                                                  ("-onePictureFails", "125-share-one-missed", "2 of 3 pictures saved", 2)] {
+            for (argument, shot, line, count) in [("-sharePictures", "124-share-pictures", "Saved", 3),
+                                                  ("-onePictureFails", "125-share-one-missed", "2 of 3 saved", 2)] {
                 app.launchArguments = ["-uiTesting", "-previewShareSheet", argument] + size
                 app.launch()
                 XCTAssertTrue(app.staticTexts[line].waitForExistence(timeout: 10))
                 XCTAssertFalse(app.textFields["whatIsIt"].exists, "one name wouldn’t fit them all")
+                XCTAssertTrue(app.staticTexts["\(count) pictures"].exists)
+                XCTAssertTrue(app.staticTexts["Save all as"].exists)
+                XCTAssertTrue(app.staticTexts["Note for all"].exists)
+                if count == 2 { XCTAssertTrue(text(containing: "to see which one is missing, then share it again").exists) }
                 sleep(1)
                 snapshot("\(shot)-\(mode)")
                 guard size.isEmpty else { continue }
@@ -1777,6 +1781,7 @@ final class ShareMeUITests: XCTestCase {
         let name = app.buttons["nameAFew"]
         XCTAssertTrue(name.waitForExistence(timeout: 20))
         XCTAssertTrue(text(containing: "1 was here already").exists)
+        XCTAssertTrue(text(containing: "3 have no name yet. They wait at the end").exists)
         name.tap()
         let field = app.textFields["nameField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -1799,6 +1804,24 @@ final class ShareMeUITests: XCTestCase {
         for _ in 0..<15 where !named.exists || !named.isHittable { app.swipeUp() }
         XCTAssertTrue(named.isHittable)
         XCTAssertFalse(app.buttons["homeNameAFew"].exists)
+    }
+
+    func testNoNamingIsOfferedWhenEverySaveHasAName() {
+        openBringing()
+        scroll(to: app.buttons["chooseExport"])
+        app.buttons["chooseExport"].tap()
+        XCTAssertTrue(app.buttons["bringSaves"].waitForExistence(timeout: 5))
+        // The ones without a caption are in this collection, or in none.
+        for row in ["Lisbon in May", "Not in a collection"] {
+            let choice = button(beginning: row)
+            scroll(to: choice)
+            choice.tap()
+        }
+        app.buttons["bringSaves"].tap()
+        XCTAssertTrue(app.buttons["undoImport"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["nameAFew"].exists)
+        XCTAssertFalse(text(containing: "no name").exists)
+        XCTAssertFalse(text(containing: "without a name").exists)
     }
 
     func testBringingSavesCanBeHidden() {

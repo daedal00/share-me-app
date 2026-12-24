@@ -61,7 +61,8 @@ struct ShareSheetView: View {
         ContentUnavailableView {
             Label(title, systemImage: "exclamationmark.triangle")
         } description: {
-            Text(message)
+            // The system's own colour for this is too pale to read easily.
+            Text(message).foregroundStyle(Color.inkSecondary)
         } actions: {
             if canTryAgain {
                 Button("Try Again") { Task { await model.tryAgain() } }.buttonStyle(ActionButtonStyle(kind: .main, fills: false))
@@ -112,21 +113,25 @@ struct ShareSheetView: View {
                     .font(.callout.weight(.semibold))
                     .symbolEffect(.bounce, value: model.phase)
                 if model.missedPictures > 0 {
-                    Text(model.missedPictures == 1 ? "Share the missing one again." : "Share the missing ones again.")
+                    Text(model.missedPictures == 1 ? "Look in \(AppInfo.name) to see which one is missing, then share it again."
+                         : "Look in \(AppInfo.name) to see which ones are missing, then share them again.")
                         .font(.callout.weight(.medium))
                 }
-                NameText(text: glance.name, size: 50, line: 46, ink: UIColor(hex: look.inkHex), spoken: item.title)
-                if let line = secondLine(item, glance) { Text(line).font(.callout.weight(.medium)).padding(.top, 4) }
+                NameText(text: several ?? glance.name, size: 50, line: 46, ink: UIColor(hex: look.inkHex), spoken: several ?? item.title)
+                // What was read in the first says nothing about the others.
+                if several == nil, let line = secondLine(item, glance) { Text(line).font(.callout.weight(.medium)).padding(.top, 4) }
             }
         } else {
             Text("Saving…").font(.callout.weight(.semibold))
         }
     }
 
+    /// What to call them all, when there's more than one.
+    private var several: String? { model.savedPictures > 1 ? "\(model.savedPictures) pictures" : nil }
+
     private var savedLine: String {
         let saved = model.savedPictures, missed = model.missedPictures
-        if missed > 0 { return "\(saved) of \(saved + missed) pictures saved" }
-        return saved > 1 ? "\(saved) pictures saved" : "Saved"
+        return missed > 0 ? "\(saved) of \(saved + missed) saved" : "Saved"
     }
 
     private func secondLine(_ item: ParsedItem, _ glance: Glance) -> String? {
@@ -151,11 +156,11 @@ struct ShareSheetView: View {
                     .foregroundStyle(Color.inkSecondary)
             }
             VStack(alignment: .leading, spacing: 10) {
-                Text("Save as").font(.headline).accessibilityAddTraits(.isHeader)
+                Text(several == nil ? "Save as" : "Save all as").font(.headline).accessibilityAddTraits(.isHeader)
                 CategoryPicker(selection: model.category) { model.select($0) }
             }
             VStack(alignment: .leading, spacing: 10) {
-                Text("Note").font(.headline).accessibilityAddTraits(.isHeader)
+                Text(several == nil ? "Note" : "Note for all").font(.headline).accessibilityAddTraits(.isHeader)
                 TextField("Note", text: $model.note, prompt: Text("Why did you save it?").foregroundStyle(Color.inkSecondary), axis: .vertical)
                     .lineLimit(1...4)
                     .focused($noteFocused)
