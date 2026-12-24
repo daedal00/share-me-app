@@ -62,7 +62,7 @@ struct PeopleSheet: View {
         return row(person.name, detail, letter: person.name) {
             HStack(spacing: 16) {
                 if let offered = SharedReport.offered(.person(person), in: shared) {
-                    Button("Report…") { report = offered }.buttonStyle(WordButtonStyle(fills: false)).accessibilityLabel("Report \(person.name)")
+                    Button("Report…") { report = offered }.buttonStyle(WordButtonStyle(color: .inkSecondary, fills: false)).accessibilityLabel("Report \(person.name)")
                 }
                 if shared.isMine, !person.isMe, shared.canChange { removeButton(person.id, name: person.name) }
             }
