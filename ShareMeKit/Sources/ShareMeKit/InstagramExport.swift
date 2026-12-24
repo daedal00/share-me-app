@@ -54,7 +54,7 @@ public struct InstagramExport: Equatable, Sendable {
 
     /// Why there's nothing to bring in, in words to show.
     public enum Problem: Error, Equatable, Sendable {
-        case webPage, unknown, noSaves, tooLarge, damaged
+        case webPage, unknown, noSaves, tooLarge, locked, damaged
 
         public var title: String {
             switch self {
@@ -62,6 +62,7 @@ public struct InstagramExport: Equatable, Sendable {
             case .unknown: return "Not a File We Know"
             case .noSaves: return "No Saves in This File"
             case .tooLarge: return "This File Is Too Large"
+            case .locked: return "Can’t Unpack This Zip"
             case .damaged: return "Couldn’t Open the File"
             }
         }
@@ -72,6 +73,7 @@ public struct InstagramExport: Equatable, Sendable {
             case .unknown: return "Choose the zip file from Instagram, or saved_posts.json from inside it."
             case .noSaves: return "It has no links to posts you saved. When you ask Instagram for the file, make sure Saved is included."
             case .tooLarge: return "Ask Instagram for a file with only Saved in it. Or open the zip in the Files app, and choose saved_posts.json and saved_collections.json."
+            case .locked: return "It has a password, or it’s packed in an unusual way. Open it in the Files app, and choose saved_posts.json and saved_collections.json from inside it."
             case .damaged: return "It may not have downloaded completely. Download it again, or open the zip in the Files app and choose saved_posts.json from inside it."
             }
         }
@@ -141,7 +143,7 @@ public struct InstagramExport: Equatable, Sendable {
         defer { try? handle.close() }
         let start = (try? handle.read(upToCount: 4)) ?? Data()
         if start.starts(with: [0x50, 0x4B]) {
-            do { return try contents(of: try ZipReader(handle), limit: limit) } catch ZipReader.Failure.tooLarge { throw Problem.tooLarge } catch ZipReader.Failure.unsupported { throw Problem.tooLarge }
+            do { return try contents(of: try ZipReader(handle), limit: limit) } catch ZipReader.Failure.tooLarge { throw Problem.tooLarge } catch ZipReader.Failure.unsupported { throw Problem.locked }
         }
         guard let size = try? handle.seekToEnd() else { throw Problem.damaged }
         guard size <= limit else { throw Problem.tooLarge }

@@ -398,8 +398,9 @@ final class InstagramExportTests: XCTestCase {
         let files = [("saved/saved_posts.json", posts(post("C1a")))]
         XCTAssertEqual(problem { try InstagramExport.read([write(zip(files, claiming: 2_000_000_000), "a.zip")]) }, .tooLarge)
         XCTAssertEqual(problem { try InstagramExport.read([write(zip(files, claiming: 3), "b.zip")]) }, .damaged)
-        XCTAssertEqual(problem { try InstagramExport.read([write(zip(files, method: 99), "c.zip")]) }, .tooLarge)
-        XCTAssertEqual(problem { try InstagramExport.read([write(zip(files, flags: 1), "d.zip")]) }, .tooLarge)
+        // Locked, or packed in a way we don't know: that's not a matter of size.
+        XCTAssertEqual(problem { try InstagramExport.read([write(zip(files, method: 99), "c.zip")]) }, .locked)
+        XCTAssertEqual(problem { try InstagramExport.read([write(zip(files, flags: 1), "d.zip")]) }, .locked)
         XCTAssertEqual(problem { try InstagramExport.read([write(Data([0x50, 0x4B, 3, 4]), "e.zip")]) }, .damaged)
     }
 
