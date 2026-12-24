@@ -45,8 +45,12 @@ extension InboxEntry {
     public var withoutInviteSecret: InboxEntry {
         var entry = self
         (entry.input, entry.note) = (input.withoutInviteSecret, note.map { SharedInvite.withoutSecrets($0) })
+        entry.name = name.map { SharedInvite.withoutSecrets($0) }
         return entry
     }
+
+    /// Whether it's worth keeping although there's an invite in it: they added something, or it came with more.
+    public var holdsMoreThanInvite: Bool { hasPicture || note != nil || name != nil || input.holdsMoreThanInvite }
 
     public var isOnlyPicture: Bool { hasPicture && input.url == nil && TextTools.trimmed(input.text ?? "").isEmpty }
 

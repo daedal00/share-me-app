@@ -202,13 +202,19 @@ final class Item {
     }
 
     func rename(to name: String) {
+        // A name goes to others, and an invite can be pasted into any field.
+        let name = SharedInvite.withoutSecrets(name)
         guard name != title else { return }
         title = name
         titleIsEdited = true
     }
 
-    /// What to begin with when renaming it. The words of a picture may be private, so nobody makes them its name by accident.
-    var nameToEdit: String { !titleIsEdited && (hasOwnPicture || origin == .picture) ? "" : title }
+    /// What to begin with when renaming it. Words that aren't the page's, or are from a page opened with a private
+    /// link, may be private, so nobody makes them its name by accident.
+    @MainActor func nameToEdit(sharingOn: Bool? = nil) -> String {
+        let isSharing = sharingOn ?? Features.isOn(.sharedCollections)
+        return !titleIsEdited && (hasOwnPicture || origin == .picture || isSharing && (origin != .page || sourceURL.map(SharedOffer.isOwnLink) == true)) ? "" : title
+    }
 
     /// A picture that came without words, and hasn't been given a name.
     var isUnnamed: Bool { imageURLString != nil && !titleIsEdited && title == InboxEntry.pictureTitle }

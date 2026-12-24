@@ -12,15 +12,18 @@ struct InviteSheet: View {
     @State private var invite: SentInvite?
     @State private var problem: String?
     @State private var isMaking = false
+    /// Too many invites are open, so trying again can't help until they're cancelled.
+    @State private var isCrowded = false
     @State private var isSending = false
     @State private var isSent = false
+    /// It was copied, not sent.
     @State private var hasCopied = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    NameText(text: isSent ? "Invite someone else?" : "Invite someone", size: 46, line: 42, tracking: -1, maxLines: 3)
+                    NameText(text: isSent ? hasCopied ? "Invite copied" : "Invite someone else?" : "Invite someone", size: 46, line: 42, tracking: -1, maxLines: 3)
                     if let shared = sharing[id] { contents(shared).padding(.top, 10) }
                 }
                 .foregroundStyle(Color.ink)
@@ -30,7 +33,7 @@ struct InviteSheet: View {
                 .frame(maxWidth: .infinity)
             }
             .background(Color.page)
-            .floatingAtBottom { if let shared = sharing[id] { ActionBar { button(shared) } } }
+            .floatingAtBottom { if let shared = sharing[id], !(isCrowded && shared.hasInvites) { ActionBar { button(shared) } } }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.fontWeight(.semibold).accessibilityIdentifier("inviteDone") } }
         }
@@ -52,7 +55,7 @@ struct InviteSheet: View {
     @ViewBuilder
     private func contents(_ shared: SharedDisplay) -> some View {
         if isSent {
-            Text("Your invite is on its way. The next person needs one of their own.").foregroundStyle(Color.inkSecondary).accessibilityIdentifier("inviteSent")
+            Text("\(hasCopied ? "Paste it in a message to one person" : "Your invite is on its way"). The next person needs one of their own.").foregroundStyle(Color.inkSecondary).accessibilityIdentifier("inviteSent")
         } else if let invite {
             Text(SharedWords.lasts(until: invite.expires)).foregroundStyle(Color.inkSecondary).accessibilityIdentifier("inviteLasts")
             PageSection("What they’ll read") { InviteCard(name: shared.name, owner: shared.people.first(where: \.isMe)?.name ?? "") }
@@ -83,14 +86,14 @@ struct InviteSheet: View {
             Button { isSending = true } label: { ActionLabel("Send Invite", symbol: "square.and.arrow.up") }
                 .buttonStyle(.main)
                 .accessibilityIdentifier("sendInvite")
-            Button(hasCopied ? "Copied" : "Copy") {
+            Button("Copy") {
                 invite.copy(name: shared.name)
                 hasCopied = true
-                // It's out of our hands now, so the next one has to be new.
-                sharing.sent(id)
+                // It's out of our hands now, so it isn't offered again.
+                wasSent()
             }
             .buttonStyle(ActionButtonStyle(kind: .quiet, fills: false))
-            .accessibilityLabel(hasCopied ? "Copied" : "Copy Invite")
+            .accessibilityLabel("Copy Invite")
             .accessibilityHint("Stays on your clipboard for ten minutes")
             .accessibilityIdentifier("copyInvite")
         } else {
@@ -102,9 +105,10 @@ struct InviteSheet: View {
         guard !isMaking else { return }
         isMaking = true
         defer { isMaking = false }
-        (invite, problem, isSent, hasCopied) = (nil, nil, false, false)
+        (invite, problem, isSent, hasCopied, isCrowded) = (nil, nil, false, false, false)
         do { invite = try await sharing.invite(to: id) } catch {
             await sharing.refresh()
+            isCrowded = error as? SharedFailure == .tooMany
             problem = SharedWords.problem(error, while: .inviting)
         }
     }

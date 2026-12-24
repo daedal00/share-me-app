@@ -414,6 +414,14 @@ final class SharedOfferTests: XCTestCase {
         XCTAssertEqual(SharedWords.sent(old), ["Only the name, link and picture of 1 save, because the text may be your own.", "And that you added it."])
     }
 
+    /// The share sheet's name field is one more place where an invite can be pasted.
+    func testAnInvitePastedAsAName() throws {
+        let link = try XCTUnwrap(SharedInvite().link(on: site)), secret = try XCTUnwrap(link.fragment)
+        let name = try XCTUnwrap(InboxEntry(input: ShareInput(text: "Yarn"), name: "Ours \(link.absoluteString)").withoutInviteSecret.name)
+        XCTAssertTrue(name.hasPrefix("Ours "), name)
+        XCTAssertFalse(name.contains(secret), name)
+    }
+
     /// The inbox keeps where words come from, and older files don't say.
     func testTheInboxKeepsWhereWordsComeFrom() throws {
         let entry = InboxEntry(input: ShareInput(text: "Words https://example.com/a", origin: .picture).normalized().withoutInviteSecret,
@@ -423,6 +431,73 @@ final class SharedOfferTests: XCTestCase {
         XCTAssertEqual(read.parsed?.pageTitle, "B")
         let old = try JSONDecoder().decode(ParsedItem.self, from: Data(#"{"category":"idea","title":"A","platform":"web","rawText":"","details":{}}"#.utf8))
         XCTAssertNil(old.origin)
+    }
+
+    /// A link that opened the page as this person makes what the page says theirs: neither its title nor its picture goes unasked.
+    func testAPageOpenedWithAPrivateLinkKeepsItsWordsHere() throws {
+        func part(_ link: String, hasOwnName: Bool = false, whole: Bool = false) throws -> (part: SharedOffer.Part, json: String) {
+            let item = ExtractionPipeline.parse(input: ShareInput(url: try XCTUnwrap(URL(string: link), link)),
+                                                metadata: LinkMetadata(title: "Room 412 for Dana", imageURL: URL(string: "https://i.ytimg.com/CANARY.jpg")))
+            let id = UUID(), offer = SharedOffer([SharedOffer.Save(id: id, item: item, hasOwnName: hasOwnName, hasOwnPicture: false, isDone: false)], whole: whole ? [id] : [])
+            let part = try XCTUnwrap(offer.parts.first)
+            return (part, String(decoding: try JSONEncoder().encode(part.content), as: UTF8.self))
+        }
+        for link in ["https://hotel.example/stay?token=KEY1", "https://dana:KEY1@hotel.example/stay", "https://hotel.example/stay#access_token=KEY1",
+                     "https://hotel.example/stay;jsessionid=KEY1", "https://hotel.example/stay?a=1;session=KEY1", "https://l.example/?u=https%3A%2F%2Fhotel.example%2Fstay%3Ftoken%3DKEY1",
+                     "https://hotel.example/orders/1", "https://hotel.example/reset/abc"] {
+            let (part, json) = try part(link)
+            XCTAssertFalse(json.contains("Dana") || json.contains("CANARY") || json.contains("KEY1"), "\(link): \(json)")
+            XCTAssertEqual(part.content.title, "\(part.content.url?.host ?? "")".replacingOccurrences(of: "www.", with: ""), link)
+            XCTAssertTrue(part.hasMore && !part.isWhole, link)
+        }
+        let order = try part("https://hotel.example/orders/1")
+        XCTAssertTrue(order.part.hasDoubtfulLink)
+        XCTAssertTrue(try part("https://hotel.example/orders/1", whole: true).json.contains("Dana"), "once they say so")
+        XCTAssertEqual(try part("https://hotel.example/stay?token=KEY1", hasOwnName: true).part.content.title, "Room 412 for Dana", "the name they typed")
+        // Who shared it, or which advert it came from, lets nobody in.
+        for link in ["https://hotel.example/stay", "https://hotel.example/stay?utm_source=x&page=2",
+                     "https://hotel.example/stay?gclid=Cj0KCQiAhc7yBRDnARIsAGdIPzXyZ8fGq1&fbclid=IwAR0q9XyZabcDEF123456ghiJKL7890",
+                     "https://hotel.example/stay#utm_source=Cj0KCQiAhc7yBRDnARIsAGdIPzXyZ8fGq1"] {
+            let (part, json) = try part(link)
+            XCTAssertTrue(json.contains("Dana") && json.contains("CANARY"), "\(link): \(json)")
+            XCTAssertTrue(part.isWhole && !part.hasMore, link)
+        }
+    }
+
+    /// A place on a public map, or a post on Reddit, is the same for anyone who opens it.
+    func testPublicMapAndRedditLinksSendThePagesWords() throws {
+        func part(_ link: String) throws -> SharedOffer.Part {
+            let item = ExtractionPipeline.parse(input: ShareInput(url: try XCTUnwrap(URL(string: link), link)),
+                                                metadata: LinkMetadata(title: "Blue Door Bakery", imageURL: URL(string: "https://i.ytimg.com/a.jpg")))
+            let offer = SharedOffer([SharedOffer.Save(id: UUID(), item: item, hasOwnName: false, hasOwnPicture: false, isDone: false)])
+            return try XCTUnwrap(offer.parts.first, link)
+        }
+        let place = "maps/place/Blue+Door+Bakery/@37.7763,-122.4233,17z/data=!3m1!4b1!4m6!3m5!1s0x808580a1b2c3d4e5:0x1a2b3c4d5e6f7a8b!8m2!3d37.77!4d-122.42!16s%2Fg%2F11abcdefgh"
+        let reddit = "r/food/comments/1abc2de/title_of_post/?share_id=AbCdEf123456789ghij"
+        for link in ["https://www.google.com/\(place)", "https://google.com/\(place)", "https://maps.google.com/\(place)",
+                     "https://www.google.com/\(place)?entry=ttu&g_ep=EgoyMDI2MTIxMC4wIKXMDSoASAFQAw%3D%3D", "https://maps.app.goo.gl/AbCdEf123456789xY?g_st=ic",
+                     "https://maps.apple.com/place?place-id=I7C250D2CDC364A9BQ7xPm2&q=Blue%20Door%20Bakery", "https://maps.apple.com/?auid=1234567890&ll=37.77,-122.42&q=Blue%20Door%20Bakery",
+                     "https://maps.apple/p/AbCdEf123456789xY", "https://www.reddit.com/\(reddit)", "https://reddit.com/\(reddit)", "https://old.reddit.com/\(reddit)"] {
+            let part = try part(link)
+            XCTAssertFalse(part.hasDoubtfulLink, link)
+            XCTAssertTrue(part.isWhole && !part.hasMore, link)
+            XCTAssertEqual(part.content.title, "Blue Door Bakery", link)
+            XCTAssertNotNil(part.content.imageURL, link)
+        }
+        // Where someone lives or is, what else is in the link, and hosts that only look like these.
+        for link in ["https://www.google.com/maps/place/Home/@37.7,-122.4,17z", "https://maps.google.com/?q=home", "https://maps.apple.com/?q=Home&ll=37.7,-122.4",
+                     "https://maps.apple.com/?ll=37.7,-122.4&q=My%20Location", "https://maps.google.com/?saddr=1+Elm+St&daddr=Pier+39", "https://maps.apple.com/?saddr=1+Elm+St&daddr=Pier+39",
+                     "https://www.google.com/maps/dir/1+Elm+St/Pier+39/@37.7,-122.4,14z", "https://maps.apple.com/directions?source=1+Elm+St&destination=Pier+39",
+                     "https://www.google.com/maps/location-sharing/live", "https://www.google.com/\(place)?token=KEY1", "https://www.google.com/\(place)?email=dana@mail.example",
+                     "https://maps.app.goo.gl/AbCdEf123456789xY?pin=4471", "https://maps.app.goo.gl/reset/AbCdEf123456789xY",
+                     "https://www.google.com.evil.example/\(place)", "https://evilgoogle.com/\(place)", "https://maps.app.goo.gl.evil.example/AbCdEf123456789xY",
+                     "https://maps.apple.com.evil.example/p/AbCdEf123456789xY", "https://www.reddit.com.evil.example/\(reddit)", "https://notreddit.com/\(reddit)",
+                     "https://www.reddit.com/\(reddit)&token=KEY1", "https://www.reddit.com/reset/abc?share_id=AbCdEf123456789ghij"] {
+            let part = try part(link)
+            XCTAssertTrue(part.hasDoubtfulLink && !part.isWhole, link)
+            XCTAssertNotEqual(part.content.title, "Blue Door Bakery", link)
+            XCTAssertNil(part.content.imageURL, link)
+        }
     }
 
     /// What lets someone in never goes, and what a page needs stays.
@@ -447,15 +522,36 @@ final class SharedOfferTests: XCTestCase {
         }
     }
 
+    /// Other ways of writing the same things.
+    func testMoreWaysOfWritingAKeyInALink() throws {
+        func sent(_ link: String) throws -> String? { SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: try XCTUnwrap(URL(string: link), link))).url?.absoluteString }
+        for (link, expected) in [
+            ("https://a.example/#token=CANARY?x=1", "https://a.example/#?x=1"), ("https://a.example/#/p?tab=2", "https://a.example/#/p?tab=2"),
+            ("https://a.example/?a=1;token=CANARY", "https://a.example/?a=1"), ("https://a.example/?a=1;session=CANARY;b=2", "https://a.example/?a=1;b=2"),
+            ("https://a.example/cart;sid=CANARY/b", "https://a.example/cart/b"),
+            ("https://a.example/cart%3Bjsessionid=CANARY", "https://a.example/cart"),
+            // Nothing follows `token`, but it's named as a key, so the whole of it goes.
+            ("https://a.example/?token;x=1", "https://a.example/"), ("https://a.example/?token=CANARY;x=CANARY&c=3", "https://a.example/?c=3"),
+        ] {
+            XCTAssertEqual(try sent(link), expected, link)
+        }
+        for link in ["https://a.example/?q=a;b&c=1", "https://a.example/shoes;color=red?x=1"] {
+            XCTAssertEqual(try sent(link), link)
+        }
+    }
+
     /// The person is asked to look at the links that may be theirs alone.
     func testLinksThatMayBePersonalAreSaidSo() throws {
         func isDoubtful(_ link: String) throws -> Bool { try XCTUnwrap(SharedOffer([save("A", url: link)]).parts.first).hasDoubtfulLink }
         for link in ["https://x.example/reset/TOKENCANARY", "https://shop.example/orders/1187", "https://a.example/?email=dana@mail.example", "https://a.example/?code=1234", "https://a.example/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms",
-                     "https://a.example/v/3f2504e0-4f89-11d3-9a0c-0305e82c3301", "https://a.example/#Zm9vYmFyMTIzNDU2Nzg5", "https://hotel.example/manage/QX7", "https://drive.example/?resourcekey=0-abc", "https://l.example/?u=https%3A%2F%2Fa.example%2Freset%2Fabc"] {
+                     "https://a.example/v/3f2504e0-4f89-11d3-9a0c-0305e82c3301", "https://a.example/#Zm9vYmFyMTIzNDU2Nzg5", "https://hotel.example/manage/QX7", "https://drive.example/?resourcekey=0-abc", "https://l.example/?u=https%3A%2F%2Fa.example%2Freset%2Fabc",
+                     "https://a.example/?b7Qx9kLmP2sVt8Yz", "https://a.example/#/reset/abc", "https://a.example/#/v/3f2504e0-4f89-11d3-9a0c-0305e82c3301", "https://a.example/u/dana@mail.example/list",
+                     "https://a.example/?a=1;sid=QX7&c=3"] {
             XCTAssertTrue(try isDoubtful(link), link)
         }
         for link in ["https://www.youtube.com/watch?v=jNQXAC9IVRw", "https://www.instagram.com/p/C4abcDEFghijKLMNOP/", "https://a.example/recipes/best-lemon-orzo-dinner-in-25-minutes", "https://shop.example/p/jacket?variant=40211234567&sku=AB-12",
-                     "https://a.example/news/2024/05/01/ramen#comments", "https://example.com"] {
+                     "https://a.example/news/2024/05/01/ramen#comments", "https://example.com",
+                     "https://a.example/@dana/best-ramen", "https://a.example/#/recipes/soup", "https://a.example/?includeInactiveListings=true"] {
             XCTAssertFalse(try isDoubtful(link), link)
         }
         let order = SharedOffer([save("B", url: "https://x.example/b"), save("Own", summary: "words"), save("A", url: "https://x.example/reset/abc")]).inOrderOfCare
@@ -655,6 +751,23 @@ final class SharedReportTests: XCTestCase {
         XCTAssertEqual(person.details, ["Person: Ben & Co Collection: Other (\(ben.id.text))", "Collection: Nails (abc)"])
     }
 
+    func testAWholeCollectionCanBeReported() throws {
+        let report = try XCTUnwrap(SharedReport(.collection, in: shared()))
+        XCTAssertEqual(report.name, "Nails")
+        XCTAssertEqual(report.details, ["Collection: Nails (abc)"])
+        var alone = shared()
+        alone.people = [me]
+        XCTAssertNil(SharedReport(.collection, in: alone), "there's nobody else")
+    }
+
+    func testWhatCanBeDoneAboutItNow() throws {
+        var mine = SharedDisplay(name: "Nails", style: CollectionStyle(.looks, .tried), people: [me, ben], posts: [], isMine: true)
+        XCTAssertEqual(try XCTUnwrap(SharedReport(.person(ben), in: mine)).whatToDoNow(in: mine),
+                       "You can remove a person under People. They see nothing new, and can’t add anything. They keep what they’ve already seen.")
+        mine.state = .ended
+        XCTAssertNil(try XCTUnwrap(SharedReport(.person(ben), in: mine)).whatToDoNow(in: mine))
+    }
+
     func testNobodyReportsThemselves() {
         XCTAssertNil(SharedReport(.person(me), in: shared()))
         XCTAssertNil(SharedReport(.post(post([me])), in: shared()))
@@ -662,6 +775,72 @@ final class SharedReportTests: XCTestCase {
 }
 
 final class SharedWordsTests: XCTestCase {
+    /// What a row says before it's opened.
+    func testARowSaysWhetherOwnWordsGo() throws {
+        func hint(_ url: String? = nil, picture: Bool = false, summary: String? = nil, whole: Bool = false) throws -> String {
+            let id = UUID(), item = ParsedItem(category: .idea, title: "A", summary: summary, platform: .web, sourceURL: url.flatMap(URL.init(string:)), origin: url == nil ? nil : .page)
+            let save = SharedOffer.Save(id: id, item: item, hasOwnName: true, hasOwnPicture: picture, isDone: false)
+            return SharedWords.hint(try XCTUnwrap(SharedOffer([save], whole: whole ? [id] : []).parts.first), hasOwnPicture: save.hasOwnPicture)
+        }
+        XCTAssertEqual(try hint(picture: true), "Only the name goes, not the picture")
+        XCTAssertEqual(try hint(picture: true, summary: "Ask for Mia"), "Only the name goes, not the picture · Tap to choose")
+        XCTAssertEqual(try hint(picture: true, summary: "Ask for Mia", whole: true), "With your own words")
+        XCTAssertEqual(try hint(summary: "Words"), "Only the name goes · Tap to choose")
+        XCTAssertEqual(try hint(), "Only the name goes")
+        XCTAssertEqual(try hint("https://a.example/x"), "See what goes")
+        XCTAssertEqual(try hint("https://a.example/reset/abc"), "Check the link")
+    }
+
+    func testACollectionsNameKeepsNoInviteSecret() throws {
+        let link = try XCTUnwrap(SharedInvite().link(on: site)), secret = try XCTUnwrap(link.fragment)
+        let name = SharedLimit.collectionName("Ours \(link.absoluteString)")
+        XCTAssertTrue(name.hasPrefix("Ours "), name)
+        XCTAssertFalse(name.contains(secret.prefix(12)), name)
+    }
+
+    func testLeavingSaysWhatGoesFromThisPhone() {
+        var mine = display(.working)
+        XCTAssertEqual(SharedWords.leaving(mine), "It ends for everyone and goes from this iPhone, with what others added. Save a copy to keep it. Others keep what they’ve already seen.")
+        XCTAssertEqual(SharedWords.leaving(display(.working, isMine: false)), "It goes from this iPhone. Save a copy to keep it. What you added stays with the others.")
+        mine.isPaused = true
+        XCTAssertTrue(SharedWords.leaving(mine).hasSuffix(" The others hear of it when sharing is back."))
+    }
+
+    /// The screen before sharing has to say exactly what goes.
+    func testALinkThatMayBeTheirOwnSaysOnlyANameAndTheLinkGo() {
+        func offer(_ count: Int) -> SharedOffer {
+            SharedOffer((0..<count).map { _ in
+                let item = ParsedItem(category: .idea, title: "Room 412", platform: .web, sourceURL: URL(string: "https://a.example/reset/abc"), origin: .page)
+                return SharedOffer.Save(id: UUID(), item: item, hasOwnName: false, hasOwnPicture: false, isDone: false)
+            })
+        }
+        XCTAssertEqual(SharedWords.sent(offer(1)), ["Only a name and the link of 1 save, because the page may be only for you.", "And that you added it."])
+        XCTAssertEqual(SharedWords.sent(offer(2)).first, "Only a name and the link of 2 saves, because the pages may be only for you.")
+    }
+
+    func testALinkToCheckStillSaysWhenOwnWordsGo() throws {
+        let id = UUID(), item = ParsedItem(category: .idea, title: "A", summary: "Ask for Mia", platform: .web, sourceURL: URL(string: "https://a.example/reset/abc"), origin: .page)
+        let save = SharedOffer.Save(id: id, item: item, hasOwnName: true, hasOwnPicture: false, isDone: false)
+        XCTAssertEqual(SharedWords.hint(try XCTUnwrap(SharedOffer([save]).parts.first), hasOwnPicture: false), "Check the link")
+        XCTAssertEqual(SharedWords.hint(try XCTUnwrap(SharedOffer([save], whole: [id]).parts.first), hasOwnPicture: false), "With your own words · Check the link")
+    }
+
+    func testAnOwnerIsToldHowLongToWaitForSomeoneNew() {
+        func text(_ strangers: Int, isMine: Bool = true) -> String? { display(.working, isMine: isMine, strangers: strangers).notice(isOnline: true)?.text }
+        XCTAssertEqual(text(1)?.hasSuffix("Then you’ll see their name. If you don’t see it within a day, you can remove them."), true, text(1) ?? "")
+        XCTAssertEqual(text(2)?.hasSuffix("Then you’ll see their names. If you don’t see them within a day, you can remove them."), true, text(2) ?? "")
+        XCTAssertEqual(text(1, isMine: false)?.contains("within a day"), false, "only an owner can remove anyone")
+    }
+
+    func testAnInviteThatCanNeverWorkIsNotTriedAgain() {
+        for failure in [SharedFailure.used, .taken, .ended, .notFound, .removed, .left] { XCTAssertTrue(SharedWords.isDeadInvite(failure), failure.rawValue) }
+        for failure in [SharedFailure.offline, .busy, .paused, .waiting, .slowDown, .later, .off, .full, .failed, .unreachable] { XCTAssertFalse(SharedWords.isDeadInvite(failure), failure.rawValue) }
+        XCTAssertFalse(SharedWords.isDeadInvite(SharedError.notReady))
+        XCTAssertFalse(SharedWords.isDeadInvite(SharedError.needsUpdate))
+        XCTAssertTrue(SharedWords.isDeadInvite(SharedError.unreadable), "it can’t be read")
+        XCTAssertEqual(SharedWords.problem(SharedFailure.tooMany, while: .inviting), "Too many invites are still open. Cancel them, or wait until they run out.")
+    }
+
     private let me = SharedDisplay.Person(name: "Ana", isMe: true, isOwner: true), ben = SharedDisplay.Person(name: "Ben"), cara = SharedDisplay.Person(name: "Cara")
 
     private func display(_ state: SharedDisplay.State, isMine: Bool = true, strangers: Int = 0) -> SharedDisplay {

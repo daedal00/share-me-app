@@ -950,6 +950,8 @@ final class ShareMeUITests: XCTestCase {
         let share = app.buttons["shareAndInvite"], name = app.textFields["sharedNameField"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         XCTAssertFalse(share.isEnabled, "nobody is asked to go without a name")
+        XCTAssertTrue(name.isHittable, "what the button waits for is in sight")
+        XCTAssertTrue(app.staticTexts["Only the people you invite can read it. We can’t."].exists)
         let done = app.switches["shareDone"].firstMatch
         revealInItem(done)
         XCTAssertEqual(done.value as? String, "0", "what's ticked off stays private until they say so")
@@ -961,6 +963,7 @@ final class ShareMeUITests: XCTestCase {
         let details = app.switches["shareDetails"].firstMatch
         XCTAssertTrue(details.waitForExistence(timeout: 5))
         XCTAssertEqual(details.value as? String, "0")
+        XCTAssertTrue(app.staticTexts["The picture stays with you."].exists)
         let words = app.staticTexts["Daisies on a sheer base. Ask for Mia, Friday at 3."]
         XCTAssertFalse(words.exists)
         details.switches.firstMatch.tap()
@@ -975,6 +978,10 @@ final class ShareMeUITests: XCTestCase {
         share.tap()
         XCTAssertTrue(app.staticTexts["inviteLasts"].waitForExistence(timeout: 5))
         XCTAssertTrue(field("inviteCard").label.contains("Ana invites you to"))
+        // Once copied, the same one isn't offered for sending too.
+        app.buttons["copyInvite"].tap()
+        XCTAssertTrue(app.buttons["anotherInvite"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["sendInvite"].exists)
         app.buttons["inviteDone"].tap()
 
         // It opens, and Home has it once.
@@ -1004,6 +1011,7 @@ final class ShareMeUITests: XCTestCase {
         app.buttons["Leave"].tap()
         let keep = app.buttons["Save a Copy and Leave"].firstMatch
         XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.buttons["Cancel"].exists)
         keep.tap()
         // One copy, however often it's saved.
         let copy = button(beginning: "Place: The café with the blue tiles")
@@ -1944,6 +1952,13 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    /// The button beside the main one, or with large text the menu.
+    private func openInvite() {
+        if app.buttons["invite"].waitForExistence(timeout: 3) { return app.buttons["invite"].tap() }
+        app.buttons["Collection Options"].tap()
+        app.buttons["Invite Someone"].tap()
+    }
+
     func testDesignSharingLight() { photographSharing("light") }
     func testDesignSharingDark() { photographSharing("dark", "-forceDarkMode") }
     func testDesignSharingLargeText() {
@@ -1982,10 +1997,18 @@ final class ShareMeUITests: XCTestCase {
         shoot("106-report-save")
         app.buttons["Cancel"].tap()
         goBack()
-        app.buttons["invite"].tap()
+        openInvite()
         XCTAssertTrue(app.staticTexts["inviteLasts"].waitForExistence(timeout: 5))
         shoot("74-invite")
+        app.buttons["copyInvite"].tap()
+        XCTAssertTrue(app.buttons["anotherInvite"].waitForExistence(timeout: 5))
+        shoot("111-invite-copied")
         app.buttons["inviteDone"].tap()
+        app.buttons["Collection Options"].tap()
+        app.buttons["Report…"].tap()
+        XCTAssertTrue(app.buttons["writeReport"].waitForExistence(timeout: 5))
+        shoot("112-report-collection")
+        app.buttons["Cancel"].tap()
         app.buttons["addToShared"].tap()
         XCTAssertTrue(app.buttons["addChosenSaves"].waitForExistence(timeout: 5))
         shoot("75-add-saves")
@@ -2060,6 +2083,50 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["shareAndInvite"].waitForExistence(timeout: 5))
         app.swipeUp()
         shoot("82-share-below")
+
+        // Ordinary saves of links, the main thing anyone shares, with one link to check.
+        app.terminate()
+        app.launchArguments.append("-sharedLinks")
+        app.launch()
+        let links = button(beginning: "Collection: Weekend")
+        reveal(links)
+        links.tap()
+        XCTAssertTrue(app.buttons["Collection Options"].waitForExistence(timeout: 5))
+        app.buttons["Collection Options"].tap()
+        app.buttons["Share With Others"].tap()
+        XCTAssertTrue(app.buttons["shareAndInvite"].waitForExistence(timeout: 5))
+        shoot("113-share-links")
+        // So few saves are all listed here, with the one to check first.
+        // Found by what it says: with large text, one swipe may stop short of it or pass it.
+        let check = app.buttons.matching(identifier: "offeredSave").matching(NSPredicate(format: "label CONTAINS 'Check the link'")).firstMatch
+        revealInItem(check)
+        shoot("114-share-links-saves")
+        check.tap()
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["This page may be only for you, so only a name and the link go. Turn it on to see what else could."].exists)
+        shoot("115-doubtful-offered")
+        details.switches.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Room 12, check in after 3."].waitForExistence(timeout: 5))
+        shoot("116-doubtful-offered-whole")
+        app.navigationBars["What They’ll See"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(details.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(check.label.contains("With your own words · Check the link"), check.label)
+        shoot("117-links-offered-chosen")
+
+        // The menu of someone else's collection, and the question before leaving it.
+        app.terminate()
+        app.launch()
+        let theirs = button(beginning: "Shared collection: Nails")
+        reveal(theirs)
+        theirs.tap()
+        XCTAssertTrue(app.buttons["sharedPeople"].waitForExistence(timeout: 5))
+        app.buttons["Collection Options"].tap()
+        XCTAssertTrue(app.buttons["Report…"].waitForExistence(timeout: 3))
+        shoot("118-shared-menu")
+        app.buttons["Leave"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+        shoot("119-leave")
+        app.alerts.buttons["Cancel"].tap()
     }
 
     func testDesignJoiningLight() { photographJoining("light") }
@@ -2084,6 +2151,8 @@ final class ShareMeUITests: XCTestCase {
         start("-showOnboarding", "-openInvite", "-usedInvite")
         XCTAssertTrue(app.staticTexts["joinProblem"].waitForExistence(timeout: 5))
         shoot("84-invite-used")
+        XCTAssertTrue(app.buttons["Use Another Invite"].exists)
+        XCTAssertFalse(app.buttons["Try Again"].exists, "a used invite never works")
         start()
         let join = app.buttons["joinWithInvite"]
         XCTAssertTrue(join.waitForExistence(timeout: 5))
@@ -2092,10 +2161,12 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(field("inviteField").waitForExistence(timeout: 5))
         shoot("85-paste-invite")
         start("-sampleSharing", "-openShared", "-tooManyInvites")
-        XCTAssertTrue(app.buttons["invite"].waitForExistence(timeout: 5))
-        app.buttons["invite"].tap()
+        XCTAssertTrue(app.buttons["sharedPeople"].waitForExistence(timeout: 5))
+        openInvite()
         XCTAssertTrue(app.staticTexts["inviteProblem"].waitForExistence(timeout: 5))
         shoot("86-too-many-invites")
+        XCTAssertTrue(app.buttons["cancelInvites"].exists)
+        XCTAssertFalse(app.buttons["Try Again"].exists)
 
         // Switched off again: still there to read, and to leave.
         app.launchArguments = ["-uiTesting", "-sampleSharing", "-openShared", "-supportEmail", "help@example.com"] + arguments

@@ -134,7 +134,7 @@ extension SharedInvite {
             .compactMap { word in sites.lazy.compactMap { SharedInvite(word, on: $0) }.first }.first
     }
 
-    private static let edges = CharacterSet(charactersIn: ".,;:!?()[]<>\"'“”‘’«»…*")
+    fileprivate static let edges = CharacterSet(charactersIn: ".,;:!?()[]<>\"'“”‘’«»…*")
     /// The text without the secret of any invite in it, to whatever site, and no longer than what someone may share.
     /// Everything that's kept, read or sent to be read goes through this.
     /// - Parameter hasLostLink: whether a link to an invite was taken out of it.
@@ -172,6 +172,16 @@ extension ShareInput {
 
     public var withoutInviteSecret: ShareInput {
         ShareInput(url: url?.withoutInviteSecret, text: text.map { SharedInvite.withoutSecrets($0, hasLostLink: leadsToInvite) }, origin: origin)
+    }
+
+    /// Whether there's another link beside an invite, or more words than the message written for it.
+    var holdsMoreThanInvite: Bool {
+        func isInvite(_ word: String) -> Bool { !InviteSecrets(in: word.prefix(FieldLimit.address) + "#").found.isEmpty }
+        let kept = withoutInviteSecret
+        // `SharedWords.message`, whatever the collection is called.
+        let own = (kept.text ?? "").replacingOccurrences(of: #"Join “[^\n]*Join With an Invite\."#, with: "", options: .regularExpression)
+        let words = own.split(whereSeparator: \.isWhitespace).map { $0.trimmingCharacters(in: SharedInvite.edges) }.filter { !isInvite($0) }
+        return kept.url.map { !isInvite($0.absoluteString) } == true || words.contains { $0.lowercased().hasPrefix("http") } || words.joined(separator: " ").count >= 40
     }
 
     /// Whether the link is to an invite, with or without its secret.

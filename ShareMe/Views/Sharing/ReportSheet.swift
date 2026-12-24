@@ -36,7 +36,7 @@ struct ReportSheet: View {
                     PageSection("What the email says") {
                         VStack(alignment: .leading, spacing: 8) { ForEach(report.details, id: \.self) { Text($0).font(.subheadline) } }
                     }
-                    if let now { PageSection("What you can do now") { Text(now) } }
+                    if let now = report.whatToDoNow(in: shared) { PageSection("What you can do now") { Text(now) } }
                     if let problem { ProblemLabel(problem).textSelection(.enabled).padding(.top, 16).accessibilityIdentifier("reportProblem") }
                 }
                 .foregroundStyle(Color.ink)
@@ -52,16 +52,6 @@ struct ReportSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
-    }
-
-    private var now: String? {
-        guard !shared.isOver else { return nil }
-        var ways: [String] = []
-        if case .post = report.subject, shared.canChange { ways.append("You can remove this save for everyone.") }
-        if !shared.isMine { ways.append("If you leave, you see nothing more from the people here. Leave is under People.") } else if shared.canChange {
-            ways.append("You can remove a person under People. They see nothing more, and can’t add anything.")
-        }
-        return ways.isEmpty ? nil : ways.joined(separator: " ")
     }
 
     private func write() {

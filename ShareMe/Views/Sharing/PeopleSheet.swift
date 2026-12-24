@@ -62,7 +62,7 @@ struct PeopleSheet: View {
         return row(person.name, detail, letter: person.name) {
             HStack(spacing: 16) {
                 if let offered = SharedReport.offered(.person(person), in: shared) {
-                    Button("Report…") { report = offered }.buttonStyle(WordButtonStyle(fills: false)).accessibilityLabel("Report \(person.name)")
+                    Button("Report…") { report = offered }.buttonStyle(WordButtonStyle(color: .inkSecondary, fills: false)).accessibilityLabel("Report \(person.name)")
                 }
                 if shared.isMine, !person.isMe, shared.canChange { removeButton(person.id, name: person.name) }
             }
@@ -89,7 +89,8 @@ struct PeopleSheet: View {
                 Spacer(minLength: 0)
             }
             .accessibilityElement(children: .combine)
-            trailing()
+            // Under the name, not under the circle.
+            trailing().padding(.leading, typeSize.isAccessibilitySize ? 52 : 0)
         }
         .padding(.vertical, 12)
         .frame(minHeight: 64)

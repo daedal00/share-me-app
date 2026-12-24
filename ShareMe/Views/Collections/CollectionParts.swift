@@ -47,7 +47,7 @@ private struct NameAlert: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: item?.id) { _, _ in draft = item.map { $0.isUnnamed || $0.needsName ? "" : $0.nameToEdit } ?? "" }
+            .onChange(of: item?.id) { _, _ in draft = item.map { $0.isUnnamed || $0.needsName ? "" : $0.nameToEdit() } ?? "" }
             .alert(item.map { $0.needsName || $0.isUnnamed } ?? true ? "Name It" : "Rename", isPresented: Binding { item != nil } set: { if !$0 { item = nil } }, presenting: item) { item in
                 TextField("Name", text: $draft, prompt: Text(item.isUnnamed ? "Name" : item.title))
                 Button("Cancel", role: .cancel) {}
