@@ -124,6 +124,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["What is it?"].exists)
         XCTAssertFalse(app.keyboards.firstMatch.exists, "it can be left alone")
         XCTAssertTrue(app.buttons["Done"].firstMatch.isEnabled)
+        XCTAssertLessThan(name.frame.minY, app.buttons["Place"].frame.minY, "the name comes first")
         sleep(1)
         snapshot("110-what-is-it")
         for _ in 0..<2 where !name.isHittable { app.swipeUp() }
@@ -152,6 +153,8 @@ final class ShareMeUITests: XCTestCase {
         later.tap()
         let field = app.alerts.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.alerts["Name It"].exists)
+        XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Instagram, saved'")).firstMatch.exists, "which one it is")
         field.tap()
         field.typeText("Zebra nails")
         app.alerts.buttons["Save"].tap()
@@ -179,7 +182,8 @@ final class ShareMeUITests: XCTestCase {
 
     /// Thirty links with nothing to go by have a tab of their own, and can be named a few at a time.
     func testTheTabForSavesWithoutAName() {
-        launch("-sampleLinks")
+        // As in a release, where bringing in Instagram's file is off.
+        launch("-sampleLinks", "-features", "instagramImport=off")
         let tab = button(beginning: "No name yet")
         reveal(tab)
         XCTAssertEqual(tab.label, "No name yet, 30")
@@ -199,7 +203,8 @@ final class ShareMeUITests: XCTestCase {
 
     /// A search that comes up empty says how many saves have no name, and offers to look through them.
     func testASearchThatMissesOffersTheSavesWithoutAName() {
-        launch("-sampleLinks")
+        // As in a release, where bringing in Instagram's file is off.
+        launch("-sampleLinks", "-features", "instagramImport=off")
         app.buttons["searchButton"].tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
@@ -222,6 +227,87 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(look.waitForNonExistence(timeout: 3), "the results are good now")
         sleep(1)
         snapshot("122-search-finds-it")
+    }
+
+    /// Its own page offers the name before the longer way of filling it in, in the same words as everywhere.
+    func testNamingFromItsOwnPage() {
+        launch("-sampleLinks")
+        let card = button(beginning: "Idea: Reel")
+        reveal(card)
+        card.tap()
+        let name = app.buttons["nameThis"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.label, "Name It")
+        XCTAssertLessThan(name.frame.minY, app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Come back here'")).firstMatch.frame.minY)
+        name.tap()
+        XCTAssertTrue(app.alerts["Name It"].waitForExistence(timeout: 3))
+    }
+
+    func testDesignUnnamedLight() { photographUnnamed("light") }
+    func testDesignUnnamedDark() { photographUnnamed("dark", "-forceDarkMode") }
+    func testDesignUnnamedLargestText() { photographUnnamed("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    /// Every state a save without a name can be seen in.
+    private func photographUnnamed(_ mode: String, _ arguments: String...) {
+        func start(_ more: String...) {
+            app.launchArguments = ["-uiTesting"] + more + arguments
+            app.launch()
+        }
+        func shoot(_ name: String) {
+            sleep(1)
+            snapshot("design-\(mode)-\(name)")
+        }
+        func search(_ words: String) -> XCUIElement {
+            app.buttons["searchButton"].tap()
+            let field = app.searchFields.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.tap()
+            field.typeText(words)
+            let look = app.buttons["lookThrough"]
+            XCTAssertTrue(look.waitForExistence(timeout: 5))
+            return look
+        }
+
+        start("-sampleLinks")
+        let tab = button(beginning: "No name yet")
+        reveal(tab)
+        tab.tap()
+        let few = app.buttons["nameAFewUnnamed"]
+        reveal(few)
+        shoot("120-no-name-yet")
+        let row = app.buttons["nameIt"].firstMatch
+        revealInItem(row)
+        row.tap()
+        XCTAssertTrue(app.alerts["Name It"].waitForExistence(timeout: 3))
+        shoot("128-library-name-box")
+        app.alerts.buttons["Cancel"].tap()
+        for _ in 0..<3 where !few.isHittable { app.swipeDown(velocity: .slow) }
+        few.tap()
+        XCTAssertTrue(app.textFields["nameField"].waitForExistence(timeout: 5))
+        shoot("123-name-a-few")
+        app.navigationBars["1 of 8"].buttons["Done"].tap()
+        let card = button(beginning: "Idea: Reel")
+        reveal(card)
+        card.tap()
+        let name = app.buttons["nameThis"]
+        revealInItem(name)
+        shoot("124-link-page")
+        name.tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 3))
+        shoot("125-name-box")
+
+        start("-sampleLinks")
+        _ = search("chrome nails")
+        shoot("121-search-offers")
+
+        start("-showcase", "-sampleLinks")
+        _ = search("miso zebra")
+        shoot("126-search-weak")
+
+        app.launchArguments = ["-uiTesting", "-previewShareSheet", "-onlyALink"] + arguments
+        app.launch()
+        XCTAssertTrue(app.textFields["whatIsIt"].waitForExistence(timeout: 5))
+        shoot("127-share-asks")
     }
 
     func testDarkModeLibrary() {

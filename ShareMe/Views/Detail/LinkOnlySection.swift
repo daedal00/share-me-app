@@ -16,6 +16,10 @@ struct LinkOnlySection: View {
             // The note took the place of this in the hero.
             if item.note?.nonEmpty != nil { SectionTitle(item.missingPart) }
             Text(explanation)
+            // The quickest fix, so it comes before the longer one.
+            Button(action: onName) { OptionLabel(text: "Name It", symbol: "pencil") }
+                .buttonStyle(.option)
+                .accessibilityIdentifier("nameThis")
             VStack(alignment: .leading, spacing: 0) {
                 step(1, item.lacksLink ? "Open your chat with \(AppInfo.name) on Instagram" : isPage ? "Open the page" : "Open the post in \(item.platform.displayName)")
                 step(2, isPage ? "Copy the text, or take a screenshot" : "Copy the caption, or take a screenshot")
@@ -34,9 +38,6 @@ struct LinkOnlySection: View {
                     Button { openURL(url) } label: { OptionLabel(text: item.platform.openLabel, symbol: "arrow.up.right") }
                         .buttonStyle(.option)
                 }
-                Button(action: onName) { OptionLabel(text: "Name it", symbol: "pencil") }
-                    .buttonStyle(.option)
-                    .accessibilityIdentifier("nameThis")
             }
         }
         .padding(.top, 22)

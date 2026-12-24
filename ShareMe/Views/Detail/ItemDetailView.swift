@@ -91,8 +91,8 @@ struct ItemDetailView: View {
         // Here and not in RecipeSection, which goes away if reading the post changes its category.
         .sheet(isPresented: $pickingTime) { PlanSheet(item: item, onChoose: plan) }
         .sheet(item: $recipeStart) { RecipeEditor(item: item, start: $0) }
-        .alert("Rename", isPresented: $editingTitle) {
-            TextField("Title", text: $draftTitle)
+        .alert(item.needsName ? "Name It" : "Rename", isPresented: $editingTitle) {
+            TextField(item.needsName ? "Name" : "Title", text: $draftTitle)
             Button("Cancel", role: .cancel) {}
             Button("Save") {
                 let trimmed = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
