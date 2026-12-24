@@ -97,7 +97,6 @@ final class InboxProcessor {
                 if hasPicture { made.item.imageURLString = Item.ownPicture }
                 context.insert(made.item)
                 if let id = entry.collectionID, let collection = Self.collection(id, in: context) { made.item.file(in: collection) }
-                Self.count(made.item)
                 new.append(made)
                 byID[entry.id] = made.item
                 if let post { byPost[post] = made.item }
@@ -130,10 +129,6 @@ final class InboxProcessor {
         guard let picture = try inbox.picture(for: entry) else { return false }
         try pictures.keep(picture, for: entry.id)
         return true
-    }
-
-    private static func count(_ item: Item) {
-        if !PracticeSave.matches(item.rawText) { AppConfig.savesMade += 1 }
     }
 
     private static func title(for entry: InboxEntry, link: URL?) -> String {
@@ -249,7 +244,6 @@ final class InboxProcessor {
                 return nil
             }
         }
-        Self.count(item)
         process(item, in: context)
         return item
     }

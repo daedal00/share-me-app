@@ -83,7 +83,7 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.fontWeight(.semibold) }
             }
-            .sheet(item: $paywall) { PaywallView(reason: $0) }
+            .paywallSheet($paywall)
             .sheet(isPresented: $connecting) { ConnectInstagramView() }
             .manageSubscriptionsSheet(isPresented: $managing)
             .alert("\(AppInfo.name) Pro", isPresented: Binding(get: { paywall == nil && store.message != nil }, set: { if !$0 { store.message = nil } })) {
@@ -97,8 +97,8 @@ struct SettingsView: View {
 
 extension SettingsView {
     private static var proSummary: String {
-        let recipes = Features.isOn(.groceries) ? "recipe scaling and combined groceries" : "recipe scaling"
-        return Features.isOn(.deepRead) && AppConfig.hostedURL != nil ? "Automatic Deep Read, \(recipes)" : recipes.prefix(1).uppercased() + recipes.dropFirst()
+        let recipes = Features.isOn(.groceries) ? "Extras for recipes: scaling and one grocery list" : "Extras for recipes: scaling"
+        return Features.isOn(.deepRead) && AppConfig.hostedURL != nil ? "\(recipes). Also automatic Deep Read" : recipes
     }
 
     private func setWeekly(_ on: Bool) {

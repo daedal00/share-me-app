@@ -2,6 +2,11 @@ import SwiftData
 import SwiftUI
 import ShareMeKit
 
+/// When the library last scrolled. Not observed, so it can change on every frame.
+final class Movement {
+    var last = Date.distantPast
+}
+
 /// Offers the Daily Pick once, after someone has planned or finished something they saved: that's when it's clear
 /// what it would be good for. It also keeps the coming ones up to date while the library changes.
 struct DailyPickPrompt: ViewModifier {

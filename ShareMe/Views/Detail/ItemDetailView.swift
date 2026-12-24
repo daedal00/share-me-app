@@ -384,7 +384,7 @@ private struct DeepReadCard: View {
                     Text("\(remaining) free this month").font(.footnote).foregroundStyle(Color.inkSecondary)
                 }
             }
-            .sheet(item: $paywall) { PaywallView(reason: $0) }
+            .paywallSheet($paywall)
             .sheet(isPresented: $asking) {
                 if let reader = deepReader.reader {
                     AIQuestionView(reader: reader) {

@@ -178,8 +178,8 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(field.waitForNonExistence(timeout: 5), "the Add screen stayed open", file: file, line: line)
     }
 
-    /// Nothing is sold until the fifth real save. Then the sales screen comes up once, and the welcome offer, where it's on, once after that.
-    func testOnboardingThenPaywallAfterFiveSavesThenOfferOnce() {
+    /// Nothing is sold until someone asks, however much they save. The welcome offer, where it's on, follows the sales screen once.
+    func testOnboardingThenPaywallOnlyWhenAskedThenOfferOnce() {
         launch("-showOnboarding", "-samplePrices", "-features", "welcomeOffer=on")
         let next = app.buttons["onboardingContinue"]
         XCTAssertTrue(next.waitForExistence(timeout: 5))
@@ -207,14 +207,19 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[Self.emptyTitle].waitForExistence(timeout: 5))
         XCTAssertFalse(close.waitForExistence(timeout: 4), "onboarding ends in the library")
 
-        // The sample isn't a save, so it takes five more.
         app.buttons["sampleButton"].tap()
-        for text in ["Call the plumber", "Paint the hallway green", "Learn to juggle", "Fix the bike"] { save(text, with: "addButton") }
-        XCTAssertFalse(close.waitForExistence(timeout: 4), "four saves and a sample")
-        save("Plant some tulips", with: "addButton")
+        for text in ["Call the plumber", "Paint the hallway green", "Learn to juggle", "Fix the bike", "Plant some tulips"] { save(text, with: "addButton") }
+        XCTAssertFalse(close.waitForExistence(timeout: 5), "it never comes up by itself")
 
+        app.buttons["Settings"].tap()
+        let row = app.buttons["proRow"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("Extras for recipes: scaling and one grocery list"), row.label)
+        sleep(1)
+        snapshot("49-settings-free")
+        row.tap()
         XCTAssertTrue(close.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Cook what you save"].exists, "headline follows the first interest")
+        XCTAssertTrue(app.staticTexts["Extras for recipes"].exists)
         XCTAssertTrue(app.staticTexts["7 days free, then $29.99 per year, renews automatically until you cancel in Settings."].exists)
         XCTAssertTrue(app.buttons["Restore Purchases"].exists)
         sleep(1)
@@ -228,9 +233,13 @@ final class ShareMeUITests: XCTestCase {
         snapshot("46-welcome-offer")
         decline.tap()
         XCTAssertTrue(decline.waitForNonExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        close.tap()
+        XCTAssertFalse(decline.waitForExistence(timeout: 4), "it's offered once")
+        app.buttons["Done"].tap()
         save("Write to grandma", with: "addButton")
-        XCTAssertFalse(close.waitForExistence(timeout: 4), "it comes up by itself once")
-        XCTAssertFalse(decline.exists)
+        XCTAssertFalse(close.waitForExistence(timeout: 4))
     }
 
     /// Someone who saves nails gets a sample about nails, and nothing about cooking until there's a recipe.
@@ -291,6 +300,36 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Cook for any number"].waitForExistence(timeout: 3))
         app.buttons["closePaywall"].tap()
         XCTAssertTrue(button(beginning: "1 cup orzo").waitForExistence(timeout: 3), "a blocked change must not half-apply")
+    }
+
+    /// While Pro isn't for sale, everything in it is free, and nothing says there's such a thing.
+    func testWithoutProTheRecipeExtrasAreFree() {
+        launch("-seedSampleData", "-samplePrices", "-features", "pro=off")
+        let close = app.buttons["closePaywall"], add = app.buttons["addToGroceries"]
+        let pro = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES %@", ".*\\bPro\\b.*")).firstMatch
+        openCard("Recipe: One-pan")
+        double()
+        XCTAssertTrue(button(beginning: "2 cups orzo").waitForExistence(timeout: 3))
+        revealInItem(add)
+        add.tap()
+        XCTAssertFalse(pro.exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        openCard("Recipe: Brown butter")
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        revealInItem(add)
+        add.tap()
+        XCTAssertFalse(close.waitForExistence(timeout: 3), "a second recipe on the list is free too")
+        XCTAssertFalse(pro.exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["groceriesButton"].tap()
+        XCTAssertTrue(button(beginning: "Butter").waitForExistence(timeout: 3))
+        XCTAssertTrue(button(beginning: "Butter").label.contains("1¼ cups"))
+        app.buttons["Done"].tap()
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["proRow"].exists)
+        XCTAssertFalse(app.buttons["Restore Purchases"].exists)
+        XCTAssertFalse(pro.exists)
     }
 
     func testProScalesAndCombinesGroceries() {
@@ -730,8 +769,20 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertEqual(catchUp.label, "Catch up on 4", "nothing was deleted")
     }
 
+    func testHomeIsNotAboutDinnerUnlessTheyChoseRecipes() {
+        launch("-showcase", "-clock", "17:04")
+        let headline = app.staticTexts["picksHeadline"]
+        XCTAssertTrue(headline.waitForExistence(timeout: 5))
+        XCTAssertEqual(headline.label, "Today’s picks")
+        XCTAssertTrue(button(beginning: "Open ").exists)
+        for label in ["Make It Tonight", "Start Cooking"] { XCTAssertFalse(app.buttons[label].exists, label) }
+        XCTAssertFalse(button(beginning: "Good for tonight").exists)
+        sleep(1)
+        snapshot("109-home-nothing-chosen")
+    }
+
     func testDinnerLastsTheEvening() {
-        launch("-seedSampleData", "-clock", "20:45")
+        launch("-seedSampleData", "-chose", "recipe", "-clock", "20:45")
         let headline = app.staticTexts["picksHeadline"]
         XCTAssertTrue(headline.waitForExistence(timeout: 5))
         XCTAssertEqual(headline.label, "Dinner tonight")
@@ -763,7 +814,7 @@ final class ShareMeUITests: XCTestCase {
     // MARK: Daily Pick
 
     func testDailyPickIsOfferedOnceAfterFirstUse() {
-        launch("-seedSampleData", "-askDailyPick", "-clock", "17:04")
+        launch("-seedSampleData", "-chose", "recipe", "-askDailyPick", "-clock", "17:04")
         let question = app.staticTexts["dailyPickQuestion"], tonight = app.buttons["makeItTonight"].firstMatch
         XCTAssertTrue(tonight.waitForExistence(timeout: 5))
         XCTAssertFalse(question.waitForExistence(timeout: 4), "never before anything was used")
@@ -791,7 +842,7 @@ final class ShareMeUITests: XCTestCase {
     }
 
     func testDailyPickCanBeHidden() {
-        launch("-seedSampleData", "-askDailyPick", "-clock", "17:04", "-features", "dailyPick=off")
+        launch("-seedSampleData", "-chose", "recipe", "-askDailyPick", "-clock", "17:04", "-features", "dailyPick=off")
         let tonight = app.buttons["makeItTonight"].firstMatch
         XCTAssertTrue(tonight.waitForExistence(timeout: 5))
         tonight.tap()
@@ -806,7 +857,7 @@ final class ShareMeUITests: XCTestCase {
 
     /// The question, then Settings once it's on.
     private func photographDailyPick(_ mode: String, _ arguments: String...) {
-        app.launchArguments = ["-uiTesting", "-showcase", "-askDailyPick", "-clock", "17:04"] + arguments
+        app.launchArguments = ["-uiTesting", "-showcase", "-chose", "recipe", "-askDailyPick", "-clock", "17:04"] + arguments
         app.launch()
         let tonight = app.buttons["makeItTonight"].firstMatch
         XCTAssertTrue(tonight.waitForExistence(timeout: 5))
@@ -1096,7 +1147,7 @@ final class ShareMeUITests: XCTestCase {
     /// The hero's buttons start out above the search bar, or below the screen.
     private func checkNothingIsUnderTheBar(file: StaticString = #filePath, line: UInt = #line) {
         let bar = app.buttons["searchButton"].frame
-        let buttons = app.buttons.matching(NSPredicate(format: "label IN %@", ["Make It Tonight", "Start Cooking", "Not Now"])).allElementsBoundByIndex
+        let buttons = app.buttons.matching(NSPredicate(format: "label IN %@", ["Make It Tonight", "Start Cooking", "Open Recipe", "Open Place", "Open Trip", "Open Idea", "Open It", "Not Now"])).allElementsBoundByIndex
         XCTAssertFalse(buttons.isEmpty, file: file, line: line)
         for button in buttons {
             XCTAssertTrue(button.frame.maxY <= bar.minY || button.frame.minY >= app.frame.maxY, "\(button.label) at \(button.frame), bar at \(bar)", file: file, line: line)

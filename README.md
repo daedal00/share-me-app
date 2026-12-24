@@ -143,7 +143,7 @@ Everyone downloads the same list, without identifying themselves, and the phone 
 
 ## Free and Pro
 
-Saving, sorting, maps, Cook Mode, screenshots and a grocery list for one recipe at a time are free and unlimited. **Olmi Pro** adds a grocery list combined across recipes, ingredient scaling, and automatic Deep Read. The sales screen opens when someone taps something in Pro, and once by itself after their fifth save, never during onboarding.
+Saving, sorting, maps, Cook Mode, screenshots and a grocery list for one recipe at a time are free and unlimited. **Olmi Pro** adds a grocery list combined across recipes, ingredient scaling, and automatic Deep Read. The sales screen opens only when someone taps something in Pro, or its row in Settings.
 
 ## Tests
 

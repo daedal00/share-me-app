@@ -59,7 +59,7 @@ struct LibraryView: View {
     @State private var showingAIQuestion = false
     @State private var catchingUp: CatchUpBatch?
     @State private var path: [Route] = []
-    @State private var paywall: PaywallReason?
+    @State private var paywall: PaywallReason? = AppConfig.hasArgument("-showPaywall") ? .settings : nil
     @State private var isAskingDailyPick = false
     @State private var showingDailyPick = false
     @State private var movement = Movement()
@@ -124,7 +124,7 @@ struct LibraryView: View {
                 .modifier(DailyPickPrompt(items: items, isIdle: isIdle && paywall == nil, movement: movement,
                                           isAsking: $isAskingDailyPick, showing: $showingDailyPick))
                 .modifier(InterruptedPictures(collections: collections) { path = [.collection($0, .page)] })
-                .modifier(SalesPrompt(isIdle: isIdle && !isAskingDailyPick, movement: movement, paywall: $paywall))
+                .paywallSheet($paywall)
                 .tint(Color.accentText)
                 .animation(.snappy, value: filter)
                 .animation(.snappy, value: items.count)
