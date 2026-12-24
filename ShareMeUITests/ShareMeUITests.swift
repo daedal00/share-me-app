@@ -239,6 +239,8 @@ final class ShareMeUITests: XCTestCase {
         // The first keyboard on a new simulator takes a while.
         _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
         field.typeText(text)
+        // On a slow machine the field gets it a little after the keys were pressed.
+        _ = XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "value == %@", text), evaluatedWith: field)], timeout: 15)
         XCTAssertEqual(field.value as? String, text, "the keyboard lost something", file: file, line: line)
         let add = app.buttons["confirmAddButton"]
         XCTAssertTrue(add.isEnabled, "nothing to add", file: file, line: line)
