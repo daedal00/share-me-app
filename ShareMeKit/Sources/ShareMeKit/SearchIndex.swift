@@ -359,8 +359,8 @@ public struct SearchIndex: Sendable {
         let letters = SearchWords.letters(word), mask = SearchWords.mask(letters)
         let isKorean = Words.isKorean(word)
         let typos = isKnown ? 0 : SearchWords.allowedTypos(letters)
-        // One letter in the middle of a word is chance, except in Korean, where it can be all of it.
-        let canBeInside = letters.count >= 3 || isKorean
+        // A few letters in the middle of a word are chance, "ana" in "banana", except in Korean, where one can be all of it.
+        let canBeInside = letters.count >= 4 || isKorean
         for term in terms where !term.postings.isEmpty {
             if mask & ~term.mask == 0, term.letters.count > letters.count {
                 if term.letters.starts(with: letters) {

@@ -309,6 +309,14 @@ final class SearchTests: XCTestCase {
         for word in ["food", "restaurant", "eat"] { XCTAssertEqual(ids(word, in: saves), ["Joe’s Pizza", "City Dental"], word) }
     }
 
+    /// "Ana" is a person, not the middle of "banana". Three letters count where a word begins; longer ones anywhere in it.
+    func testAShortWordIsNotFoundInTheMiddleOfOthers() {
+        let saves = [save("Pasta for Ana"), save("Banana bread"), save("IANA time zones"), save("Anatomy sketches")]
+        XCTAssertEqual(Set(ids("ana", in: saves)), ["Pasta for Ana", "Anatomy sketches"])
+        XCTAssertEqual(ids("ana", in: saves).first, "Pasta for Ana")
+        XCTAssertEqual(ids("anana", in: saves), ["Banana bread"])
+    }
+
     func testNewestFirstWhenNothingElseTellsThemApart() {
         let now = Date()
         let saves = (0..<5).map { save("Lemon bars", "\($0)", at: now.addingTimeInterval(Double(-$0) * 20 * 86_400)) }
