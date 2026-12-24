@@ -448,6 +448,13 @@ final class SharedOfferTests: XCTestCase {
                 XCTAssertFalse(input.withoutInviteSecret.holdsInvite)
             }
         }
+        struct Looking: MetadataFetching {
+            let onLook: @Sendable (URL) -> Void
+            func fetchMetadata(for url: URL) async throws -> LinkMetadata { onLook(url); throw LinkRefused() }
+        }
+        let looked = expectation(description: "looked")
+        _ = await ExtractionPipeline(fetcher: Looking { XCTAssertNil($0.fragment); looked.fulfill() }).read(ShareInput(url: link))
+        await fulfillment(of: [looked], timeout: 1)
         XCTAssertEqual(SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: link)).url?.fragment, nil)
         for text in ["https://example.com/a#part", "Buy yarn. Then knit", "https://www.instagram.com/p/ABC/"] { XCTAssertEqual(SharedInvite.withoutSecrets(text), text) }
         XCTAssertEqual(SharedContent(ParsedItem(category: .idea, title: "A", platform: .web, sourceURL: URL(string: "https://example.com/a#part"))).url?.fragment, "part")
