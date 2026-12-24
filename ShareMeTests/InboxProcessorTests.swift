@@ -584,6 +584,35 @@ final class InboxProcessorTests: XCTestCase {
         await ImageStore.shared.remove(entry.id)
     }
 
+    func testALinkFoundAfterThePictureWasImportedIsKept() async throws {
+        for text in ["Try these", nil] {
+            let library = try TestLibrary()
+            library.web.page = Sample.recipePage
+            var entry = InboxEntry(input: ShareInput(), hasPicture: true)
+            try library.inbox.save(entry, picture: XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo())))
+            library.processor.drain(into: library.context)
+            await library.settle()
+            // The share sheet only keeps the page's picture when there's a link. This one is in the library by now.
+            (entry.input, entry.hasPicture) = (ShareInput(url: link, text: text), false)
+            try library.inbox.save(entry)
+            library.processor.drain(into: library.context)
+            await library.settle()
+            let item = try library.onlyItem()
+            XCTAssertEqual(item.sourceURL, link)
+            XCTAssertEqual(item.details.recipe?.ingredients, ["1 cup flour", "2 lemons"])
+            XCTAssertTrue(item.hasOwnPicture)
+            XCTAssertTrue(library.inbox.isEmpty)
+
+            // Only the first link counts.
+            entry.input.url = URL(string: "https://example.com/other")
+            try library.inbox.save(entry)
+            library.processor.drain(into: library.context)
+            await library.settle()
+            XCTAssertEqual(try library.onlyItem().sourceURL, link)
+            await ImageStore.shared.remove(entry.id)
+        }
+    }
+
     func testPicturesCanBeSearched() async throws {
         let store = ImageStore(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let library = try TestLibrary(pictures: store)
