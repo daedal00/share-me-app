@@ -57,14 +57,14 @@ const (
 
 // Replies are short: they arrive in the middle of someone's scrolling.
 const (
-	replyLinked  = "Connected. Send any reel or post here and it’ll be waiting in ShareMe. If this wasn’t you, send “disconnect”."
-	replySaved   = "Got it, and it’s kept for 30 days. To see it in ShareMe, open the app, go to Settings, tap Connect Instagram and enter this code: "
-	replyCode    = "Your ShareMe code is "
-	replyCare    = "\n\nIt works for up to 15 minutes. Only enter it in your own ShareMe app, and never give it to anyone."
-	replyAlready = "You’re already connected. To use a different ShareMe app, send “disconnect” first."
+	replyLinked  = "Connected. Send any reel or post here and it’ll be waiting in Olmi. If this wasn’t you, send “disconnect”."
+	replySaved   = "Got it, and it’s kept for 30 days. To see it in Olmi, open the app, go to Settings, tap Connect Instagram and enter this code: "
+	replyCode    = "Your Olmi code is "
+	replyCare    = "\n\nIt works for up to 15 minutes. Only enter it in your own Olmi app, and never give it to anyone."
+	replyAlready = "You’re already connected. To use a different Olmi app, send “disconnect” first."
 	replyGone    = "Disconnected. Anything still waiting was deleted. Send “connect” to start again."
-	replyHelp    = "Send a reel, a post or a link and it’ll be saved to ShareMe."
-	replyFull    = "Your ShareMe inbox is full. Open the app to collect what’s waiting, then send this again."
+	replyHelp    = "Send a reel, a post or a link and it’ll be saved to Olmi."
+	replyFull    = "Your Olmi inbox is full. Open the app to collect what’s waiting, then send this again."
 )
 
 // Webhook handles Meta's calls. Every delivery must carry a signature made with the app secret.
@@ -127,9 +127,25 @@ type message struct {
 type attachment struct {
 	Type    string `json:"type"`
 	Payload struct {
-		URL   string `json:"url"`
-		Title string `json:"title"` // the post's caption
+		URL    string `json:"url"`
+		Title  string `json:"title"` // the post's caption
+		ReelID reelID `json:"reel_video_id"`
 	} `json:"payload"`
+}
+
+// reelID is Instagram's number for a reel. It says which reel this is when no link came with it, but it isn't the
+// code in a reel's address, and Meta gives no way to get from one to the other, so no link is made from it.
+type reelID string
+
+var digits = regexp.MustCompile(`^[0-9]{1,32}$`)
+
+// UnmarshalJSON takes it as text or as a number, and ignores anything else rather than refuse the delivery.
+func (id *reelID) UnmarshalJSON(raw []byte) error {
+	*id = ""
+	if text := strings.Trim(string(raw), `"`); digits.MatchString(text) {
+		*id = reelID(text)
+	}
+	return nil
 }
 
 // Receive stores what was sent before answering, so a crash means Meta tries again, not a lost post.
@@ -197,7 +213,7 @@ func (h *Webhook) handle(e event) error {
 
 	saved := 0
 	for i, a := range m.Attachments[:min(len(m.Attachments), maxPosts)] {
-		entry, ok := h.entry(m.MID, i, e.Timestamp, a.Payload.URL, a.Payload.Title, a.Type)
+		entry, ok := h.entry(m.MID, i, e.Timestamp, a.Payload.URL, a.Payload.Title, a.Type, string(a.Payload.ReelID))
 		if !ok {
 			continue
 		}
@@ -226,7 +242,7 @@ func (h *Webhook) handle(e event) error {
 		return nil
 	}
 	if link := webLink.FindString(text); link != "" && saved == 0 {
-		entry, ok := h.entry(m.MID, 0, e.Timestamp, link, strings.TrimSpace(strings.Replace(text, link, "", 1)), "link")
+		entry, ok := h.entry(m.MID, 0, e.Timestamp, link, strings.TrimSpace(strings.Replace(text, link, "", 1)), "link", "")
 		if !ok { // an address of a picture or video file, and nothing else
 			h.once("help", from, replyHelp)
 			return nil
@@ -264,8 +280,9 @@ func (h *Webhook) save(from string, entry store.InboxEntry) (done bool, err erro
 var webLink = regexp.MustCompile(`https?://[^\s<>"]+`)
 
 // entry turns a shared post into something to save. A photo or video that isn't a post has no
-// caption to read, so it's refused rather than saved as an empty item.
-func (h *Webhook) entry(mid string, index int, sent int64, link, caption, kind string) (store.InboxEntry, bool) {
+// caption to read, so it's refused rather than saved as an empty item. A reel with an id is kept even with nothing
+// else: it's still in the person's chat, and the app says so.
+func (h *Webhook) entry(mid string, index int, sent int64, link, caption, kind, reel string) (store.InboxEntry, bool) {
 	switch kind {
 	case "ig_reel", "reel", "ig_post", "post", "share", "link":
 	default:
@@ -275,18 +292,19 @@ func (h *Webhook) entry(mid string, index int, sent int64, link, caption, kind s
 	if !isPublicLink(link) {
 		link = ""
 	}
-	if link == "" && caption == "" {
+	if link == "" && caption == "" && reel == "" {
 		return store.InboxEntry{}, false
 	}
 	at := time.UnixMilli(sent)
 	if sent == 0 || at.After(h.now().Add(time.Minute)) {
 		at = h.now()
 	}
-	return store.InboxEntry{ID: entryID(mid, index), CreatedAt: at.UTC(), URL: link, Text: caption}, true
+	return store.InboxEntry{ID: entryID(mid, index), CreatedAt: at.UTC(), URL: link, Text: caption, ReelID: reel}, true
 }
 
 // isPublicLink rejects the temporary media-file addresses Instagram sometimes gives in place of the
-// post's own link. They stop working within days, so the caption is kept without them.
+// post's own link. They stop working within days and lead to the file, not the post, so they're neither kept nor
+// opened: the caption and the reel's id are saved without them.
 func isPublicLink(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || len(raw) > 2000 {

@@ -62,7 +62,7 @@ final class HonestReadingTests: XCTestCase {
                      "https://www.pinterest.com/pin/1/", "https://youtu.be/abc", "https://food.example/orzo"] {
             _ = await read(link, ["https://": .init(body: "<title>Hi</title>")])
             XCTAssertFalse(FakeWeb.requests.isEmpty)
-            for request in FakeWeb.requests { XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), "ShareMe/1.0", link) }
+            for request in FakeWeb.requests { XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), "Olmi/1.0", link) }
         }
     }
 

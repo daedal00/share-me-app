@@ -1,0 +1,195 @@
+import SwiftUI
+import ShareMeKit
+
+@MainActor
+extension ItemCollection {
+    /// The one to put first on Home: the next with a date that's near and something in it.
+    static func leading(_ collections: [ItemCollection], without deleted: UUID?) -> ItemCollection? {
+        collections
+            .filter { collection in
+                guard let date = collection.date, !collection.saves(without: deleted).isEmpty else { return false }
+                return CollectionDay.isNear(date, view: collection.style.view, restingUntil: collection.restingUntil, now: AppConfig.now)
+            }
+            .min { ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }
+    }
+
+    /// "Not Now": back on the morning of the day.
+    func rest() {
+        guard let date else { return }
+        withAnimation(.snappy) { restingUntil = CollectionDay.rest(until: date, now: AppConfig.now) }
+    }
+}
+
+/// The top of Home when a collection's day is near.
+struct CollectionHero: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let collection: ItemCollection
+    let saves: [Item]
+    let screen: Viewport
+    @Binding var look: HeroLook?
+    let onOpen: (CollectionOpening) -> Void
+
+    var body: some View {
+        let size = HeroSize.home(screen.height, largeText: typeSize.isAccessibilitySize)
+        Group {
+            if let cover = saves.first(where: { $0.imageURLString != nil }) {
+                SavedHero(item: cover, size: size, topInset: screen.topInset, onLook: { look = $0 }) { words($0, size) }
+                    .id(cover.id)
+            } else {
+                let paper = HeroLook.paper(collection.style.view.paper)
+                HeroView(look: paper, picture: nil, size: size, topInset: screen.topInset) { words(paper, size) }
+                    .onAppear { look = paper }
+            }
+        }
+        .overlay(alignment: .topLeading) { headline }
+        .contentShape(.rect)
+        // The words are the button for VoiceOver. This is for a tap anywhere else on the picture.
+        .onTapGesture { onOpen(.page) }
+    }
+
+    /// Where Home says what the picks are for.
+    private var headline: some View {
+        Text(collection.dateText ?? "")
+            .font(.display(.title))
+            .foregroundStyle(look?.ink ?? .white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .accessibilityIdentifier("collectionDay")
+            .accessibilityAddTraits(.isHeader)
+            .accessibilitySortPriority(1)
+            .frame(height: 44)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .padding(.leading, Metrics.margin)
+            .padding(.trailing, 76)
+            .padding(.top, max(screen.topInset - 44, 0))
+            .allowsHitTesting(false)
+    }
+
+    private func words(_ look: HeroLook, _ size: HeroSize) -> some View {
+        ClearOfBar(top: size.contentStart(look, topInset: screen.topInset), screen: screen) {
+            Button { onOpen(.page) } label: {
+                VStack(alignment: .leading, spacing: 12) {
+                    NameText(text: collection.title, size: 66, line: 60, tracking: -1.5, maxLines: 3, minimumScale: 0.6, ink: UIColor(hex: look.inkHex))
+                    Text(collection.summary(of: saves)).font(.callout.weight(.medium))
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(FadeStyle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(collection.title)
+            .accessibilityValue(collection.summary(of: saves))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onOpen(.page) }
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            ActionRow {
+                Button(action) { onOpen(collection.style.view == .looks ? .looks : .page) }
+                    .buttonStyle(ActionButtonStyle(kind: .onHero(look), height: 56))
+                    .accessibilityIdentifier("openLeadingCollection")
+                Button("Not Now") { collection.rest() }
+                    .buttonStyle(ActionButtonStyle(kind: .onHeroQuiet(look), fills: false, height: 56))
+                    .accessibilityHint("Hides this until the day")
+            }
+        }
+    }
+
+    private var action: String {
+        switch collection.style.view {
+        case .looks: return "Pick a Look"
+        case .haveWant: return "See What’s Left"
+        case .map: return "Open the Map"
+        case .list: return "Open the List"
+        }
+    }
+}
+
+/// Everything someone is into, in place of tabs, which run out of room after two or three.
+struct CollectionShelf: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var width
+    let collections: [ItemCollection]
+    let deleted: UUID?
+    let onStart: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !collections.isEmpty {
+                HStack(alignment: .firstTextBaseline) {
+                    SectionTitle("Your collections")
+                    Spacer()
+                    Text("\(collections.count)").font(.subheadline).foregroundStyle(Color.inkSecondary).accessibilityHidden(true)
+                }
+                let columns = LibraryRows.columns(for: typeSize, width)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Metrics.columnGap, alignment: .top), count: columns), alignment: .leading, spacing: 20) {
+                    ForEach(collections) { CollectionCard(collection: $0, saves: $0.saves(without: deleted)) }
+                }
+            }
+            Button(action: onStart) { OptionLabel(text: "Start a Collection", symbol: "plus", leadsOn: false) }
+                .buttonStyle(.option)
+                .accessibilityIdentifier("startCollection")
+        }
+        .padding(.horizontal, Metrics.margin)
+    }
+}
+
+struct CollectionCard: View {
+    let collection: ItemCollection
+    let saves: [Item]
+
+    var body: some View {
+        NavigationLink(value: Route.collection(collection, .page)) {
+            VStack(alignment: .leading, spacing: 1) {
+                Color.panel
+                    .frame(height: 171)
+                    .overlay { CollectionCover(collection: collection, saves: saves) }
+                    .clipShape(.rect(cornerRadius: Metrics.coverRadius, style: .continuous))
+                    .padding(.bottom, 8)
+                Text(collection.name).font(.callout.weight(.semibold)).foregroundStyle(Color.ink).lineLimit(2)
+                Text(facts).font(.subheadline).foregroundStyle(Color.inkSecondary).lineLimit(2)
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressScaleStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Collection: \(collection.name)")
+        .accessibilityValue(facts)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var facts: String { [collection.summary(of: saves), collection.date.flatMap(coming)].compactMap { $0 }.joined(separator: ", ") }
+
+    private func coming(_ date: Date) -> String? {
+        date >= Calendar.current.startOfDay(for: AppConfig.now) ? CollectionDay.phrase(date, hasTime: false, now: AppConfig.now) : nil
+    }
+}
+
+/// Four of its pictures, one, its first place on a map, or its color.
+private struct CollectionCover: View {
+    let collection: ItemCollection
+    let saves: [Item]
+
+    var body: some View {
+        let pictures = saves.filter { $0.imageURLString != nil }
+        if collection.style.view == .map, let place = saves.first(where: { $0.digest.details.place?.latitude != nil }), let latitude = place.digest.details.place?.latitude,
+           let longitude = place.digest.details.place?.longitude {
+            MapCover(id: place.id, pin: place.digest.glance.pin, latitude: latitude, longitude: longitude) { FilledCover(item: place) }
+        } else if pictures.count >= 4 {
+            VStack(spacing: 2) {
+                HStack(spacing: 2) { tile(pictures[0]); tile(pictures[1]) }
+                HStack(spacing: 2) { tile(pictures[2]); tile(pictures[3]) }
+            }
+        } else if let first = pictures.first ?? saves.first {
+            FilledCover(item: first)
+        } else {
+            let paper = collection.style.view.paper
+            Color(hex: paper.color).overlay {
+                Image(systemName: collection.style.view.symbolName).font(.system(size: 30, weight: .semibold)).foregroundStyle(Color(hex: paper.ink))
+            }
+        }
+    }
+
+    private func tile(_ item: Item) -> some View { Color.panel.overlay { SmallCover(item: item) }.clipped() }
+}

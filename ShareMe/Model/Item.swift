@@ -23,6 +23,8 @@ final class Item {
     /// The address of the post's picture, or `ownPicture`.
     var imageURLString: String?
     var sourceURLString: String?
+    /// Instagram's number for a reel that was sent there. It isn't part of the reel's address, so it can't be made into a link.
+    var reelID: String?
     var author: String?
     var rawText: String = ""
     var note: String?
@@ -134,6 +136,16 @@ final class Item {
         titleIsEdited = true
     }
 
+    /// A picture that came without words, and hasn't been given a name.
+    var isUnnamed: Bool { imageURLString != nil && !titleIsEdited && title == InboxEntry.pictureTitle }
+
+    func file(in collection: ItemCollection) {
+        guard collections?.contains(where: { $0.id == collection.id }) != true else { return }
+        collections = (collections ?? []) + [collection]
+    }
+
+    func takeOut(of collection: ItemCollection) { collections?.removeAll { $0.id == collection.id } }
+
     /// Saves a recipe the person wrote. An empty one gives the recipe back to the app to fill in.
     func saveRecipe(_ recipe: RecipeDetails) {
         // Check marks are stored by position.
@@ -173,6 +185,7 @@ final class Item {
         }
     }
 
+    /// For the moment before `LibrarySearch` is ready.
     var searchableText: String {
         [title, summary ?? "", note ?? "", author ?? "", rawText, subtitle].joined(separator: " ")
     }

@@ -88,6 +88,53 @@ enum AppConfig {
         set { sharedDefaults.set(newValue, forKey: "weeklyReminder") }
     }
 
+    // MARK: Daily Pick
+
+    /// UI tests start over each time.
+    static let perInstall: UserDefaults = {
+        let name = "defaults-in-tests"
+        guard isUITesting, let test = UserDefaults(suiteName: name) else { return sharedDefaults }
+        test.removePersistentDomain(forName: name)
+        return test
+    }()
+
+    static var dailyPick: Bool {
+        get { perInstall.bool(forKey: "dailyPick") }
+        set { perInstall.set(newValue, forKey: "dailyPick") }
+    }
+
+    /// Minutes from midnight.
+    static var dailyPickTime: Int {
+        get { perInstall.object(forKey: "dailyPickTime") as? Int ?? DailyPick.usualTime }
+        set { perInstall.set(newValue, forKey: "dailyPickTime") }
+    }
+
+    /// It's offered once. UI tests that aren't about it don't want it on top of what they're doing.
+    static var dailyPickAsked: Bool {
+        get { perInstall.bool(forKey: "dailyPickAsked") || (isUITesting && !hasArgument("-askDailyPick")) }
+        set { perInstall.set(newValue, forKey: "dailyPickAsked") }
+    }
+
+    /// What came lately and what's scheduled, so nothing comes twice.
+    static var dailyOffers: [DailyPick.Offer] {
+        get { perInstall.data(forKey: "dailyOffers").flatMap { try? JSONDecoder().decode([DailyPick.Offer].self, from: $0) } ?? [] }
+        set { perInstall.set(try? JSONEncoder().encode(newValue), forKey: "dailyOffers") }
+    }
+
+    /// When the weekly reminder comes, and came today.
+    static var weeklyDue: [Date] {
+        get { perInstall.array(forKey: "weeklyDue") as? [Date] ?? [] }
+        set { perInstall.set(newValue, forKey: "weeklyDue") }
+    }
+
+    /// When collections have a reminder, and had one today. The Daily Pick leaves those days alone.
+    static var remindersDue: [Date] {
+        get { perInstall.array(forKey: "remindersDue") as? [Date] ?? [] }
+        set { perInstall.set(newValue, forKey: "remindersDue") }
+    }
+
+    // MARK: Interests
+
     /// What people said they save, in the order the library should show it.
     static var interests: [ItemCategory] {
         get { (sharedDefaults.stringArray(forKey: "interests") ?? []).compactMap(ItemCategory.init(rawValue:)) }
@@ -101,30 +148,22 @@ enum AppConfig {
 
     // MARK: Selling
 
-    /// UI tests start over each time.
-    private static let selling: UserDefaults = {
-        let name = "selling-in-tests"
-        guard isUITesting, let test = UserDefaults(suiteName: name) else { return sharedDefaults }
-        test.removePersistentDomain(forName: name)
-        return test
-    }()
-
     /// How many posts have been saved on this phone, deleted ones too, but not the sample recipe.
     static var savesMade: Int {
-        get { selling.integer(forKey: "savesMade") }
-        set { selling.set(newValue, forKey: "savesMade") }
+        get { perInstall.integer(forKey: "savesMade") }
+        set { perInstall.set(newValue, forKey: "savesMade") }
     }
 
     /// The sales screen came up by itself, which it does once.
     static var salesScreenShown: Bool {
-        get { selling.bool(forKey: "salesScreenShown") }
-        set { selling.set(newValue, forKey: "salesScreenShown") }
+        get { perInstall.bool(forKey: "salesScreenShown") }
+        set { perInstall.set(newValue, forKey: "salesScreenShown") }
     }
 
     /// The welcome price is offered once per install, as it says on the screen.
     static var welcomeOfferShown: Bool {
-        get { selling.bool(forKey: "welcomeOfferShown") }
-        set { selling.set(newValue, forKey: "welcomeOfferShown") }
+        get { perInstall.bool(forKey: "welcomeOfferShown") }
+        set { perInstall.set(newValue, forKey: "welcomeOfferShown") }
     }
 
     private static func info(_ key: String) -> String? {

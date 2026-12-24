@@ -20,7 +20,7 @@ public enum ReadQuality: Equatable, Sendable {
     /// The site didn't pass on the words, so the person is the only one who can: by pasting the caption or
     /// choosing a screenshot of it.
     public static func needsCaption(_ item: ParsedItem) -> Bool {
-        guard item.sourceURL != nil else { return false }
+        guard item.sourceURL != nil || item.platform != .text else { return false }
         if TextTools.trimmed(item.rawText).isEmpty { return item.category == .idea || !hasEssentials(item) }
         return assess(item) == .nothingToRead
     }

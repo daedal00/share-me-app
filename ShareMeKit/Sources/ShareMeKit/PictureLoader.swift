@@ -46,7 +46,7 @@ public enum PictureLoader {
 #if canImport(ImageIO)
 extension PictureLoader {
     /// Larger than a downloaded picture, because there's no post to go back to. Text in a screenshot stays readable.
-    static let ownPixels = 1600
+    public static let ownPixels = 1600
     static let maximumOwnBytes = 60_000_000
 
     /// A new, smaller picture with nothing from the original but what it shows: where and when it was taken, and with

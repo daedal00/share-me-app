@@ -20,7 +20,7 @@ public enum ProductParser {
     }
 
     private static let storeNames: [String: String] = [
-        "amazon": "Amazon", "amzn": "Amazon", "a.co": "Amazon", "etsy": "Etsy", "target": "Target", "walmart": "Walmart",
+        "amazon": "Amazon", "amzn": "Amazon", "etsy": "Etsy", "target": "Target", "walmart": "Walmart",
         "bestbuy": "Best Buy", "ebay": "eBay", "ikea": "IKEA", "apple": "Apple", "nike": "Nike", "zara": "Zara",
         "uniqlo": "Uniqlo", "sephora": "Sephora", "ulta": "Ulta", "costco": "Costco", "traderjoes": "Trader Joe's",
         "shopltk": "LTK", "liketk": "LTK", "wayfair": "Wayfair", "anthropologie": "Anthropologie",
@@ -44,10 +44,14 @@ public enum ProductParser {
         guard let host = url?.host?.lowercased() else { return nil }
         let platform = SourcePlatform.detect(from: url)
         guard platform == .web else { return nil }
-        for (key, name) in storeNames where host.contains(key) { return name }
+        if host == "a.co" { return "Amazon" }
         let parts = host.split(separator: ".")
+        // Whole parts: zara.com has "a.co" in it, and pineapple.com "apple".
+        for part in parts { if let name = storeNames[String(part)] { return name } }
         guard parts.count >= 2 else { return nil }
-        return String(parts[parts.count - 2]).capitalized
+        // In "fernandfold.co.uk", the shop's name is one further from the end.
+        let isShared = parts.count > 2 && parts[parts.count - 1].count == 2 && ["co", "com", "org", "net", "or", "ne", "gob", "gov"].contains(parts[parts.count - 2])
+        return String(parts[parts.count - (isShared ? 3 : 2)]).capitalized
     }
 
     private static func storeFromText(_ text: String) -> String? {

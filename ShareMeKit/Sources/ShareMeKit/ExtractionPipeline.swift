@@ -104,7 +104,7 @@ public struct ExtractionPipeline: Sendable {
 
         let classificationText = [caption, metadata?.siteName ?? ""].joined(separator: "\n")
         let category = categoryOverride
-            ?? Classifier.classify(text: classificationText, url: url, structured: metadata?.structured)
+            ?? Classifier.classify(text: classificationText, url: url, structured: metadata?.structured, isForSale: metadata?.isForSale == true)
 
         var details = ItemDetails()
         switch category {

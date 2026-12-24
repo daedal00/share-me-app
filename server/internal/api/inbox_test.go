@@ -50,10 +50,13 @@ func TestInboxOverHTTP(t *testing.T) {
 	if status != 200 || link["username"] != "shareme" {
 		t.Fatalf("connection = %d %v", status, link)
 	}
-	_, _ = db.Enqueue("ig", store.InboxEntry{ID: "A", CreatedAt: time.Now(), URL: "https://www.instagram.com/reel/x/"})
+	_, _ = db.Enqueue("ig", store.InboxEntry{ID: "A", CreatedAt: time.Now(), URL: "https://www.instagram.com/reel/x/", ReelID: "17900000000000001"})
 	_, inbox := call("GET", "/v1/inbox", "", "app-1")
 	if inbox["connected"] != true || len(inbox["entries"].([]any)) != 1 {
 		t.Fatalf("inbox = %v", inbox)
+	}
+	if entry := inbox["entries"].([]any)[0].(map[string]any); entry["reelId"] != "17900000000000001" {
+		t.Errorf("entry = %v", entry)
 	}
 	if status, _ := call("POST", "/v1/inbox/collected", `{"ids":["A"]}`, "app-1"); status != 204 {
 		t.Errorf("collected = %d", status)

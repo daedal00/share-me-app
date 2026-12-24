@@ -1,4 +1,5 @@
 import SwiftData
+import UIKit
 import XCTest
 import ShareMeKit
 @testable import ShareMe
@@ -74,6 +75,28 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(item.createdAt, second.createdAt)
         XCTAssertEqual(item.firstSavedAt, first.createdAt, "never changes")
         XCTAssertEqual(item.note, "for Ana")
+    }
+
+    func testReelSentWithoutItsLinkIsKeptAndRecognizedLater() async throws {
+        let library = try TestLibrary()
+        try library.inbox.save(InboxEntry(input: ShareInput(), platform: .instagram, reelID: "17900000000000001"))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.title, "Reel from Instagram")
+        XCTAssertTrue(item.isLinkOnly)
+        XCTAssertTrue(item.lacksLink)
+        XCTAssertNil(item.sourceURL, "a link can’t be made from the number")
+
+        let link = URL(string: "https://www.instagram.com/reel/C4orzo/")!
+        try library.inbox.save(InboxEntry(input: ShareInput(url: link, text: "Lemon orzo"), reelID: "17900000000000001"))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let same = try library.onlyItem()
+        XCTAssertEqual(same.id, item.id)
+        XCTAssertEqual(same.sourceURL, link)
+        XCTAssertFalse(same.lacksLink)
+        XCTAssertEqual(same.rawText, "Lemon orzo")
     }
 
     func testShareSheetFinishingAfterTheImportStillCounts() async throws {
@@ -325,6 +348,161 @@ final class InboxProcessorTests: XCTestCase {
         await library.settle()
     }
 
+    // MARK: Collections
+
+    func testSeveralPicturesAreEachASaveOfTheirOwn() async throws {
+        let library = try TestLibrary()
+        let nails = ItemCollection(name: "Nails", style: CollectionStyle(.looks, .tried))
+        library.context.insert(nails)
+        let adding = PictureImport(defaults: try emptyDefaults())
+        let photos = [Sample.photo(width: 600, height: 400), nil, Sample.photo(width: 400, height: 600)]
+        // The one in the middle can't be opened.
+        await adding.add(photos, to: nails, with: library.processor, in: library.context) { $0 }
+        XCTAssertEqual(adding.status(of: nails)?.outcome, AddedPictures(added: 2, unopened: 1))
+        XCTAssertEqual(adding.status(of: nails)?.isRunning, false)
+        // Chosen again, together with a new one.
+        await adding.add([photos[0], photos[2], Sample.photo(width: 500, height: 500)], to: nails, with: library.processor, in: library.context) { $0 }
+        XCTAssertEqual(adding.status(of: nails)?.outcome, AddedPictures(added: 1, repeated: 2))
+        await library.settle()
+        let items = try library.items()
+        XCTAssertEqual(items.count, 3)
+        for item in items {
+            XCTAssertTrue(item.hasOwnPicture)
+            XCTAssertTrue(item.isUnnamed)
+            XCTAssertEqual(item.collections?.map(\.name), ["Nails"])
+            let isThere = await hasFile(item.id)
+            XCTAssertTrue(isThere)
+            await ImageStore.shared.remove(item.id)
+        }
+    }
+
+    func testAddingWaitsWhileThePhoneIsLocked() async throws {
+        let library = try TestLibrary()
+        let nails = ItemCollection(name: "Nails")
+        library.context.insert(nails)
+        var isLocked = false, loads = 0
+        let adding = PictureImport(defaults: try emptyDefaults(), lock: PhoneLock { isLocked })
+        let task = Task {
+            await adding.add([300, 400], to: nails, with: library.processor, in: library.context) { width -> Data? in
+                loads += 1
+                // Locked while the second one is on its way, which then can't be opened.
+                if loads == 2 { isLocked = true }
+                return isLocked ? nil : Sample.photo(width: width, height: 200)
+            }
+        }
+        for _ in 0..<500 where !isLocked { try? await Task.sleep(for: .milliseconds(10)) }
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(adding.status(of: nails)?.outcome, AddedPictures(added: 1), "it isn't given up")
+        XCTAssertEqual(adding.status(of: nails)?.isRunning, true)
+        isLocked = false
+        await task.value
+        XCTAssertEqual(adding.status(of: nails)?.outcome, AddedPictures(added: 2))
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
+    func testPicturesTheAppWasClosedOnAreReported() async throws {
+        let library = try TestLibrary()
+        let defaults = try emptyDefaults()
+        let nails = ItemCollection(name: "Nails")
+        library.context.insert(nails)
+        var left: [Int?] = []
+        let adding = PictureImport(defaults: defaults)
+        await adding.add([600, 500, 400], to: nails, with: library.processor, in: library.context) { width in
+            // What the next launch would find if the app was closed here.
+            left.append(PictureImport(defaults: defaults).interrupted[nails.id])
+            return Sample.photo(width: width, height: 300)
+        }
+        XCTAssertEqual(left, [3, 2, 1])
+        XCTAssertTrue(PictureImport(defaults: defaults).interrupted.isEmpty)
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
+    func testPictureOnAFullPhoneComesBackToItsCollection() async throws {
+        let library = try TestLibrary()
+        let nails = ItemCollection(name: "Nails")
+        library.context.insert(nails)
+        XCTAssertTrue(library.saver.save(library.context))
+        library.disk.isFull = true
+        let item = try XCTUnwrap(library.processor.add(Sample.photo(width: 60, height: 40), to: nails, into: library.context))
+        XCTAssertEqual(library.inbox.entries().first?.collectionID, nails.id)
+        await library.settle()
+        await ImageStore.shared.remove(item.id)
+
+        // The next launch has the inbox, and a library without the picture.
+        let next = try TestLibrary()
+        let sameNails = ItemCollection(name: "Nails")
+        sameNails.id = nails.id
+        next.context.insert(sameNails)
+        for entry in library.inbox.entries() { try next.inbox.save(entry, picture: try library.inbox.picture(for: entry)) }
+        next.processor.drain(into: next.context)
+        await next.settle()
+        XCTAssertEqual(try next.onlyItem().collections?.map(\.id), [nails.id])
+        await ImageStore.shared.remove(item.id)
+    }
+
+    func testPictureThatCannotBeStoredAnywhereIsNotCounted() async throws {
+        let library = try TestLibrary()
+        let nails = ItemCollection(name: "Nails")
+        library.context.insert(nails)
+        XCTAssertTrue(library.saver.save(library.context))
+        library.disk.isFull = true
+        // A file where the inbox's folder should be: nothing can be written there.
+        try? FileManager.default.removeItem(at: library.inbox.directory)
+        try Data().write(to: library.inbox.directory)
+        let adding = PictureImport(defaults: try emptyDefaults())
+        await adding.add([Sample.photo(width: 60, height: 40)], to: nails, with: library.processor, in: library.context) { $0 }
+        XCTAssertEqual(adding.status(of: nails)?.outcome, AddedPictures(unstored: 1))
+        XCTAssertEqual(try library.items().count, 0)
+    }
+
+    func testWantListIsAPictureOfWhatIsMissing() async throws {
+        let library = try TestLibrary()
+        let cards = ItemCollection(name: "Photocards", style: CollectionStyle(.haveWant, .have))
+        library.context.insert(cards)
+        for width in [60, 80, 100, 120] { XCTAssertNotNil(library.processor.add(Sample.photo(width: width, height: 90), to: cards, into: library.context)) }
+        await library.settle()
+        let items = try library.items()
+        items[0].isDone = true
+        items[1].rename(to: "Yuna")
+        let list = WantList(cards, saves: items)
+        XCTAssertEqual(list.wants.count, 3)
+        XCTAssertEqual(list.text, "Photocards, still looking for:\n• Yuna\n• 2 more, in the picture")
+        let drawn = try await list.drawn()
+        let picture = try XCTUnwrap(UIImage(data: drawn))
+        XCTAssertEqual(picture.size.width * picture.scale, 1164)
+        XCTAssertGreaterThan(picture.size.height * picture.scale, 700)
+        for item in items { await ImageStore.shared.remove(item.id) }
+    }
+
+    private func emptyDefaults() throws -> UserDefaults { try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)) }
+
+    func testPictureWithALinkInItStaysAPicture() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let trip = ItemCollection(name: "Trip")
+        library.context.insert(trip)
+        for width in [60, 80] {
+            let item = try XCTUnwrap(library.processor.add(Sample.photo(width: width, height: 40), to: trip, into: library.context))
+            library.processor.addCaption("Lemon bars \(link.absoluteString)", to: item, in: library.context)
+        }
+        await library.settle()
+        XCTAssertEqual(try library.items().filter(\.hasOwnPicture).count, 2)
+        XCTAssertEqual(trip.items?.count, 2)
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
+    func testLinkAddedAgainFromACollectionIsFiledThere() async throws {
+        let library = try TestLibrary()
+        library.processor.add(ShareInput(url: link), into: library.context)
+        let baking = ItemCollection(name: "Baking")
+        library.context.insert(baking)
+        library.processor.add(ShareInput(url: link), to: baking, into: library.context)
+        await library.settle()
+        XCTAssertEqual(try library.onlyItem().collections?.map(\.name), ["Baking"])
+    }
+
     // MARK: Pictures
 
     private func hasFile(_ id: UUID) async -> Bool { await ImageStore.shared.picture(for: id, from: nil) != nil }
@@ -404,6 +582,74 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertTrue(item.hasOwnPicture)
         XCTAssertTrue(library.inbox.isEmpty)
         await ImageStore.shared.remove(entry.id)
+    }
+
+    func testPicturesCanBeSearched() async throws {
+        let store = ImageStore(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let library = try TestLibrary(pictures: store)
+        let item = Item(title: "Picture"), other = Item(title: "Lemon bars", note: "for Ana")
+        library.context.insert(item)
+        library.context.insert(other)
+        try store.keep(Sample.photo(width: 300, height: 200), for: item.id)
+        XCTAssertEqual(store.unread(), [item.id])
+        // The simulator may not see things, but it can always tell colors.
+        let words = await store.readWords(of: item.id)
+        XCTAssertEqual(words?.colors, ["red"], "the system's pink is nearly red")
+        let again = await store.readWords(of: item.id)
+        XCTAssertNil(again, "once is enough")
+
+        let search = LibrarySearch(pictures: store)
+        XCTAssertEqual(search.results(for: "lemon", in: [item, other]).map(\.id), [other.id], "before it's ready")
+        await search.refresh([item, other])
+        XCTAssertEqual(search.results(for: "lemmon bar", in: [item, other]).map(\.id), [other.id])
+        XCTAssertEqual(search.results(for: "", in: [item, other]).count, 2)
+        other.title = "Plum tart"
+        await search.refresh([item, other])
+        XCTAssertEqual(search.results(for: "plum", in: [item, other]).map(\.id), [other.id])
+        XCTAssertEqual(search.results(for: "plum", in: [item]).count, 0, "deleted since")
+
+        // What's in a collection is only compared with the rest of it.
+        let nails = ItemCollection(name: "Nails for June")
+        library.context.insert(nails)
+        item.note = "wild flowers"
+        item.file(in: nails)
+        let better = Item(title: "Beach flowers")
+        library.context.insert(better)
+        await search.refresh([item, other, better])
+        XCTAssertEqual(search.results(for: "nails june", in: [item, other, better]).map(\.id), [item.id])
+        XCTAssertEqual(search.results(for: "beach flowers", in: [item, other, better]).first?.id, better.id)
+        XCTAssertEqual(search.results(for: "beach flowers", in: [item]).map(\.id), [item.id])
+
+        await store.remove(item.id)
+        XCTAssertTrue(store.words(for: [item.id]).isEmpty)
+        XCTAssertEqual(store.unread(), [])
+    }
+
+    /// As while the phone is locked: it's there, but it can't be read, or what's found can't be written.
+    func testPictureThatCantBeReadNowIsStillToBeRead() async throws {
+        let files = FileManager.default, folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: folder) }
+        let store = ImageStore(folder: folder), id = UUID()
+        let picture = folder.appendingPathComponent("\(id.uuidString).jpg")
+        try store.keep(Sample.photo(width: 300, height: 200), for: id)
+        try files.setAttributes([.posixPermissions: 0], ofItemAtPath: picture.path)
+        var words = await store.readWords(of: id)
+        XCTAssertNil(words)
+        XCTAssertEqual(store.unread(), [id])
+
+        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: picture.path)
+        try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        _ = await store.readWords(of: id)
+        XCTAssertEqual(store.unread(), [id])
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+
+        let stopped = Task { () -> PictureWords? in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await store.readWords(of: id)
+        }
+        words = await stopped.value
+        XCTAssertNil(words)
+        XCTAssertEqual(store.unread(), [id])
     }
 
     func testPictureThatIsGoneStillSavesTheNote() async throws {

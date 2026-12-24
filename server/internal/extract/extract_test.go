@@ -131,7 +131,7 @@ func TestEveryRequestUsesOneHonestName(t *testing.T) {
 		}
 	}
 	// One request each, and one more for TikTok's oEmbed: a refusal isn't argued with.
-	if len(seen) != 1 || seen["ShareMe/1.0"] != len(links)+1 {
+	if len(seen) != 1 || seen["Olmi/1.0"] != len(links)+1 {
 		t.Errorf("user agents = %v", seen)
 	}
 }

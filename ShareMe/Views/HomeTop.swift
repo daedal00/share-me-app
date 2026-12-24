@@ -63,6 +63,12 @@ struct Today {
         }
     }
 
+    /// Something else leads Home, so what would have joins the row below.
+    mutating func makeRoom() {
+        others = hero + others
+        hero = []
+    }
+
     var othersTitle: String {
         guard let reason = others.first?.reason, others.allSatisfy({ $0.reason == reason }) else { return "Worth another look" }
         switch reason {
