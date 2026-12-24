@@ -295,6 +295,28 @@ final class ShareMeUITests: XCTestCase {
         snapshot("122-search-finds-it")
     }
 
+    /// The library search is measured on (`-messyLibrary`): captions, screenshot text and what's in pictures are all found.
+    func testTheMessyLibrary() {
+        launch("-messyLibrary", "-features", "instagramImport=off")
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 20))
+        sleep(3)
+        snapshot("123-messy-home")
+        app.buttons["searchButton"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("wifi password at the cabin")
+        XCTAssertTrue(button(beginning: "Idea: Welcome to Pine Hollow").waitForExistence(timeout: 20))
+        sleep(1)
+        snapshot("124-messy-caption-search")
+        search.buttons["Clear text"].tap()
+        // Only the pictures say it: none of these has words of its own.
+        search.typeText("flower bouquet")
+        XCTAssertTrue(button(beginning: "Idea: Picture").waitForExistence(timeout: 20))
+        sleep(1)
+        snapshot("125-messy-picture-search")
+    }
+
     /// Its own page offers the name before the longer way of filling it in, in the same words as everywhere.
     func testNamingFromItsOwnPage() {
         launch("-sampleLinks")

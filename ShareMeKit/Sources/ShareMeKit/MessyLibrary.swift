@@ -18,7 +18,7 @@ public enum MessyLibrary {
         public var drawing: String? {
             let things = picture.things.joined(separator: " ")
             let drawings = [("fingernail", "nail-red"), ("nail", "nails"), ("cake", "cookies"), ("food", "orzo"), ("sofa", "home"), ("furniture", "home"), ("tile", "home"),
-                            ("cup", "cafe"), ("flower", "cherries"), ("tree", "redwoods"), ("water", "pier"), ("sky", "coast")]
+                            ("cup", "cafe"), ("flower", "nail-daisy"), ("tree", "redwoods"), ("water", "pier"), ("sky", "coast")]
             return drawings.first { things.contains($0.0) }?.1
         }
     }

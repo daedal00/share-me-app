@@ -53,6 +53,29 @@ enum SampleData {
         try? context.save()
     }
 
+    /// The 800 messy saves search is measured on (`-messyLibrary`), some with a drawing for a picture. What the phone
+    /// would have seen in each is made up too, and kept where search looks for it. Only into an empty library.
+    @MainActor
+    static func insertMessyLibrary(into context: ModelContext) {
+        guard (try? context.fetchCount(FetchDescriptor<Item>())) == 0 else { return }
+        var collections: [String: ItemCollection] = [:]
+        for save in MessyLibrary.saves {
+            let item = Item(createdAt: AppConfig.now.addingTimeInterval(-Double(save.daysAgo) * 86_400), title: save.item.title, note: save.note)
+            item.apply(save.item)
+            // A picture that was saved has a picture, even when there's no drawing like it.
+            if let drawing = save.drawing ?? (save.item.title == InboxEntry.pictureTitle ? "motel" : nil) { item.imageURLString = "sample:\(drawing)" }
+            context.insert(item)
+            for name in save.collections {
+                let collection = collections[name] ?? ItemCollection(name: name)
+                if collections[name] == nil { context.insert(collection) }
+                collections[name] = collection
+                item.file(in: collection)
+            }
+            if save.picture != PictureWords() { ImageStore.shared.keep(save.picture, for: item.id) }
+        }
+        try? context.save()
+    }
+
     /// Thirty links that came by themselves, three days apart, so nothing says what any of them is (`-sampleLinks`).
     @MainActor
     static func insertLinks(into context: ModelContext) {
