@@ -123,7 +123,7 @@ struct ConnectInstagramView: View {
 
     private var connected: some View {
         Group {
-            PageTitle("You’re connected", "Send a post to @\(instagram.username ?? "shareme") and its link is here when you open \(AppInfo.name). Then add its text with a screenshot or a paste.")
+            PageTitle("You’re connected", "Send a post to \(instagram.username.map { "@\($0)" } ?? "our account") and its link is here when you open \(AppInfo.name). Then add its text with a screenshot or a paste.")
             VStack(spacing: 0) {
                 OptionLabel(text: "@\(instagram.username ?? "")", symbol: "checkmark", symbolColor: .done, isBold: true, leadsOn: false)
                     .frame(minHeight: 56)

@@ -75,7 +75,17 @@ struct SearchView: View {
         let results = results
         ScrollView {
             if results.isEmpty, !query.isEmpty, named.isEmpty {
-                ContentUnavailableView.search(text: query).padding(.top, 60)
+                VStack(spacing: 6) {
+                    // Still, because this comes and goes while someone types.
+                    OlmiSeal(pose: .looking, width: 128).padding(.bottom, 14)
+                    Text("No Results for “\(query)”").font(.display(.title2)).foregroundStyle(Color.ink)
+                    Text("Check the spelling, or try another word.").foregroundStyle(Color.inkSecondary)
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, Metrics.margin)
+                .padding(.top, 36)
             } else {
                 VStack(alignment: .leading, spacing: 12) { found(results) }
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -43,6 +43,7 @@
 		3CC4443FCEBC4D485FD3CD9A /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = E394FF6E5EE63082C0018180 /* PrivacyInfo.xcprivacy */; };
 		3E1B5004CC99B605A4A7521E /* Sample-card-sion.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3E5BE92D832E4F48CD1D620D /* Sample-card-sion.jpg */; };
 		40F91C2911B42438086AD2D1 /* Buttons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990FAB2ACC42C6FDC3F8EA6B /* Buttons.swift */; };
+		41060C54DFB8D349CA64CB99 /* OlmiSeal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28A2B12065DCBE132A55A713 /* OlmiSeal.swift */; };
 		427EF264EA0B485602EE30B1 /* ShareMeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2CD079954133183C14C394 /* ShareMeApp.swift */; };
 		42F86519C03FE583C97E03EF /* Sample-home.jpg in Resources */ = {isa = PBXBuildFile; fileRef = D304EFB81DB2A83F090D02C5 /* Sample-home.jpg */; };
 		447C0C49E505B6E4A44BD5CA /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E2837CA9A1C0E4204F9A940 /* ShareViewController.swift */; };
@@ -130,7 +131,6 @@
 		DFABB9AEFE516DDFF4348185 /* Sample-card-jae.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 98B48F3CFB409C6692821E4D /* Sample-card-jae.jpg */; };
 		E1902E08795D05F64C16D480 /* PictureImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = D206E83D460A50A0C5A69830 /* PictureImport.swift */; };
 		E6949F0DAD9D94B4DE2E78AE /* Sample-nail-red.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 98BE04349632309C02C345E6 /* Sample-nail-red.jpg */; };
-		EA6F384E99A41AB9DE03B430 /* AppMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 762B9C814C7E57BFDA795E87 /* AppMark.swift */; };
 		EF21F7DFA26EE84957C76F70 /* Sample-redwoods.jpg in Resources */ = {isa = PBXBuildFile; fileRef = A69A6C00DC40584CBDE214B6 /* Sample-redwoods.jpg */; };
 		F04F4E0EBC45DD438FF29E0F /* LookViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CBE2147F84BF0B7029444B2 /* LookViewer.swift */; };
 		F234116184B69F5B20AFC11A /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 521124BAF40692FD4C9BBD96 /* Theme.swift */; };
@@ -198,6 +198,7 @@
 		2262A910BDCD56B355717C8A /* MoreLikeThis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoreLikeThis.swift; sourceTree = "<group>"; };
 		24CA305B5EDDF2F02AFF43CE /* Sample-card-nari.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-card-nari.jpg"; sourceTree = "<group>"; };
 		2504C63BD827715693D7867A /* Sample-nail-tortoise.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-nail-tortoise.jpg"; sourceTree = "<group>"; };
+		28A2B12065DCBE132A55A713 /* OlmiSeal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OlmiSeal.swift; sourceTree = "<group>"; };
 		2C7EECB83B106E5656E08E68 /* Sample-coast.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-coast.jpg"; sourceTree = "<group>"; };
 		2D66894C80C0F708406E1903 /* ShareMeTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ShareMeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		2E2837CA9A1C0E4204F9A940 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
@@ -235,7 +236,6 @@
 		69C9FBCBB4F80F7974FB1AA5 /* ConnectInstagramView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectInstagramView.swift; sourceTree = "<group>"; };
 		6B0F6EF067AB3467FF9217F2 /* UndoableDelete.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UndoableDelete.swift; sourceTree = "<group>"; };
 		73E56DFBDC82603E9AEFB96F /* Sample-cookies.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-cookies.jpg"; sourceTree = "<group>"; };
-		762B9C814C7E57BFDA795E87 /* AppMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppMark.swift; sourceTree = "<group>"; };
 		76827733F85EE79E30F87D9A /* BittenShape.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BittenShape.swift; sourceTree = "<group>"; };
 		7943735495841FFA0524F5BE /* Sample-pier.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-pier.jpg"; sourceTree = "<group>"; };
 		7B4576119D5706E5555616ED /* StartCollection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartCollection.swift; sourceTree = "<group>"; };
@@ -558,7 +558,6 @@
 		E68A509116936C50AFE5A549 /* Design */ = {
 			isa = PBXGroup;
 			children = (
-				762B9C814C7E57BFDA795E87 /* AppMark.swift */,
 				76827733F85EE79E30F87D9A /* BittenShape.swift */,
 				990FAB2ACC42C6FDC3F8EA6B /* Buttons.swift */,
 				4C432D789F3E2615EDFC0385 /* ClockStyle.swift */,
@@ -567,6 +566,7 @@
 				542521A2DE96EF4055DA29AD /* Digest.swift */,
 				1D9732DE0BBF1BED29643460 /* HeroView.swift */,
 				66584A6728D92B066CD5671E /* NameText.swift */,
+				28A2B12065DCBE132A55A713 /* OlmiSeal.swift */,
 				049128AE62B66135F0CA5A43 /* SavedHero.swift */,
 				521124BAF40692FD4C9BBD96 /* Theme.swift */,
 			);
@@ -839,7 +839,6 @@
 				6F9648B7A61B87DDDEAD24C1 /* AddCaptionCard.swift in Sources */,
 				B079F22B3E3BB418516D03D0 /* AddLinkSheet.swift in Sources */,
 				C790F9CE4AD8DA4A49DC3339 /* AppConfig.swift in Sources */,
-				EA6F384E99A41AB9DE03B430 /* AppMark.swift in Sources */,
 				9632225D27FA0A01F162EE3A /* BittenShape.swift in Sources */,
 				4F9267F65E29F83A5ABCE3A8 /* Buttons.swift in Sources */,
 				BE8933148967C247AB6DE4A8 /* CatchUpView.swift in Sources */,
@@ -884,6 +883,7 @@
 				3A77200B5D324D3DB34812D6 /* MoreLikeThis.swift in Sources */,
 				8E5902CEB8E5CC9516F07048 /* NameText.swift in Sources */,
 				C3F4EA245639C216814D46E3 /* NetworkStatus.swift in Sources */,
+				41060C54DFB8D349CA64CB99 /* OlmiSeal.swift in Sources */,
 				FD2E32DF2B91FEDBC6F83F0A /* OnboardingView.swift in Sources */,
 				ADAED43FA1B86F29AB71F3A0 /* PaywallView.swift in Sources */,
 				E1902E08795D05F64C16D480 /* PictureImport.swift in Sources */,

@@ -276,12 +276,20 @@ struct EmptyLibraryView: View {
 
     /// How far the picture of the share sheet reaches into the hero.
     private static let overlap: CGFloat = 76
+    private static let sealWidth: CGFloat = 124
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 hero
-                ShareRowPicture().padding(.top, -Self.overlap)
+                ShareRowPicture()
+                    .background(alignment: .topTrailing) {
+                        // Comes up from behind the share sheet.
+                        OlmiSeal(pose: .peeking, width: Self.sealWidth, popsUp: true)
+                            .alignmentGuide(.top) { $0[.bottom] - 1 }
+                            .padding(.trailing, 36)
+                    }
+                    .padding(.top, -Self.overlap)
                 VStack(alignment: .leading, spacing: 20) {
                     Text("Don’t see it? Swipe to the end of the row and tap More.\n\nOften only the link comes across. Add the text with a screenshot or a paste, and you can search for what it says.")
                         .font(.subheadline)
@@ -311,7 +319,8 @@ struct EmptyLibraryView: View {
         .padding(.horizontal, Metrics.margin)
         // In line with the button in the bar.
         .padding(.top, max(topInset - 44, 0))
-        .padding(.bottom, Self.overlap + 56)
+        // Room for the seal, which is wider than it's high.
+        .padding(.bottom, Self.overlap + Self.sealWidth * 0.8)
         .background {
             // Tall enough to stay behind the clock when pulled down.
             Color.brand.padding(.top, -600)
@@ -348,7 +357,7 @@ private struct ShareRowPicture: View {
         HStack(alignment: .top, spacing: 12) {
             app("Messages") { Self.tile }
             app("Mail") { Self.tile }
-            app(AppInfo.name, isOurs: true) { Color(hex: 0xF6CF45).overlay { AppMark().fill(Color(hex: 0xC5321A)) } }
+            app(AppInfo.name, isOurs: true) { OlmiIcon() }
             app("Notes") { Self.tile }
             app("More") { Self.tile.overlay { Image(systemName: "ellipsis").foregroundStyle(Color.ink) } }
         }

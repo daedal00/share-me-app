@@ -7,6 +7,7 @@ struct OnboardingView: View {
     var onFinish: () -> Void
     @Environment(InstagramInbox.self) private var instagram
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var connecting = false
 
     enum Step: Int, CaseIterable {
@@ -190,6 +191,10 @@ struct OnboardingView: View {
                 if let tip = habit?.tip { TipRow(title: tip.title, detail: tip.detail) }
                 TipRow(title: "Reading happens on your iPhone", detail: "No account needed.")
                 TipRow(title: "Saving is free and unlimited", detail: "Save as much as you like.")
+            }
+            // Large text needs the room.
+            if !typeSize.isAccessibilitySize {
+                OlmiSeal(pose: .holding, width: 190, popsUp: true).frame(maxWidth: .infinity).padding(.top, 28)
             }
         }
     }
