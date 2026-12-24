@@ -1387,6 +1387,124 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["catchUpKeep"].waitForExistence(timeout: 5))
         shoot("29-catch-up")
     }
+
+    // MARK: Saves from Instagram's file
+
+    private func openBringing(_ arguments: String...) {
+        app.launchArguments = ["-uiTesting", "-showcase", "-sampleExport", "-features", "instagramImport=on"] + arguments
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
+        app.buttons["Settings"].tap()
+        let row = app.buttons["bringSavesRow"]
+        scroll(to: row)
+        row.tap()
+        XCTAssertTrue(app.buttons["askInstagram"].waitForExistence(timeout: 5))
+    }
+
+    /// In a sheet, where there's no library to go by.
+    private func scroll(to element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        for _ in 0..<6 where !element.exists || !element.isHittable {
+            app.swipeUp()
+            sleep(1)
+        }
+        XCTAssertTrue(element.isHittable, file: file, line: line)
+    }
+
+    /// The sheets below the top one have a Done too.
+    private func closeSheet() {
+        app.buttons.matching(identifier: "Done").allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        sleep(1)
+    }
+
+    func testBringingSavesNamingThemAndUndo() {
+        openBringing()
+        scroll(to: app.buttons["chooseExport"])
+        app.buttons["chooseExport"].tap()
+        let bring = app.buttons["bringSaves"]
+        XCTAssertTrue(bring.waitForExistence(timeout: 5))
+        XCTAssertEqual(bring.label, "Bring 30 Saves")
+        XCTAssertTrue(text(containing: "You already have 1 of them").exists)
+        let ramen = button(beginning: "Ramen places")
+        scroll(to: ramen)
+        ramen.tap()
+        XCTAssertEqual(bring.label, "Bring 22 Saves")
+        bring.tap()
+
+        let name = app.buttons["nameAFew"]
+        XCTAssertTrue(name.waitForExistence(timeout: 20))
+        XCTAssertTrue(text(containing: "1 was here already").exists)
+        name.tap()
+        let field = app.textFields["nameField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["nextToName"].label, "Skip")
+        field.tap()
+        field.typeText("Zebra nails\n")
+        XCTAssertTrue(app.navigationBars["2 of 8"].waitForExistence(timeout: 5))
+        app.navigationBars["2 of 8"].buttons["Done"].tap()
+
+        let undo = app.buttons["undoImport"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        scroll(to: undo)
+        undo.tap()
+        app.buttons["Take Out What It Added"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["askInstagram"].waitForExistence(timeout: 20))
+        closeSheet()
+        closeSheet()
+        // The one that was named stays.
+        let named = button(beginning: "Idea: Zebra nails")
+        for _ in 0..<15 where !named.exists || !named.isHittable { app.swipeUp() }
+        XCTAssertTrue(named.isHittable)
+        XCTAssertFalse(app.buttons["homeNameAFew"].exists)
+    }
+
+    func testBringingSavesCanBeHidden() {
+        launch("-features", "instagramImport=off")
+        XCTAssertTrue(app.staticTexts[Self.emptyTitle].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["emptyBringSaves"].exists)
+        app.buttons["emptyAddButton"].tap()
+        XCTAssertTrue(app.textFields["addLinkField"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["addBringSaves"].exists)
+    }
+
+    func testDesignBringingLight() { photographBringing("light") }
+    func testDesignBringingDark() { photographBringing("dark", "-forceDarkMode") }
+    func testDesignBringingLargeText() { photographBringing("large", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL") }
+
+    private func photographBringing(_ mode: String, _ arguments: String...) {
+        func shoot(_ name: String) {
+            sleep(1)
+            snapshot("design-\(mode)-\(name)")
+        }
+        app.launchArguments = ["-uiTesting", "-showcase", "-sampleExport", "-features", "instagramImport=on"] + arguments
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
+        app.buttons["Settings"].tap()
+        scroll(to: app.buttons["bringSavesRow"])
+        app.buttons["bringSavesRow"].tap()
+        XCTAssertTrue(app.staticTexts["notInTheFile"].waitForExistence(timeout: 5))
+        shoot("70-bring")
+        scroll(to: app.buttons["chooseExport"])
+        app.buttons["chooseExport"].tap()
+        XCTAssertTrue(app.buttons["bringSaves"].waitForExistence(timeout: 5))
+        shoot("71-found")
+        app.buttons["bringSaves"].tap()
+        XCTAssertTrue(app.buttons["nameAFew"].waitForExistence(timeout: 20))
+        shoot("72-brought")
+        scroll(to: app.buttons["nameAFew"])
+        app.buttons["nameAFew"].tap()
+        XCTAssertTrue(app.navigationBars["1 of 8"].waitForExistence(timeout: 5))
+        shoot("73-name-a-few")
+        app.navigationBars["1 of 8"].buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["undoImport"].waitForExistence(timeout: 5))
+        closeSheet()
+        closeSheet()
+        let later = app.buttons["homeNameAFew"]
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+        for _ in 0..<15 where !later.exists || !later.isHittable { app.swipeUp() }
+        XCTAssertTrue(later.isHittable)
+        shoot("74-home-after")
+    }
+
     func testDesignCollectionsLight() { photographCollections("light") }
     func testDesignCollectionsDark() { photographCollections("dark", "-forceDarkMode") }
     func testDesignCollectionsLargeText() {

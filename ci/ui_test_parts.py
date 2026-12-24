@@ -21,7 +21,8 @@ SECONDS = {
     "testOnboardingThenPaywallAfterFiveSavesThenOfferOnce": 90, "testLibraryAndDetails": 85,
     "testProScalesAndCombinesGroceries": 78, "testFinishingARecipe": 74, "testNothingIsReadByAIWithoutPermission": 70,
     "testAddingWhatIsAlreadySaved": 61, "testDailyPickIsOfferedOnceAfterFirstUse": 61, "testCollections": 55,
-    "testStartingACollection": 52, "testForgottenSavesComeBack": 48,
+    "testBringingSavesNamingThemAndUndo": 75, "testDesignBringingDark": 60, "testDesignBringingLight": 60,
+    "testDesignBringingLargeText": 75, "testStartingACollection": 52, "testForgottenSavesComeBack": 48,
 }
 
 
