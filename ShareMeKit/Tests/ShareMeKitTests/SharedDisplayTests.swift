@@ -562,6 +562,92 @@ final class SharedOfferTests: XCTestCase {
         XCTAssertTrue(offer.parts[0].content.shown.contains(SharedContent.Shown(title: "Link", lines: ["https://x.example/reset/abc"])), "the whole of it")
     }
 
+    /// Links to a booking, a meeting, a chat or a file that whoever has the link can get into.
+    func testLinksThatLetSomeoneInAreLeftOutOfAMessage() throws {
+        for link in ["https://secure.booking.com/confirmation.html?bn=1&pincode=4411", "https://secure.booking.com/help", "https://hotel.example/stay?pincode=4411",
+                     "https://files.example/f/a?rlkey=QX7", "https://a.example/?access=QX7", "https://post.example/find?trknbr=1234", "https://post.example/find?tracknum=1234",
+                     "https://a.example/join/QX7", "https://a.example/rsvp/QX7", "https://a.example/trips/QX7", "https://l.example/?u=https%3A%2F%2Fsecure.booking.com%2Fa",
+                     "https://meet.google.com/abc-defg-hij", "https://zoom.us/j/99", "https://us02web.zoom.us/j/99", "https://discord.gg/QX7", "https://we.tl/t-QX7", "https://1drv.ms/u/QX7",
+                     "https://wa.me/15550100", "https://partiful.com/e/QX7", "https://www.partiful.com/e/QX7", "https://www.evite.com/event/QX7", "https://www.dropbox.com/s/QX7/a.pdf"] {
+            XCTAssertTrue(SharedOffer.isOwnLink(try XCTUnwrap(URL(string: link), link)), link)
+            XCTAssertEqual(SharedOffer.message(name: "Trip", saves: [save("A", url: link)]), "Trip\n\nA (link left out)", link)
+        }
+        for link in ["https://zoom.us.example/j/99", "https://www.dropbox.com/features", "https://notdiscord.gg.example/a"] {
+            XCTAssertFalse(SharedOffer.isOwnLink(try XCTUnwrap(URL(string: link), link)), link)
+        }
+    }
+
+    /// A shop's marks written in code are taken out like any other.
+    func testAShopLinkWithItsMarksWrittenInCodeComesToAnEnd() throws {
+        let link = "https://shop.example/products/shoe?%5Fpos=1&%5Fsid=abcdef123&%5Fss=r", clean = "https://shop.example/products/shoe"
+        XCTAssertEqual(SharedOffer.message(name: "A", saves: [save("B", url: link)]), "A\n\nB\n" + clean)
+        var content = SharedContent(ParsedItem(category: .idea, title: "B", platform: .web))
+        content.url = URL(string: link)
+        XCTAssertEqual(content.limited().url?.absoluteString, clean)
+    }
+
+    func testMoreLinksThatBelongToOnePersonAreLeftOut() throws {
+        for link in ["https://www.booking.com/confirmation.en-gb.html?bn=1", "https://www.booking.com/mytrips.html?bn=1", "https://t.me/joinchat/QX7",
+                     "https://www.icloud.com/sharedalbum/#B0aQX7", "https://photos.app.goo.gl/QX7", "https://www.instagram.com/direct/t/123/",
+                     "https://www.amazon.com/hz/wishlist/ls/QX7", "https://zoom.us./j/99", "https://secure.booking.com./help", "https://www.instagram.com./direct/t/123/"] {
+            XCTAssertEqual(SharedOffer.message(name: "Trip", saves: [save("A", url: link)]), "Trip\n\nA (link left out)", link)
+            XCTAssertTrue(SharedOffer.isOwnLink(try XCTUnwrap(URL(string: link), link)), link)
+        }
+        for link in ["https://a.example/direct/sale", "https://icloud.com.example/sharedalbum/", "https://www.amazon.com/hz/mobile"] {
+            XCTAssertFalse(SharedOffer.isOwnLink(try XCTUnwrap(URL(string: link), link)), link)
+        }
+        // The dot goes, and the rest of the rules apply as they do without it.
+        XCTAssertEqual(SharedOffer.message(name: "A", saves: [save("B", url: "https://www.booking.com./hotel/pt/casa-azul.html?sid=CANARY")]),
+                       "A\n\nB\nhttps://www.booking.com/hotel/pt/casa-azul.html")
+    }
+
+    /// A post goes by its own address, so nothing says who shared it.
+    func testAPostIsSentByItsOwnAddress() throws {
+        for (link, expected) in [
+            ("https://www.pinterest.com/pin/123/sent/?invite_code=CANARY&sender=CANARY", "https://www.pinterest.com/pin/123/"),
+            ("https://www.tiktok.com/@a/video/12?u_code=CANARY&sec_user_id=CANARY", "https://www.tiktok.com/@a/video/12"),
+            ("https://x.com/a/status/12?t=CANARY&s=46", "https://x.com/a/status/12"),
+            ("https://www.instagram.com/reels/C4x/?email=dana@mail.example", "https://www.instagram.com/reel/C4x/"),
+            ("https://www.youtube.com/watch?v=abc&list=CANARY&t=30s", "https://www.youtube.com/watch?v=abc&t=30s"),
+            ("https://youtu.be/abc?si=CANARY&list=CANARY", "https://youtu.be/abc"), ("https://youtu.be/abc?t=42&pp=CANARY", "https://youtu.be/abc?t=42"),
+            ("https://www.youtube.com/shorts/abc?t=CANARY", "https://www.youtube.com/shorts/abc"),
+        ] {
+            XCTAssertEqual(SharedOffer.message(name: "A", saves: [save("B", url: link)]), "A\n\nB\n" + expected, link)
+        }
+    }
+
+    /// Pages anyone can open, on sites where the whole address says so, go written afresh.
+    func testCommonPublicPagesGoWrittenAfresh() throws {
+        let track = "1A2b3C4d5E6f7G8h9I0jKl", album = "OLAK5uy_kAbCdEfGhIjKlMnOpQrStUvWxYz012345"
+        for (link, expected) in [
+            ("https://open.spotify.com/track/\(track)?si=CANARY&pt=CANARY", "https://open.spotify.com/track/\(track)"),
+            ("https://open.spotify.com/intl-de/episode/\(track)", "https://open.spotify.com/episode/\(track)"),
+            ("https://music.youtube.com/playlist?list=\(album)&si=CANARY", "https://music.youtube.com/playlist?list=\(album)"),
+            ("https://www.ebay.com/itm/Old-Lamp/123456789012?hash=CANARY&var=4021&_trksid=CANARY#a", "https://www.ebay.com/itm/123456789012?var=4021"),
+            ("https://www.ebay.co.uk/itm/123456789?mkcid=CANARY", "https://www.ebay.co.uk/itm/123456789"),
+            ("https://shop.example/en-us/products/linen-jacket?_pos=2&_sid=0a1b2c3d4&_ss=r&_psq=jacket&_fid=1&_v=1.0&variant=4021", "https://shop.example/en-us/products/linen-jacket?variant=4021"),
+            ("https://www.uniqlo.com/us/en/products/E123456-000/00?colorDisplayCode=09&sizeDisplayCode=003&x=CANARY", "https://www.uniqlo.com/us/en/products/E123456-000/00?colorDisplayCode=09&sizeDisplayCode=003"),
+            ("https://www.booking.com/hotel/pt/casa-azul.en-gb.html?sid=CANARY&checkin=2027-01-02#map", "https://www.booking.com/hotel/pt/casa-azul.en-gb.html"),
+            ("https://www.amazon.com/Linen-Jacket/dp/B0ABCD1234/ref=sr_1_3?keywords=CANARY&sid=CANARY", "https://www.amazon.com/dp/B0ABCD1234"),
+            ("https://m.amazon.com/gp/product/B0ABCD1234?psc=1", "https://m.amazon.com/dp/B0ABCD1234"),
+        ] {
+            let url = try XCTUnwrap(URL(string: link), link)
+            XCTAssertFalse(SharedOffer.isOwnLink(url), link)
+            XCTAssertEqual(SharedOffer.message(name: "A", saves: [save("B", url: link)]), "A\n\nB\n" + expected, link)
+            XCTAssertEqual(try XCTUnwrap(SharedOffer([save("B", url: link)]).parts.first).content.url?.absoluteString, expected, link)
+        }
+        // Anything that doesn't match to the letter is judged as any link.
+        for link in ["https://open.spotify.com.example/track/\(track)?sid=QX7", "https://open.spotify.com/track/\(track)/more?sid=QX7", "https://open.spotify.com:8443/track/\(track)?sid=QX7",
+                     "http://www.ebay.com/itm/123456789012?hash=QX7", "https://www.ebay.com/ord/itm/123456789012?order=QX7", "https://www.booking.com/myreservations.html?sid=QX7",
+                     "https://shop.example/products/linen-jacket?_sid=QX7&_pos=2&_ss=r", "https://shop.example/products/linen-jacket?_pos=2&_sid=0a1b2c3d4&_ss=r&email=dana@mail.example",
+                     "https://www.amazon.com/gp/your-account/order-details?orderID=QX7", "https://smile.amazon.example/dp/B0ABCD1234?sid=QX7"] {
+            XCTAssertTrue(SharedOffer.isOwnLink(try XCTUnwrap(URL(string: link), link)), link)
+        }
+        for link in ["https://open.spotify.com/playlist/\(track)?si=CANARY&pt=QX7", "https://www.youtube.com/playlist?list=PLmine"] {
+            XCTAssertEqual(try XCTUnwrap(SharedOffer([save("B", url: link)]).parts.first).content.url?.absoluteString.contains("list"), true, link)
+        }
+    }
+
     /// Whatever is sent can be read on screen first.
     func testEverythingSentIsShown() throws {
         let place = PlaceDetails(name: "Pier", address: "1 Main St", city: "Lisbon", kind: "Café", latitude: 38.25, longitude: -9.5)

@@ -41,7 +41,8 @@ struct InviteSheet: View {
         .onDisappear(perform: onDone)
         .sheet(isPresented: $isSending) {
             if let invite, let shared = sharing[id] {
-                SendInvite(text: invite.message(name: shared.name)) { sent in
+                // The Copy button beside it keeps the invite on this phone, and not for long.
+                ActivitySheet(text: invite.message(name: shared.name), excluded: [.copyToPasteboard, .addToReadingList]) { sent in
                     isSending = false
                     if sent { wasSent() }
                 }
@@ -170,15 +171,15 @@ struct CancelInvitesRow: View {
     }
 }
 
-/// The system's share sheet. Unlike `ShareLink`, it says whether something was really sent, and that uses up the invite.
-private struct SendInvite: UIViewControllerRepresentable {
+/// The system's share sheet. Unlike `ShareLink`, it says whether something was really sent, and that uses up an invite.
+struct ActivitySheet: UIViewControllerRepresentable {
     let text: String
-    let onClose: (_ sent: Bool) -> Void
+    var excluded: [UIActivity.ActivityType] = []
+    var onClose: (_ sent: Bool) -> Void = { _ in }
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let controller = UIActivityViewController(activityItems: [text], applicationActivities: nil)
-        // The Copy button beside it keeps the invite on this phone, and not for long.
-        controller.excludedActivityTypes = [.copyToPasteboard, .addToReadingList]
+        controller.excludedActivityTypes = excluded
         controller.completionWithItemsHandler = { _, sent, _, _ in onClose(sent) }
         return controller
     }

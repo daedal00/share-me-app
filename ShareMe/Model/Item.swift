@@ -66,7 +66,7 @@ final class Item {
     var wordsAreAdded: Bool = false
     /// Words arrived from a picture and its page hasn't been opened since, so they open no link and go nowhere.
     var isHeld: Bool = false
-    /// One of several shared pictures that the sheet never showed. A page at a link in it doesn't rename it.
+    /// One of several shared pictures that the sheet never showed.
     var isUnseen: Bool = false
     /// The import from Instagram it came in with. Nil for everything saved here.
     var importID: UUID?
@@ -119,6 +119,9 @@ final class Item {
     /// Stands where a picture's address would be when the person shared the picture itself. `ImageStore` has the only copy.
     static let ownPicture = "own:picture"
     var hasOwnPicture: Bool { imageURLString == Self.ownPicture }
+    /// Not while it waits to be opened, and never when it's a picture with its link read in it: the person sharing
+    /// that link makes a save of its own.
+    var takesShares: Bool { !isHeld && !(hasOwnPicture && origin == .picture) }
 
     var imageURL: URL? { imageURLString.flatMap(URL.init(string:)) }
     var sourceURL: URL? { sourceURLString.flatMap(URL.init(string:)) }
@@ -135,7 +138,8 @@ final class Item {
         }
         if !recipeIsEdited { category = parsed.category }
         platform = parsed.platform
-        if !titleIsEdited, !(isUnseen && reachedLink && sourceURL != nil) { title = parsed.title }
+        // A page at a link in a picture doesn't rename the picture.
+        if !titleIsEdited, !((isUnseen || hasOwnPicture && origin == .picture) && reachedLink && sourceURL != nil) { title = parsed.title }
         summary = parsed.summary
         if !hasOwnPicture { imageURLString = parsed.imageURL?.absoluteString ?? imageURLString }
         sourceURLString = parsed.sourceURL?.absoluteString ?? sourceURLString
@@ -260,7 +264,12 @@ final class Item {
 
     /// The person put it in a collection, or took it out, with a tap.
     func choose(_ collection: ItemCollection, isIn: Bool) {
-        if isIn { file(in: collection) } else { takeOut(of: collection) }
+        if isIn {
+            file(in: collection)
+            CollectionUse.used(collection.id)
+        } else {
+            takeOut(of: collection)
+        }
         modelContext?.storeNow()
     }
 

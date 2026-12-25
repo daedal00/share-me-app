@@ -443,6 +443,11 @@ struct UndoBanner: View {
     var identifier = "undoDelete"
     let undo: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    // Read here, so that the pages with a banner don't each have to.
+    @Environment(UndoableDelete.self) private var undoableDelete: UndoableDelete?
+    @Environment(\.modelContext) private var context
+
+    private var canClose: Bool { identifier == "undoDelete" && undoableDelete?.isWaiting == true }
 
     var body: some View {
         // With large text the words get the whole width, or the name is cut off.
@@ -451,10 +456,18 @@ struct UndoBanner: View {
         layout {
             Text(text).font(.subheadline).lineLimit(isTall ? 4 : 2)
             if !isTall { Spacer(minLength: 0) }
-            Button(button, action: undo)
-                .font(.subheadline.weight(.semibold))
-                .frame(minHeight: 44)
-                .accessibilityIdentifier(identifier)
+            HStack(spacing: 24) {
+                Button(button, action: undo)
+                    .accessibilityIdentifier(identifier)
+                if canClose {
+                    if isTall { Spacer(minLength: 0) }
+                    Button("Close") { undoableDelete?.commit(in: context) }
+                        .foregroundStyle(Color.ink)
+                        .accessibilityIdentifier("closeUndo")
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .frame(minHeight: 44)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 4)

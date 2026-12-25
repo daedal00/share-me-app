@@ -65,6 +65,9 @@ type Server struct {
 
 	Suggestions *Suggestions    // optional
 	Features    map[string]bool // overrides of what the app shows
+	CanSave     func() error    // optional: what /healthz asks, at most once a minute
+
+	health health
 
 	rate  rateLimiter
 	daily rateLimiter
@@ -81,9 +84,7 @@ type caller struct {
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
+	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("POST /v1/extract", s.extract)
 	s.inboxRoutes(mux)
 	s.sharedRoutes(mux)
@@ -154,6 +155,9 @@ func (s *Server) extract(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeError(w, http.StatusTooManyRequests, "allowance_used", "monthly allowance used up")
+	case errors.Is(err, extract.ErrNoModel):
+		// The app takes a code it doesn't know as "not available", and doesn't ask again by itself.
+		writeError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 	case errors.Is(err, extract.ErrBusy):
 		w.Header().Set("Retry-After", "30")
 		writeError(w, http.StatusServiceUnavailable, "busy", "try again later")

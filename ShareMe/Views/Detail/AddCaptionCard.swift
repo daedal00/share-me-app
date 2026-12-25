@@ -74,7 +74,9 @@ struct CaptionButtons: View {
         isReading = true
         Task {
             if let data = try? await picked.loadTransferable(type: Data.self), let found = await ScreenshotReader.text(in: data) {
-                processor.addCaption(found, to: item, in: context)
+                let small = await Task.detached(priority: .userInitiated) { PictureLoader.ownCopy(of: data) }.value
+                // Deleted while its text was being read.
+                if !item.isDeleted, item.modelContext != nil { processor.addScreenshot(found, picture: small, to: item, in: context) }
             } else {
                 problem = "\(AppInfo.name) couldn’t read any text in that picture."
             }
