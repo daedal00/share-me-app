@@ -421,11 +421,15 @@ struct UndoBanner: View {
     var button = "Undo"
     var identifier = "undoDelete"
     let undo: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text(text).font(.subheadline).lineLimit(2)
-            Spacer(minLength: 0)
+        // With large text the words get the whole width, or the name is cut off.
+        let isTall = typeSize.isAccessibilitySize
+        let layout = isTall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            Text(text).font(.subheadline).lineLimit(isTall ? 4 : 2)
+            if !isTall { Spacer(minLength: 0) }
             Button(button, action: undo)
                 .font(.subheadline.weight(.semibold))
                 .frame(minHeight: 44)
@@ -433,7 +437,8 @@ struct UndoBanner: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 4)
-        .background(.regularMaterial, in: .capsule)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.regularMaterial, in: .rect(cornerRadius: 26, style: .continuous))
         .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
         .padding(.horizontal)
         .padding(.bottom, 8)
