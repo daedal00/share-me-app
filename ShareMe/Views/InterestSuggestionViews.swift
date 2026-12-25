@@ -47,7 +47,8 @@ struct InterestSuggestionSheet: View {
                 }
                 // With large text the answers would cover the list, so they come after it.
                 if typeSize.isAccessibilitySize {
-                    Section { answers.listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
+                    // The row cuts off what reaches past it, so the button's shadow needs room inside.
+                    Section { answers.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 16, trailing: 12)) }
                 }
             }
             .navigationTitle(existing.map(\.name) ?? offer.interest.name)
