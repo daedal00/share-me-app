@@ -2375,7 +2375,8 @@ final class ShareMeUITests: XCTestCase {
         snapshot("109-offer-row-\(look)")
         row.tap()
 
-        XCTAssertTrue(app.staticTexts["You also saved these"].waitForExistence(timeout: 10))
+        // Only one of the samples is about nails.
+        XCTAssertTrue(app.staticTexts["You also saved this"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Not Now"].exists)
         let add = app.buttons["addChosenSaves"]
         XCTAssertFalse(add.isEnabled)
