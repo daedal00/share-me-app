@@ -2376,6 +2376,29 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    /// To show someone: the whole picture, under the buttons and the status bar, with the name below it and not on it.
+    func testFullScreenShowsTheWholePicture() {
+        for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryAccessibilityXXXL"] {
+            launch("-sampleCollections", "-UIPreferredContentSizeCategoryName", size)
+            let nails = button(beginning: "Collection: Nails")
+            reveal(nails)
+            nails.tap()
+            let show = app.buttons["showFullScreen"]
+            revealInItem(show)
+            show.tap()
+            let close = app.buttons["closeLooks"], next = app.buttons["nextLook"]
+            let picture = app.images["lookPicture"].firstMatch, words = app.descendants(matching: .any)["lookWords"].firstMatch
+            XCTAssertTrue(picture.waitForExistence(timeout: 5))
+            XCTAssertTrue(words.exists, size)
+            sleep(1)
+            snapshot("65-full-screen-\(size)")
+            XCTAssertGreaterThanOrEqual(picture.frame.minY, close.frame.maxY, "\(size) under the top of the screen: \(picture.frame)")
+            XCTAssertLessThanOrEqual(picture.frame.maxY, words.frame.minY + 1, "\(size) under the name: \(picture.frame) \(words.frame)")
+            XCTAssertLessThanOrEqual(words.frame.maxY, next.frame.minY + 1, size)
+            XCTAssertGreaterThan(picture.frame.height, app.frame.height * 0.25, "\(size) too small to show anyone")
+        }
+    }
+
     /// The button beside the main one, or with large text the menu.
     private func openInvite() {
         if app.buttons["invite"].waitForExistence(timeout: 3) { return app.buttons["invite"].tap() }
