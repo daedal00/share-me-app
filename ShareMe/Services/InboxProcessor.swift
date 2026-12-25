@@ -254,12 +254,13 @@ final class InboxProcessor {
         let isPictureLink = picture != nil && normalized.origin == .picture
         if !isPictureLink, let existing = Self.existing(normalized.url, in: context) {
             if let collection { existing.file(in: collection) }
+            giveCover(picture, to: existing)
             saveAgain(existing, input: normalized, note: nil, category: nil, at: .now, in: context)
             saver.save(context)
             return existing
         }
-        // Next to a link that was typed or pasted, the picture is only a preview of the post.
-        return add(InboxEntry(input: normalized, collectionID: collection?.id, hasPicture: picture != nil && (normalized.url == nil || isPictureLink)),
+        // Also next to a typed or pasted link: a picture someone chose is theirs to keep.
+        return add(InboxEntry(input: normalized, collectionID: collection?.id, hasPicture: picture != nil),
                    picture: picture, to: collection, into: context)
     }
 
@@ -401,10 +402,15 @@ final class InboxProcessor {
     /// A save with no cover keeps the screenshot as one.
     /// - Parameter picture: a small copy of it.
     func addScreenshot(_ text: String, picture: Data?, to item: Item, in context: ModelContext) {
+        giveCover(picture, to: item)
+        addCaption(text, to: item, in: context)
+    }
+
+    /// Keeps a picture the person chose as the save's cover, if it has none.
+    private func giveCover(_ picture: Data?, to item: Item) {
         if item.imageURLString == nil, let picture, (try? pictures.keep(picture, for: item.id)) != nil {
             item.imageURLString = Item.ownPicture
         }
-        addCaption(text, to: item, in: context)
     }
 
     /// Sends what was held back until there was a yes. `except` is an item already being read by hand.

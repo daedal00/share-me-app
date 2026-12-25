@@ -550,6 +550,29 @@ final class InboxProcessorTests: XCTestCase {
         for item in try library.items() { await ImageStore.shared.remove(item.id) }
     }
 
+    func testAPictureChosenBesideALinkBecomesItsCoverIfItHasNone() async throws {
+        let library = try TestLibrary()
+        let first = Sample.photo(width: 670, height: 300), second = Sample.photo(width: 570, height: 300)
+        let new = try XCTUnwrap(library.processor.save(ShareInput(text: link.absoluteString), picture: first, into: library.context))
+        XCTAssertTrue(new.hasOwnPicture)
+        // Added again with another: the cover it has stays.
+        let again = try XCTUnwrap(library.processor.save(ShareInput(text: link.absoluteString), picture: second, into: library.context))
+        XCTAssertEqual(again.id, new.id)
+        var keeps = await library.processor.isKept(first, in: library.context)
+        XCTAssertTrue(keeps)
+        keeps = await library.processor.isKept(second, in: library.context)
+        XCTAssertFalse(keeps)
+
+        let bare = try XCTUnwrap(library.processor.save(ShareInput(text: "https://example.com/bare"), into: library.context))
+        await library.settle()
+        XCTAssertNil(bare.imageURLString)
+        let filled = try XCTUnwrap(library.processor.save(ShareInput(text: "https://example.com/bare"), picture: second, into: library.context))
+        XCTAssertEqual(filled.id, bare.id)
+        XCTAssertTrue(filled.hasOwnPicture)
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
     func testPictureOnAFullPhoneComesBackToItsCollection() async throws {
         let library = try TestLibrary()
         let nails = ItemCollection(name: "Nails")
@@ -947,7 +970,8 @@ final class InboxProcessorTests: XCTestCase {
 
         library.processor.add(ShareInput(url: link), picture: picture, into: library.context)
         await library.settle()
-        XCTAssertFalse(try XCTUnwrap(library.items().first { $0.sourceURL == link }).hasOwnPicture, "a link brings its own")
+        XCTAssertTrue(try XCTUnwrap(library.items().first { $0.sourceURL == link }).hasOwnPicture, "a picture someone chose is theirs to keep")
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
     }
 
     /// Done can be tapped before the share sheet has read the picture.

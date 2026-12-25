@@ -435,6 +435,29 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    /// The picture is kept with the save, so it's in sight until then, also when there's a link.
+    func testTheChosenPictureStaysInSightBesideALink() {
+        for (mode, typed, arguments) in [("light", false, [String]()), ("light-typed", true, []), ("dark", false, ["-forceDarkMode"]), ("largest", true, Self.largestText)] {
+            app.launchArguments = ["-uiTesting", "-sampleLinks", "-samplePicture", "-features", "instagramImport=off"] + arguments
+            app.launch()
+            app.buttons["addButton"].tap()
+            let field = app.textFields["addLinkField"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            if typed { field.typeText("https://example.com/typed") }
+            app.buttons["choosePicture"].tap()
+            // Once its words are in, and among them a link.
+            let linked = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "Miso"), object: field)
+            XCTAssertEqual(XCTWaiter().wait(for: [linked], timeout: 60), .completed)
+            XCTAssertTrue((field.value as? String ?? "").contains("example.com"))
+            XCTAssertTrue(app.images["Your picture"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.alerts.firstMatch.exists)
+            for _ in 0..<5 where app.images["Your picture"].frame.minY > app.frame.height * 0.4 { app.swipeUp() }
+            sleep(1)
+            snapshot("screenshots-\(mode)-5-beside-a-link")
+            app.terminate()
+        }
+    }
+
     func testDesignSeveralPicturesLight() { photographSeveralPictures("light") }
     func testDesignSeveralPicturesDark() { photographSeveralPictures("dark", "-forceDarkMode") }
     func testDesignSeveralPicturesLargestText() { photographSeveralPictures("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }

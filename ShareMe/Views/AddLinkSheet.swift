@@ -29,7 +29,7 @@ struct AddLinkSheet: View {
     @State private var lastImport: UUID?
     @FocusState private var focused: Bool
 
-    /// A small copy of what was chosen. It's saved unless there's a link, which brings its own.
+    /// A small copy of what was chosen. With a link it's the save's cover, unless that has one.
     private struct ChosenPicture {
         let data: Data
         let image: UIImage
@@ -37,13 +37,11 @@ struct AddLinkSheet: View {
 
     private enum Problem: String {
         case unopened = "Couldn’t Open the Picture"
-        case noText = "No Text Found"
         case unsaved = "Couldn’t Save the Picture"
 
         var message: String {
             switch self {
             case .unopened: return "It may be too large, or not a picture."
-            case .noText: return "\(AppInfo.name) couldn’t read any text in that picture. The link brings its own picture, so this one isn’t needed."
             case .unsaved: return "Your iPhone may be full."
             }
         }
@@ -87,7 +85,7 @@ struct AddLinkSheet: View {
                         .accessibilityIdentifier("addScreenshots")
                     if addedSeveral, let status = imports.status(of: collection) { PicturesAdded(status: status) }
                     if collection == nil, Features.isOn(.instagramImport) { bringButton }
-                    if let picture, !hasLink {
+                    if let picture {
                         VStack(alignment: .leading, spacing: 8) {
                             Image(uiImage: picture.image)
                                 .resizable()
@@ -166,6 +164,9 @@ struct AddLinkSheet: View {
         // The system's picker runs outside the app, where a test can't rely on what's in it.
         if AppConfig.hasArgument("-samplePhotos") {
             Button { addSeveral(SampleData.photos(for: .looks)) { SampleData.photo($0) } } label: { label }
+        } else if AppConfig.hasArgument("-samplePicture") {
+            // One picture, with a link among its words.
+            Button { Task { await use(SampleData.photo(SampleData.linkedScreenshotName)) } } label: { label }
         } else {
             picker(label)
         }
@@ -218,7 +219,11 @@ struct AddLinkSheet: View {
 
     /// Keeps a small copy of the picture, then reads the text in it.
     private func use(_ picked: PhotosPickerItem) async {
-        guard let data = try? await picked.loadTransferable(type: Data.self) else {
+        await use(try? await picked.loadTransferable(type: Data.self))
+    }
+
+    private func use(_ data: Data?) async {
+        guard let data else {
             problem = .unopened
             return
         }
@@ -229,6 +234,6 @@ struct AddLinkSheet: View {
             let hadLink = hasLink
             add(found)
             if !hadLink, hasLink { linkIsFromPicture = true }
-        } else if small == nil { problem = .unopened } else if hasLink { problem = .noText }
+        } else if small == nil { problem = .unopened }
     }
 }
