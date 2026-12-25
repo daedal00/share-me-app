@@ -458,12 +458,23 @@ extension InstagramExport {
     /// A caption from the file: its lines as written, without anything invisible that could turn the words around, and no
     /// longer than what someone could share with us. Nil if there's nothing.
     static func words(_ text: String) -> String? {
-        let scalars = repaired(text).unicodeScalars.filter { scalar in
+        let scalars = repaired(start(of: text)).unicodeScalars.filter { scalar in
             scalar == "\u{200D}" || scalar.properties.isWhitespace || ![.control, .format, .privateUse, .unassigned].contains(scalar.properties.generalCategory)
         }
         let limited = TextTools.tidied(String(String.UnicodeScalarView(scalars)), maximumBytes: FieldLimit.caption)
         let words = TextTools.trimmed(String(limited.prefix(ShareInput.maximumText)))
         return words.isEmpty ? nil : words
+    }
+
+    /// Far more than is kept of a caption, and no more: each step of cleaning it up makes a copy of all it's given.
+    private static func start(of text: String) -> String {
+        let most = FieldLimit.caption * 4
+        guard text.utf8.count > most * 2 else { return text }
+        var scalars = text.unicodeScalars.prefix(most)
+        // Not in the middle of a letter written as several, or none of it would be repaired.
+        while let last = scalars.last, 0x80...0xBF ~= last.value { scalars.removeLast() }
+        if let last = scalars.last, 0xC0...0xFF ~= last.value { scalars.removeLast() }
+        return String(scalars)
     }
 
     /// Instagram writes each byte of "é" as a letter of its own: "Ã©". Text that isn't like that stays as it is.

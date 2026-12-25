@@ -378,6 +378,18 @@ final class InstagramExportTests: XCTestCase {
         XCTAssertEqual(try read(file, "saved_collections.json").counts, ["Nails": 2_500, "Lisbon": 1])
     }
 
+    /// Only its start is gone through, and that reads the same: also when written as bytes, wherever it's cut.
+    func testAVeryLongCaptionIsCutAsAnyOther() throws {
+        for start in ["", "a", "ab", "abc"] {
+            let caption = start + String(repeating: "💅é", count: 100_000)
+            let written = String(String.UnicodeScalarView(caption.utf8.map { Unicode.Scalar($0) }))
+            for text in [caption, written] {
+                let read = try read(savedPosts(record("C1a", caption: text))).saves.first?.caption
+                XCTAssertEqual(read, InstagramExport.words(String(caption.prefix(30_000))), start)
+            }
+        }
+    }
+
     /// Only as UTF-8, which is what Instagram writes and what the values can be counted in.
     func testOtherEncodingsAreNotRead() {
         let wide = posts(post("C1a")).data(using: .utf16LittleEndian)!
