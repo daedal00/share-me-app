@@ -577,6 +577,15 @@ final class SharedOfferTests: XCTestCase {
         }
     }
 
+    /// A shop's marks written in code are taken out like any other.
+    func testAShopLinkWithItsMarksWrittenInCodeComesToAnEnd() throws {
+        let link = "https://shop.example/products/shoe?%5Fpos=1&%5Fsid=abcdef123&%5Fss=r", clean = "https://shop.example/products/shoe"
+        XCTAssertEqual(SharedOffer.message(name: "A", saves: [save("B", url: link)]), "A\n\nB\n" + clean)
+        var content = SharedContent(ParsedItem(category: .idea, title: "B", platform: .web))
+        content.url = URL(string: link)
+        XCTAssertEqual(content.limited().url?.absoluteString, clean)
+    }
+
     /// A post goes by its own address, so nothing says who shared it.
     func testAPostIsSentByItsOwnAddress() throws {
         for (link, expected) in [

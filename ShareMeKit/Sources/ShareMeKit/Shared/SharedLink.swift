@@ -42,7 +42,11 @@ enum SharedLink {
 
     /// Nil if it can't be taken apart, because then nobody knows what's in it.
     static func cleaned(_ url: URL, depth: Int = 0) -> URL? {
-        if let page = publicPage(url, depth) { return page }
+        publicPage(url, depth) ?? tidied(url, depth)
+    }
+
+    /// Any link, without what lets someone in or says who shared it. It never comes back to `publicPage` for the same link.
+    private static func tidied(_ url: URL, _ depth: Int) -> URL? {
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         (parts.user, parts.password) = (nil, nil)
         parts.percentEncodedQuery = parts.percentEncodedQuery.flatMap { cleaned($0, depth) }
@@ -82,9 +86,9 @@ enum SharedLink {
         if host == "www.uniqlo.com", uniqloItem.matches(path) { return page(path, keeping: [("colorDisplayCode", "[0-9]{2}"), ("sizeDisplayCode", "[0-9]{3}")]) }
         // Shopify, on any shop's own domain: what its search added goes, and the rest is judged like any link.
         if shopProduct.matches(path), value("_pos", "[0-9]{1,4}") != nil, value("_sid", "[0-9a-f]{9}") != nil, value("_ss", "[a-z]") != nil {
-            let kept = (parts.percentEncodedQueryItems ?? []).filter { !shopSearch.contains($0.name) }
+            let kept = (parts.percentEncodedQueryItems ?? []).filter { !shopSearch.contains($0.name.removingPercentEncoding ?? $0.name) }
             parts.percentEncodedQueryItems = kept.isEmpty ? nil : kept
-            return parts.url.flatMap { cleaned($0, depth: depth) }
+            return parts.url.flatMap { tidied($0, depth) }
         }
         return nil
     }
