@@ -51,6 +51,7 @@ enum SharedCopies {
                 if post.isDone, post.doneBy?.isMe == true { item.setDone(true, in: collection) }
             }
         }
+        CollectionUse.used(collection.id)
         return saver.save(context) ? collection : nil
     }
 

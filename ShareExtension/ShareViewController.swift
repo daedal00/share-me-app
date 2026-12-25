@@ -86,6 +86,10 @@ final class ShareModel {
     private(set) var missedPictures = 0
     var userChangedCategory = false
 
+    /// The collections offered, and the one chosen, if any.
+    let collections: [CollectionChoice]
+    private(set) var collectionID: UUID?
+
     var onFinish: () -> Void = {}
     var onCancel: () -> Void = {}
 
@@ -112,6 +116,7 @@ final class ShareModel {
          pipeline: ExtractionPipeline = ExtractionPipeline(fetcher: MetadataFetcher(timeout: 6)),
          readText: @escaping @MainActor (Data) async -> String? = { await ScreenshotReader.text(in: $0) }) {
         self.inbox = inbox
+        collections = inbox.collectionChoices()
         self.pipeline = pipeline
         self.readText = readText
     }
@@ -177,8 +182,8 @@ final class ShareModel {
         var entry = old ?? InboxEntry(input: input, hasPicture: picture != nil)
         if isUnseen { entry.isUnseen = true }
         entry.input = input
-        // A link brings its own, but a picture nobody has seen doesn't go for it.
-        let losesPicture = old?.hasPicture == true && input.url != nil && !entry.isUnseen
+        // What was shared stays, whatever is read in it. An invite is a key, so a picture of one isn't kept.
+        let losesPicture = old?.hasPicture == true && input.holdsInvite && !entry.isUnseen
         if losesPicture { entry.hasPicture = false }
         do {
             try inbox.save(entry, picture: picture)
@@ -211,6 +216,14 @@ final class ShareModel {
             return
         }
 
+        // A link in a picture isn't opened until the save is. The app gets what the words say.
+        if let entry = self.entry, entry.hasLinkInPicture {
+            isLooking = false
+            hasLooked = true
+            try? inbox.save(entry)
+            return
+        }
+
         // 2. Enrich with page metadata.
         let reading = await pipeline.read(input)
         guard !isFinished else { return }
@@ -224,16 +237,23 @@ final class ShareModel {
     /// Works out the details for the chosen category from what's known so far.
     private func sort() {
         guard let entry else { return }
-        var parsed = ExtractionPipeline.parse(input: entry.input, metadata: reading?.metadata,
+        var words = entry.input
+        if entry.hasLinkInPicture { words.url = nil }
+        var parsed = ExtractionPipeline.parse(input: words, metadata: reading?.metadata,
                                               categoryOverride: userChangedCategory ? category : nil)
-        if entry.isOnlyPicture { parsed.title = InboxEntry.pictureTitle }
+        if entry.hasPicture, words.text?.isEmpty != false { parsed.title = InboxEntry.pictureTitle }
         var shown = parsed
+        if entry.hasLinkInPicture {
+            // Not even a second link among the words.
+            shown.sourceURL = nil
+            (parsed.sourceURL, parsed.platform) = (entry.input.url, SourcePlatform.detect(from: entry.input.url))
+        }
         // Only for the sheet: the file is gone once the app has it.
         if entry.hasPicture { shown.imageURL = inbox.pictureURL(for: entry.id) }
         preview = shown
         category = parsed.category
         // Without the page this is only a guess. Leaving it out tells the app to read the post itself.
-        self.entry?.parsed = reading?.isFinal == true ? parsed : nil
+        self.entry?.parsed = entry.hasLinkInPicture || reading?.isFinal == true ? parsed : nil
     }
 
     /// Only for a save that failed, so nothing is there twice.
@@ -247,6 +267,16 @@ final class ShareModel {
         userChangedCategory = true
         self.category = category
         sort()
+    }
+
+    /// Chooses a collection, or takes the choice back. Stored at once, so it stays when the sheet is swiped away.
+    func choose(_ id: UUID) {
+        guard !isFinished else { return }
+        collectionID = collectionID == id ? nil : id
+        entry?.collectionID = collectionID
+        for index in others.indices { others[index].collectionID = collectionID }
+        // If one can't be written now, Done tries again.
+        for entry in all { try? inbox.save(entry) }
     }
 
     func done() {

@@ -89,6 +89,7 @@ final class InterestSuggester {
         if existing == nil { context.insert(collection) }
         let before = chosen.map { (item: $0, handFiled: $0.handFiled) }
         for item in chosen { item.file(in: collection) }
+        CollectionUse.used(collection.id)
         context.storeNow()
         let newlyLeftOut = Set(left.map(\.uuidString)).subtracting(leftOut)
         leftOut.formUnion(newlyLeftOut)
