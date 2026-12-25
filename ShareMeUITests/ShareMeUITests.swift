@@ -2014,6 +2014,18 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    /// The first screen promises what's true of every kind of save: it can be found again.
+    func testTheWelcomePromisesFindingAgain() {
+        for (mode, arguments) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("largest", Self.largestText)] {
+            app.launchArguments = ["-uiTesting", "-showOnboarding"] + arguments
+            app.launch()
+            let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'easy to find again'")).firstMatch
+            XCTAssertTrue(line.waitForExistence(timeout: 5), mode)
+            sleep(1)
+            snapshot("40-welcome-\(mode)")
+        }
+    }
+
     // MARK: Finishing a recipe
 
     private func field(_ identifier: String) -> XCUIElement { app.descendants(matching: .any)[identifier].firstMatch }
