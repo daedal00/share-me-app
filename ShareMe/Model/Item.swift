@@ -223,7 +223,7 @@ final class Item {
     @MainActor
     var needsName: Bool { needsName(digest) }
 
-    private func noteHandFiled(_ collection: ItemCollection) {
+    func noteHandFiled(_ collection: ItemCollection) {
         let id = collection.id.uuidString
         if !handFiled.contains(id) { handFiled.append(id) }
     }

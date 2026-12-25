@@ -265,4 +265,31 @@ final class LargeLibraryTests: XCTestCase {
         XCTAssertEqual(similar?.first?.id, all[900].id)
         XCTAssertEqual(looking, LibraryWork())
     }
+
+    /// Four times as many may take about four times as long, not sixteen.
+    func testDeletingALargeCollectionIsQuick() throws {
+        func time(_ count: Int) throws -> TimeInterval {
+            let library = try TestLibrary(), collection = ItemCollection(name: "Everything")
+            library.context.insert(collection)
+            for number in 0..<count {
+                let item = Item(title: "Save \(number)", status: .parsed)
+                library.context.insert(item)
+                item.collections = [collection]
+            }
+            library.saver.save(library.context)
+            let deleting = UndoableDelete(saver: library.saver)
+            deleting.delete(collection, isShared: false, in: library.context)
+            let start = Date()
+            deleting.commit(in: library.context)
+            let time = Date().timeIntervalSince(start)
+            let items = try library.context.fetch(FetchDescriptor<Item>())
+            XCTAssertEqual(items.count, count)
+            XCTAssertTrue(items.allSatisfy { $0.collections?.isEmpty != false })
+            print("SPEED deleting a collection of \(count): \(time) s")
+            return time
+        }
+        let few = try time(750), many = try time(3000)
+        XCTAssertLessThan(many, few * 9)
+    }
+
 }
