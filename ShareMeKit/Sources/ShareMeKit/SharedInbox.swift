@@ -54,6 +54,9 @@ extension InboxEntry {
     /// Whether it's worth keeping although there's an invite in it: they added something, or it came with more.
     public var holdsMoreThanInvite: Bool { hasPicture || note != nil || name != nil || input.holdsMoreThanInvite }
 
+    /// Its link was read in a picture, so nobody has looked at where it goes.
+    public var hasLinkInPicture: Bool { input.origin == .picture && input.url != nil }
+
     public var isOnlyPicture: Bool { hasPicture && input.url == nil && TextTools.trimmed(input.text ?? "").isEmpty }
 
     /// Files can wait here across an update. If one part no longer decodes, the rest still gets saved.

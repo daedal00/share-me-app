@@ -190,7 +190,7 @@ struct ShareSheetView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) { ForEach(model.collections) { collectionButton($0) } }
                             .padding(.horizontal, Metrics.margin)
-                            // Room for the chosen one's shadow.
+                            // Room for their shadows.
                             .padding(.vertical, 6)
                     }
                     // Bring one that was cut off fully into view.
@@ -211,7 +211,7 @@ struct ShareSheetView: View {
             // A long name is cut short, so the next one still shows.
             NoWiderThan(width: 220) { ActionLabel(collection.name, symbol: isChosen ? "checkmark" : nil) }
         }
-        .buttonStyle(ActionButtonStyle(kind: isChosen ? .main : .quiet, fills: false, height: 44))
+        .buttonStyle(ActionButtonStyle(kind: isChosen ? .chosen : .quiet, fills: false, height: 44))
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
