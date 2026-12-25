@@ -22,6 +22,7 @@ struct NameAFewView: View {
     @State private var place = 0
     @State private var named = 0
     @State private var name = ""
+    @State private var namedAt = Date.distantPast
     /// Seen in this sitting, so the next few are others.
     @State private var seen = Set<UUID>()
     @FocusState private var isTyping: Bool
@@ -47,7 +48,10 @@ struct NameAFewView: View {
             .floatingAtBottom {
                 if item != nil {
                     ActionBar {
-                        Button(typed == nil ? "Skip" : "Save Name", action: next)
+                        Button(typed == nil ? "Skip" : "Save Name") {
+                            // "Skip" takes the place of "Save Name", and a second quick tap isn't meant for it.
+                            if typed != nil || Date.now.timeIntervalSince(namedAt) > 0.5 { next() }
+                        }
                             .buttonStyle(ActionButtonStyle(kind: typed == nil ? .quiet : .main))
                             .accessibilityIdentifier("nextToName")
                     }
@@ -56,10 +60,11 @@ struct NameAFewView: View {
             .navigationTitle(item == nil ? "Name a Few" : "\(place + 1) of \(batch.count)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done", action: finish).fontWeight(.semibold) }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.fontWeight(.semibold) }
             }
         }
         .onAppear(perform: load)
+        .onDisappear(perform: keep)
     }
 
     // MARK: One of them
@@ -111,6 +116,7 @@ struct NameAFewView: View {
         if let item, let typed {
             item.rename(to: typed)
             named += 1
+            namedAt = .now
         }
         name = ""
         withAnimation(.snappy) { place += 1 }
@@ -191,10 +197,9 @@ struct NameAFewView: View {
 
     private func save() { saver.save(context) }
 
-    private func finish() {
-        // Typed and not yet saved is still meant.
+    /// However the sheet goes away, what was typed and not yet saved is still meant.
+    private func keep() {
         if let item, let typed { item.rename(to: typed) }
         save()
-        dismiss()
     }
 }

@@ -271,6 +271,45 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["No name yet, 29"].waitForExistence(timeout: 5))
     }
 
+    /// A swipe closes the sheet as Done does: what's typed is kept.
+    func testSwipingNamingAwayKeepsWhatWasTyped() {
+        openNaming()
+        app.textFields["nameField"].typeText("Zebra nails")
+        let bar = app.navigationBars["1 of 8"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        bar.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        XCTAssertTrue(app.textFields["nameField"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["No name yet, 29"].waitForExistence(timeout: 5))
+    }
+
+    /// Once the name is saved the button says "Skip" where "Save Name" was, and the second tap isn't meant for it.
+    func testASecondQuickTapOnSaveNameSkipsNothing() {
+        openNaming()
+        app.textFields["nameField"].typeText("Zebra nails")
+        let save = app.buttons["nextToName"]
+        save.doubleTap()
+        XCTAssertTrue(app.navigationBars["2 of 8"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.navigationBars["3 of 8"].waitForExistence(timeout: 2))
+        // A tap of its own still skips.
+        XCTAssertEqual(save.label, "Skip")
+        save.tap()
+        XCTAssertTrue(app.navigationBars["3 of 8"].waitForExistence(timeout: 5))
+    }
+
+    /// The first of the saves without a name, with the field ready to type in.
+    private func openNaming() {
+        launch("-sampleLinks", "-features", "instagramImport=off")
+        let tab = button(beginning: "No name yet")
+        reveal(tab)
+        tab.tap()
+        let few = app.buttons["nameAFewUnnamed"]
+        reveal(few)
+        few.tap()
+        let field = app.textFields["nameField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+    }
+
     /// A search that comes up empty says how many saves have no name, and offers to look through them.
     func testASearchThatMissesOffersTheSavesWithoutAName() {
         // As in a release, where bringing in Instagram's file is off.
@@ -383,6 +422,27 @@ final class ShareMeUITests: XCTestCase {
         open.tap()
         XCTAssertTrue(app.buttons["Favorite"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Zebra'")).firstMatch.exists)
+    }
+
+    /// The same link again is the same save, and its line still gets its full time.
+    func testAddingTheSameLinkAgainSaysSoForItsFullTime() throws {
+        launch("-seedSampleData")
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+        /// Gives when Add was tapped.
+        func addTheLink() -> Date {
+            app.buttons["addButton"].tap()
+            let field = app.textFields["addLinkField"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.typeText("https://example.com/z")
+            app.buttons["confirmAddButton"].tap()
+            return .now
+        }
+        let first = addTheLink(), second = addTheLink()
+        // Only a second one within the first line's time shows anything.
+        try XCTSkipIf(second.timeIntervalSince(first) > 7.5, "this Mac was too slow to add it twice in time")
+        // Past the first line's eight seconds, and within the second's.
+        Thread.sleep(until: first.addingTimeInterval(9))
+        XCTAssertTrue(app.buttons["openAdded"].exists)
     }
 
     /// Without an address to write to there's no row. With one, the page shows what the email will say.
