@@ -1319,4 +1319,56 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertTrue(kept)
         await ImageStore.shared.remove(bare.id)
     }
+
+    /// Such a save can't be what the same link, shared by the person, goes into, also once it has been opened.
+    /// Until then no map shows its place.
+    func testALinkSharedByThePersonNeverGoesIntoAPictureWithThatLink() async throws {
+        let library = try TestLibrary()
+        let input = ShareInput(text: "https://maps.apple.com/?q=Pier&ll=38.25,-9.5", origin: .picture).normalized()
+        let url = try XCTUnwrap(input.url)
+        let entry = InboxEntry(input: input, hasPicture: true)
+        try library.inbox.save(entry, picture: try XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo(width: 300, height: 200))))
+        // In the same go as the picture.
+        try library.inbox.save(InboxEntry(createdAt: entry.createdAt.addingTimeInterval(1), input: ShareInput(url: url), name: "The pier"))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(try library.items().count, 2)
+        let picture = try XCTUnwrap(library.items().first { $0.id == entry.id })
+        XCTAssertTrue(picture.isHeld)
+        var parsed = picture.parsed
+        parsed.details.place = PlaceDetails(name: "Pier", latitude: 38.25, longitude: -9.5)
+        picture.apply(parsed)
+        let trip = ItemCollection(name: "Trip")
+        library.context.insert(trip)
+        picture.file(in: trip)
+        XCTAssertNil(Stop.all(in: [picture], of: trip).first?.placed)
+
+        /// Only the picture's save is there, and the link is added by hand.
+        func addedAgain() async throws {
+            UndoableDelete.erase(try library.items().filter { $0.id != entry.id }, in: library.context, saver: library.saver)
+            library.processor.add(ShareInput(url: url), into: library.context)
+            await library.settle()
+            XCTAssertEqual(try library.items().count, 2, "a save of its own")
+        }
+        try await addedAgain()
+
+        library.processor.showing(picture, in: library.context)
+        await library.settle()
+        XCTAssertNotNil(Stop.all(in: [picture], of: trip).first?.placed)
+        try await addedAgain()
+        await ImageStore.shared.remove(picture.id)
+    }
+
+    func testNorIntoAHeldSaveWithoutAPicture() async throws {
+        let library = try TestLibrary()
+        var entry = InboxEntry(input: ShareInput(text: signIn, origin: .picture).normalized())
+        entry.isUnseen = true
+        try library.inbox.save(entry)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        try library.inbox.save(InboxEntry(input: ShareInput(url: entry.input.url)))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(try library.items().count, 2)
+    }
 }

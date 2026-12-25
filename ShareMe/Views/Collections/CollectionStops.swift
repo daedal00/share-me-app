@@ -43,7 +43,8 @@ struct PlacedStop: Identifiable {
 extension Stop {
     @MainActor
     var placed: PlacedStop? {
-        guard let number, let coordinate else { return nil }
+        // A held save's place isn't drawn until it has been opened.
+        guard !item.isHeld, let number, let coordinate else { return nil }
         return PlacedStop(id: id, name: name, number: number, coordinate: coordinate, isDone: isDone)
     }
 }

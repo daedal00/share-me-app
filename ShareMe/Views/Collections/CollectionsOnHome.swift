@@ -174,7 +174,7 @@ private struct CollectionCover: View {
 
     var body: some View {
         let pictures = saves.filter { $0.imageURLString != nil }
-        if collection.style.view == .map, let place = saves.first(where: { $0.digest.details.place?.latitude != nil }), let latitude = place.digest.details.place?.latitude,
+        if collection.style.view == .map, let place = saves.first(where: { !$0.isHeld && $0.digest.details.place?.latitude != nil }), let latitude = place.digest.details.place?.latitude,
            let longitude = place.digest.details.place?.longitude {
             MapCover(id: place.id, pin: place.digest.glance.pin, latitude: latitude, longitude: longitude) { FilledCover(item: place) }
         } else if pictures.count >= 4 {
