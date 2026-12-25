@@ -2229,6 +2229,21 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["homeNameAFew"].exists)
     }
 
+    func testClosingWithDoneStartsOver() {
+        openBringing()
+        scroll(to: app.buttons["chooseExport"])
+        app.buttons["chooseExport"].tap()
+        XCTAssertTrue(app.buttons["bringSaves"].waitForExistence(timeout: 5))
+        // A swipe doesn't close it: it wouldn't say what becomes of the file.
+        app.swipeDown(velocity: .fast)
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(app.buttons["Back"].isHittable)
+        closeSheet()
+        app.buttons["bringSavesRow"].tap()
+        XCTAssertTrue(app.buttons["askInstagram"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["bringSaves"].exists)
+    }
+
     func testNoNamingIsOfferedWhenEverySaveHasAName() {
         openBringing()
         scroll(to: app.buttons["chooseExport"])
