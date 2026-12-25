@@ -1,238 +1,43 @@
 import SwiftUI
 import ShareMeKit
 
-/// First launch: a few quick questions that change how the app is set up, then a chance to try the share sheet.
-/// Everything can be skipped, and every answer is used.
+/// First launch, one page: what it's for, and a way straight to adding screenshots.
 struct OnboardingView: View {
     var onFinish: () -> Void
-    @Environment(InstagramInbox.self) private var instagram
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.modelContext) private var context
+    @Environment(InboxProcessor.self) private var processor
+    @Environment(PictureImport.self) private var imports
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var connecting = false
-
-    enum Step: Int, CaseIterable {
-        case welcome, interests, habit, how, ready
-    }
-
-    enum Habit: String, CaseIterable, Identifiable {
-        case saved = "They pile up in my saved posts"
-        case screenshots = "I take screenshots"
-        case messages = "I send them to myself"
-        case forget = "I forget about them"
-
-        var id: String { rawValue }
-
-        /// The tip that fits how they already work.
-        var tip: (title: String, detail: String) {
-            switch self {
-            case .saved: return ("Search looks inside", "By name, city, store, your own note or any word in the text you saved.")
-            case .screenshots: return ("Screenshots work too", "Share one from Photos, or add it with the + button, and \(AppInfo.name) reads the text.")
-            case .messages: return ("Add a note as you save", "The share sheet has a line for why you saved it.")
-            case .forget: return ("The newest is always on top", "Your library is grouped by when you saved things.")
-            }
-        }
-    }
-
-    @State private var step: Step = .welcome
-    @State private var interests: [ItemCategory] = []
-    @State private var habit: Habit?
+    @State private var isAdding = false
 
     var body: some View {
-        Group {
-            if step == .welcome {
-                WelcomeStep(onStart: { move(1) }, onSkip: finish).transition(.opacity)
-            } else {
-                questions
-            }
-        }
-        .background(Color.page)
-        .sensoryFeedback(.selection, trigger: interests)
-        .sensoryFeedback(.selection, trigger: habit)
-        .sheet(isPresented: $connecting) { ConnectInstagramView() }
-    }
-
-    // MARK: Frame
-
-    private var questions: some View {
         VStack(spacing: 0) {
-            header
-            ScrollView {
-                content
-                    .padding(.horizontal, Metrics.margin)
-                    .padding(.vertical, 16)
-                    .frame(maxWidth: Metrics.textWidth, alignment: .leading)
-                    .frame(maxWidth: .infinity)
-                    .id(step)
-                    .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            footer
-        }
-    }
-
-    private var header: some View {
-        HStack(spacing: 16) {
-            Button { move(-1) } label: {
-                Image(systemName: "chevron.left").font(.headline).frame(width: 44, height: 44).contentShape(.rect)
-            }
-            .buttonStyle(FadeStyle())
-            .accessibilityLabel("Back")
-            ProgressView(value: Double(step.rawValue + 1), total: Double(Step.allCases.count))
-                .tint(Color.ink)
-                .accessibilityLabel("Step \(step.rawValue + 1) of \(Step.allCases.count)")
-            Button("Skip", action: finish)
-                .buttonStyle(WordButtonStyle(color: .ink, fills: false))
-                .opacity(step == .ready ? 0 : 1)
-                .disabled(step == .ready)
-                .accessibilityHidden(step == .ready)
-                .accessibilityIdentifier("skipOnboarding")
-        }
-        .foregroundStyle(Color.ink)
-        .padding(.horizontal, 12)
-    }
-
-    private var footer: some View {
-        Button {
-            if step == .ready { finish() } else { move(1) }
-        } label: {
-            Text(step == .ready ? "Open My Library" : "Continue")
-        }
-        .buttonStyle(.main)
-        .disabled((step == .interests && interests.isEmpty) || (step == .habit && habit == nil))
-        .accessibilityIdentifier("onboardingContinue")
-        .padding(.horizontal, Metrics.margin)
-        .padding(.vertical, 12)
-        .frame(maxWidth: Metrics.textWidth)
-    }
-
-    private func move(_ offset: Int) {
-        guard let next = Step(rawValue: step.rawValue + offset) else { return }
-        withAnimation(.smooth(duration: reduceMotion ? 0.2 : 0.35)) { step = next }
-    }
-
-    private func finish() {
-        AppConfig.interests = interests
-        AppConfig.onboardingDone = true
-        onFinish()
-    }
-
-    // MARK: Steps
-
-    @ViewBuilder
-    private var content: some View {
-        switch step {
-        case .welcome: EmptyView()
-        case .interests: interestsStep
-        case .habit: habitStep
-        case .how: howStep
-        case .ready: readyStep
-        }
-    }
-
-    /// The names alone are too plain for people to find their nails or their next home in.
-    private static let choices: [(category: ItemCategory, examples: String)] = [
-        (.idea, "Nails, hair, outfits, homes, workouts"),
-        (.place, "Restaurants, cafés, shops, salons"),
-        (.product, "Clothes, beauty, furniture"),
-        (.recipe, "Dinners, baking, drinks"),
-        (.trip, "Road trips, weekends away"),
-    ]
-
-    private var interestsStep: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            PageTitle("What do you save most?", "Pick any. These come first in your library.")
-            VStack(spacing: 0) {
-                ForEach(Self.choices, id: \.category) { category, examples in
-                    ChoiceRow(title: category == .product ? "Things to buy" : category.pluralName, detail: examples, isSelected: interests.contains(category)) {
-                        if let index = interests.firstIndex(of: category) { interests.remove(at: index) } else { interests.append(category) }
-                    }
-                }
-            }
-        }
-    }
-
-    private var habitStep: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            PageTitle("What happens to them now?", "We’ll show you the part of \(AppInfo.name) that helps most.")
-            VStack(spacing: 0) {
-                ForEach(Habit.allCases) { option in
-                    ChoiceRow(title: option.rawValue, isSelected: habit == option) { habit = option }
-                }
-            }
-        }
-    }
-
-    private var howStep: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            PageTitle("Put \(AppInfo.name) in reach", "One-time setup, about ten seconds. Try it with our example.")
-            VStack(spacing: 0) {
-                TipRow(number: 1, title: "Tap Share", detail: "The button is in Instagram, TikTok, YouTube and Safari. Some apps put it behind More or Share to.")
-                TipRow(number: 2, title: "Swipe the app row and tap More", detail: "Then Edit, and add \(AppInfo.name) to your favorites.")
-                TipRow(number: 3, title: "Choose \(AppInfo.name)", detail: "The post is saved.")
-                TipRow(number: 4, title: "Add its text", detail: "Often only the link comes across. Add a screenshot of the caption, or paste it, and you can search for what it says.")
-            }
-            ShareLink(item: PracticeSave.text(for: PracticeSave.category(for: interests))) { ActionLabel("Try It Now", symbol: "square.and.arrow.up") }
-            .buttonStyle(.quiet)
-            .accessibilityLabel("Try It Now")
-            if instagram.isAvailable {
-                Button { connecting = true } label: {
-                    OptionLabel(text: instagram.isConnected ? "Instagram Connected" : "Connect Instagram", symbol: instagram.isConnected ? "checkmark" : "paperplane")
-                }
-                .buttonStyle(.option)
-                .padding(.top, -10)
-            }
-        }
-    }
-
-    private var readyStep: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            PageTitle("You’re all set", interests.isEmpty ? "Here’s what to know." : "\(interests.map(\.pluralName).formatted(.list(type: .and))) come first in your library.")
-            VStack(spacing: 0) {
-                if let tip = habit?.tip { TipRow(title: tip.title, detail: tip.detail) }
-                TipRow(title: "Reading happens on your iPhone", detail: "No account needed.")
-                TipRow(title: "Saving is free and unlimited", detail: "Save as much as you like.")
-            }
-            // Large text needs the room.
-            if !typeSize.isAccessibilitySize {
-                OlmiSeal(pose: .holding, width: 190, popsUp: true).frame(maxWidth: .infinity).padding(.top, 28)
-            }
-        }
-    }
-}
-
-// MARK: - The first screen
-
-/// What saves look like here, and one line about why.
-private struct WelcomeStep: View {
-    let onStart: () -> Void
-    let onSkip: () -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        if typeSize.isAccessibilitySize {
-            VStack(spacing: 0) {
+            if typeSize.isAccessibilitySize {
+                // The words first: the buttons stay below them, and not on them.
                 ScrollView {
-                    ExampleCovers().frame(height: 300).padding(.horizontal, 16)
                     words
+                    promise
+                    ExampleCovers().frame(height: 300).padding(.horizontal, 16)
                 }
-                buttons
-            }
-        } else {
-            VStack(spacing: 0) {
+            } else {
                 // Gives way first on a small phone.
-                ExampleCovers().frame(minHeight: 120, maxHeight: 456).padding(.horizontal, 16).layoutPriority(1)
+                ExampleCovers().frame(minHeight: 120, maxHeight: 366).padding(.horizontal, 16).layoutPriority(1)
                 words
                 Spacer(minLength: 0)
-                buttons
+                promise
             }
+            buttons
         }
+        .background(Color.page)
+        // Home opens with the first one in, or the empty page would flash by.
+        .onChange(of: imports.status(of: nil)?.outcome.count ?? 0) { _, count in if isAdding, count > 0 { finish() } }
+        .task { await Self.loadReader() }
     }
 
     private var words: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            NameText(text: "Find anything\nyou save.", size: 56, line: 52, tracking: -1.2, spoken: "Find anything you save.")
-            Text("Nails, homes, cafés, clothes, recipes. Share it to \(AppInfo.name), and it’s easy to find again.")
-                .foregroundStyle(Color.inkSecondary)
+        VStack(alignment: .leading, spacing: 12) {
+            NameText(text: "You saved it\nsomewhere.\nFind it here.", size: 52, line: 49, tracking: -1.2, spoken: "You saved it somewhere. Find it here.")
+            Text("Screenshots, links, posts and notes.").foregroundStyle(Color.inkSecondary)
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, Metrics.margin)
@@ -241,17 +46,55 @@ private struct WelcomeStep: View {
         .frame(maxWidth: Metrics.textWidth, alignment: .leading)
     }
 
+    private var promise: some View {
+        Text("\(AppInfo.name) never uploads your pictures.\nIt reads them on your iPhone.")
+            .font(.footnote)
+            .foregroundStyle(Color.inkSecondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, Metrics.margin)
+            .padding(.bottom, 12)
+    }
+
     private var buttons: some View {
         VStack(spacing: 0) {
-            Button("Get Started", action: onStart)
+            ManyScreenshotsButton(onPick: add) { ActionLabel(isAdding ? "Adding…" : "Add Screenshots", isBusy: isAdding, spinner: .white) }
                 .buttonStyle(.main)
-                .accessibilityIdentifier("onboardingContinue")
-            Button("Skip", action: onSkip)
+                .busy(isAdding)
+                .accessibilityIdentifier("onboardingAdd")
+            Button("Not Now", action: finish)
                 .buttonStyle(WordButtonStyle(color: .ink))
                 .accessibilityIdentifier("skipOnboarding")
         }
         .padding(.horizontal, Metrics.margin)
         .frame(maxWidth: Metrics.textWidth)
+    }
+
+    /// Goes on after this page has gone.
+    private func add(_ sources: [() async -> Data?]) {
+        isAdding = true
+        AppConfig.introStep = .find
+        let imports = imports, processor = processor, context = context
+        Task {
+            await imports.add(sources, to: nil, with: processor, in: context, isPaced: true) { await $0() }
+            if let outcome = imports.status(of: nil)?.outcome { AccessibilityNotification.Announcement(outcome.message).post() }
+        }
+    }
+
+    private func finish() {
+        if AppConfig.introStep == nil { AppConfig.introStep = .start }
+        AppConfig.onboardingDone = true
+        onFinish()
+    }
+
+    /// The system loads its reader at the first picture, which can take half a minute. Better now than after theirs are chosen.
+    private static func loadReader() async {
+        await Task.detached(priority: .utility) {
+            let space = CGColorSpaceCreateDeviceRGB(), info = CGImageAlphaInfo.noneSkipLast.rawValue
+            guard let blank = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info)?.makeImage() else { return }
+            _ = await PictureReader.read(blank, limit: 60)
+        }.value
     }
 }
 
@@ -264,8 +107,8 @@ private struct ExampleCovers: View {
         let glance: Glance
         let category: ItemCategory
 
-        init(_ category: ItemCategory, _ title: String, _ details: ItemDetails) {
-            glance = Glance(ParsedItem(category: category, title: title, platform: .web, details: details))
+        init(_ category: ItemCategory, _ title: String, _ details: ItemDetails, url: String? = nil, note: String? = nil) {
+            glance = Glance(ParsedItem(category: category, title: title, platform: .web, sourceURL: url.flatMap(URL.init(string:)), details: details), note: note)
             self.category = category
         }
     }
@@ -274,7 +117,8 @@ private struct ExampleCovers: View {
     private static let jacket = Example(.product, "Linen jacket", ItemDetails(product: ProductDetails(price: "$64", store: "Linen jacket")))
     private static let cafe = Example(.place, "Café", ItemDetails(place: PlaceDetails(city: "Brooklyn", kind: "Café", latitude: 40.7160, longitude: -73.9647)))
     private static let home = Example(.place, "Sunny one-bedroom", ItemDetails())
-    private static let recipe = Example(.recipe, "Tomatoes and burrata", ItemDetails(recipe: RecipeDetails(ingredients: ["4 tomatoes", "1 burrata", "basil"])))
+    /// A link someone wrote a note on. It isn't a food app.
+    private static let seats = Example(.idea, "example.com", ItemDetails(), url: "https://example.com", note: "Row F, seats 12 and 13")
     private static let mapID = UUID(uuidString: "5A3E1B52-6C0F-4B7E-9D51-2F1C7A0E8D11")!
 
     var body: some View {
@@ -289,7 +133,7 @@ private struct ExampleCovers: View {
                 VStack(spacing: 12) {
                     cover(Self.cafe, 1, height: 170 * scale, textScale: scale)
                     cover(Self.home, 3, height: 130 * scale, textScale: scale * 0.85)
-                    cover(Self.recipe, 4, height: 132 * scale, textScale: scale * 0.95)
+                    cover(Self.seats, 4, height: 132 * scale, textScale: scale * 0.95)
                 }
             }
         }

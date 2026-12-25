@@ -589,6 +589,19 @@ final class InboxProcessorTests: XCTestCase {
         for item in try library.items() { await ImageStore.shared.remove(item.id) }
     }
 
+    /// The steps after the welcome are for people who have just seen it.
+    func testAnInstallFromBeforeTheWelcomeNeverGetsTheStepsAfterIt() {
+        for moment in [IntroStep.Moment.addedScreenshots, .searched, .closed] {
+            XCTAssertNil(IntroStep.after(nil, moment))
+        }
+        XCTAssertEqual(IntroStep.after(.start, .addedScreenshots), .find)
+        XCTAssertEqual(IntroStep.after(.start, .searched), .start, "nothing was added yet")
+        XCTAssertEqual(IntroStep.after(.find, .searched), .share)
+        XCTAssertEqual(IntroStep.after(.find, .closed), .done)
+        XCTAssertEqual(IntroStep.after(.share, .closed), .done)
+        XCTAssertEqual(IntroStep.after(.done, .addedScreenshots), .done)
+    }
+
     func testAPictureChosenBesideALinkBecomesItsCoverIfItHasNone() async throws {
         let library = try TestLibrary()
         let first = Sample.photo(width: 670, height: 300), second = Sample.photo(width: 570, height: 300)

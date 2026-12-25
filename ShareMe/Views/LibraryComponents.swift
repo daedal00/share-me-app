@@ -380,6 +380,9 @@ struct EmptyLibraryView: View {
                 .buttonStyle(.main)
                 .accessibilityIdentifier("emptyAddButton")
                 .padding(.bottom, 8)
+            Button(action: onSample) { OptionLabel(text: "Try a Sample", symbol: PracticeSave.category(for: AppConfig.interests).symbolName, leadsOn: false) }
+                .buttonStyle(.option)
+                .accessibilityIdentifier("sampleButton")
             ManyScreenshotsButton(onPick: onScreenshots)
                 .buttonStyle(.option)
                 .accessibilityIdentifier("emptyAddScreenshots")
@@ -388,9 +391,6 @@ struct EmptyLibraryView: View {
                     .buttonStyle(.option)
                     .accessibilityIdentifier("startCollection")
             }
-            Button(action: onSample) { OptionLabel(text: "Try a Sample", symbol: PracticeSave.category(for: AppConfig.interests).symbolName, leadsOn: false) }
-                .buttonStyle(.option)
-                .accessibilityIdentifier("sampleButton")
             if sharing.canStart { JoinButton() }
             if instagram.isAvailable, !instagram.isConnected {
                 Button(action: onConnectInstagram) { OptionLabel(text: "Save by Sending on Instagram", symbol: "paperplane") }
