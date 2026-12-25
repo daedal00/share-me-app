@@ -393,6 +393,19 @@ final class InstagramExportTests: XCTestCase {
         XCTAssertEqual(problem { try read(posts("{oops}")) }, .damaged)
     }
 
+    /// Going over a huge entry again and again for what's left of it costs far more than it's worth.
+    func testABadEntryTooLargeToGoThroughAgainIsOnlyCounted() throws {
+        let entry = #"{"title":"x","string_map_data":{"Saved on":{"href":"https://www.instagram.com/reel/C9z/","timestamp":HERE}},"more":"MORE"}"#
+        for (bytes, more) in [(Array("1e400".utf8), "x"), (Array("1".utf8), #"\ud800"#)] {
+            let large = entry.replacingOccurrences(of: "MORE", with: String(repeating: more, count: 1_100_000))
+            let export = try spoiled(posts(post("C1a"), large, post("C2b")), with: bytes)
+            // A broken code is put right only in an entry small enough for that.
+            let isBroken = more != "x"
+            XCTAssertEqual(export.saves.map(\.url.lastPathComponent), ["C1a", "C2b"], "\(isBroken)")
+            XCTAssertEqual(export.unreadEntries, 1, "\(isBroken)")
+        }
+    }
+
     // MARK: One after the other
 
     func testTwoReadingsJoinAsTwoFilesReadTogether() throws {

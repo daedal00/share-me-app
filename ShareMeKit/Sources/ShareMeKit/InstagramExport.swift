@@ -118,6 +118,9 @@ public struct InstagramExport: Equatable, Sendable {
 
     /// Values in one entry of a list. A post with thirty hashtags has about two hundred.
     static let mostValues = 500_000
+    /// In bytes. A larger entry that can't be read isn't gone through again for what's left of it: that takes many times
+    /// its size in memory, or a minute.
+    static let largestRescued = 1_000_000
     static let longestList = 100_000
 
     // MARK: Files
@@ -635,14 +638,21 @@ private struct JSONParts {
     /// and anything else is left out, as little of it as can be. Nil if that's everything.
     func object() throws -> (json: Any?, isWhole: Bool) {
         let text = try brief()
+        guard range.count <= InstagramExport.largestRescued else {
+            let json = Self.strict(text)
+            return (json, json != nil)
+        }
         if let json = Self.json(text) { return (json, true) }
         return (salvaged(depth: 0), false)
     }
 
-    private static func json(_ text: Data) -> Any? {
+    private static func strict(_ text: Data) -> Any? {
         // Refuses anything nested hundreds deep, so going through it can't go too far down.
-        (try? JSONSerialization.jsonObject(with: text, options: .fragmentsAllowed))
-            ?? (try? JSONSerialization.jsonObject(with: InstagramExport.withoutBrokenCodes(text), options: .fragmentsAllowed))
+        try? JSONSerialization.jsonObject(with: text, options: .fragmentsAllowed)
+    }
+
+    private static func json(_ text: Data) -> Any? {
+        strict(text) ?? strict(InstagramExport.withoutBrokenCodes(text))
     }
 
     private func salvaged(depth: Int) -> Any? {
