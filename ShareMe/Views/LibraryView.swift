@@ -281,7 +281,7 @@ struct LibraryView: View {
             let existing = ownCollections.first { offer.interest.isNamed($0.name) }
             InterestSuggestionRow(offer: offer, existing: existing) { asked = AskedCollection(offer: offer, existing: existing) }
                 .padding(.horizontal, Metrics.margin)
-                .padding(.top, 16)
+                .padding(.top, 4)
         }
     }
 

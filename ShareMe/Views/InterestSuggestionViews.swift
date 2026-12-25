@@ -21,7 +21,6 @@ struct InterestSuggestionRow: View {
             }
         }
         .buttonStyle(RowButtonStyle(minHeight: 72))
-        .overlay(alignment: .top) { Hairline() }
         .accessibilityIdentifier("interestSuggestion")
     }
 }
