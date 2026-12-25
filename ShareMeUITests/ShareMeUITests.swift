@@ -2370,7 +2370,11 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertEqual(row.label, "You also saved some that fit")
         XCTAssertFalse(app.buttons["addChosenSaves"].exists, "nothing opens by itself")
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'french tips'")).firstMatch.exists)
-        scrollPage(to: row)
+        // Clear of the bar at the bottom, which is tall with large text.
+        for _ in 0..<8 where !row.exists || row.frame.maxY > app.frame.height * 0.6 {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+            start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
         sleep(1)
         snapshot("109-offer-row-\(look)")
         row.tap()
