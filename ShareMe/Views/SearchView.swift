@@ -7,6 +7,7 @@ struct SearchView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var width
     @Environment(UndoableDelete.self) private var undoableDelete
+    @Environment(PictureImport.self) private var imports
     let items: [Item]
     /// Where the search began. What's in it comes first.
     var collection: ItemCollection?
@@ -149,8 +150,8 @@ struct SearchView: View {
         .searchable(text: $text, isPresented: $isActive, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(collection.map { "Search \($0.name)" } ?? "Names, places, notes, any word"))
         .sheet(item: $organizing) { CollectionPicker(item: $0) }
         .sheet(item: $looking) { NameAFewView(only: $0.ids) }
-        // Again when one gets a name, so the same search finds it at once.
-        .task(id: [organizing?.id as AnyHashable] + LibrarySearch.changes(in: items)) { await LibrarySearch.shared.refresh(items) }
+        // Again when one gets a name or is read, so the same search finds it at once.
+        .task(id: [organizing?.id as AnyHashable] + LibrarySearch.changes(in: items, unread: imports.leftToRead)) { await LibrarySearch.shared.refresh(items) }
     }
 }
 

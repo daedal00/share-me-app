@@ -40,9 +40,11 @@ final class PictureImport {
     /// How many pictures the app was closed on, by collection. Kept until the person has seen it.
     private(set) var interrupted: [UUID: Int]
     private var statuses: [UUID: Status] = [:]
+    /// Every added picture whose words haven't been read yet, also after its line was closed.
+    private var unreadPictures: Set<UUID> = []
     @ObservationIgnored private var last: Task<Void, Never>?
     /// Added pictures whose reading gave up, to be tried again.
-    @ObservationIgnored private var unread: [Item] = []
+    @ObservationIgnored private var gaveUp: [Item] = []
     @ObservationIgnored private let read: (UUID) async -> String?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let lock: PhoneLock
@@ -86,6 +88,9 @@ final class PictureImport {
 
     /// Nil for the ones added to no collection.
     func status(of collection: ItemCollection?) -> Status? { statuses[collection?.id ?? Self.noCollection] }
+
+    /// How many pictures search can't know yet: added ones still to be read, and ones still to be added.
+    var leftToRead: Int { unreadPictures.count + statuses.values.reduce(0) { $0 + $1.total - $1.outcome.count } }
 
     /// Returns when these are done. A second batch waits for the first, and is counted with it until all of both are read.
     /// `load` gets one picture at a time, because 30 photos at full size wouldn't fit in memory.
@@ -147,6 +152,7 @@ final class PictureImport {
                 statuses[id]?.outcome.added += 1
                 statuses[id]?.added.append(item.id)
                 statuses[id]?.unreadYet.insert(item.id)
+                unreadPictures.insert(item.id)
                 // Once for them all.
                 if new.isEmpty, let home = home() { CollectionUse.used(home.id) }
                 new.append(item)
@@ -160,6 +166,7 @@ final class PictureImport {
         Task {
             await readText(of: new, with: processor, in: context, before: { if isPaced { await waitForGoodMoment(id, isReading: true) } }) {
                 statuses[id]?.unreadYet.remove($0)
+                unreadPictures.remove($0)
             }
             time.end()
         }
@@ -167,8 +174,8 @@ final class PictureImport {
 
     /// The ones whose reading gave up, once more. Called when the app comes back.
     func readAgain(with processor: InboxProcessor, in context: ModelContext) async {
-        let again = unread
-        unread = []
+        let again = gaveUp
+        gaveUp = []
         await readText(of: again, with: processor, in: context)
     }
 
@@ -180,7 +187,7 @@ final class PictureImport {
             defer { after(id) }
             let text = await read(id)
             guard !item.isDeleted, item.modelContext != nil else { continue }
-            if let text { processor.use(PictureWords(text: text), from: item, in: context) } else { unread.append(item) }
+            if let text { processor.use(PictureWords(text: text), from: item, in: context) } else { gaveUp.append(item) }
         }
     }
 

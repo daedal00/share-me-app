@@ -75,6 +75,16 @@ final class NameAFewTests: XCTestCase {
         }
     }
 
+    /// A picture read while search is open changes nothing about what's listed, only what it says.
+    func testSearchReadsAgainAsPicturesAreRead() throws {
+        _ = addLink("one")
+        let items = try library.items()
+        XCTAssertNotEqual(LibrarySearch.changes(in: items, unread: 1), LibrarySearch.changes(in: items, unread: 0), "the last one")
+        XCTAssertNotEqual(LibrarySearch.changes(in: items, unread: 11), LibrarySearch.changes(in: items, unread: 10))
+        // Not at every one: each refresh cancels the one before.
+        XCTAssertEqual(LibrarySearch.changes(in: items, unread: 10), LibrarySearch.changes(in: items, unread: 9))
+    }
+
     func testASearchWithADateOffersTheOnesFromAroundThen() throws {
         let recent = addLink("recent", daysAgo: 0), old = addLink("old", daysAgo: 200)
         addLink("named", daysAgo: 0).rename(to: "Ramen place")
