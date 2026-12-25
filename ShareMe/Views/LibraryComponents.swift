@@ -315,6 +315,7 @@ struct EmptyLibraryView: View {
     let onAdd: () -> Void
     /// Nil hides it.
     var onStartCollection: (() -> Void)?
+    let onScreenshots: ([() async -> Data?]) -> Void
     let onSample: () -> Void
     let onConnectInstagram: () -> Void
     let onBringSaves: () -> Void
@@ -379,6 +380,9 @@ struct EmptyLibraryView: View {
                 .buttonStyle(.main)
                 .accessibilityIdentifier("emptyAddButton")
                 .padding(.bottom, 8)
+            ManyScreenshotsButton(onPick: onScreenshots)
+                .buttonStyle(.option)
+                .accessibilityIdentifier("emptyAddScreenshots")
             if let onStartCollection {
                 Button(action: onStartCollection) { OptionLabel(text: "Start a Collection", symbol: "square.grid.2x2") }
                     .buttonStyle(.option)

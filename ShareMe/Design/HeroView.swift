@@ -81,6 +81,8 @@ struct HeroView<Content: View>: View {
     let size: HeroSize
     /// The height of the status and navigation bars, which it goes behind. Zero on a card.
     var topInset: CGFloat = 0
+    /// For a picture with words of its own: ours go under it, not on it.
+    var wordsBelow = false
     @ViewBuilder let content: Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -91,10 +93,13 @@ struct HeroView<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Metrics.margin)
             .padding(.bottom, 24)
-            .padding(.top, size.contentStart(look, topInset: topInset))
+            .padding(.top, look.isPicture && wordsBelow ? pictureHeight + 16 : size.contentStart(look, topInset: topInset))
             .frame(minHeight: look.isPicture ? size.height : size.paper, maxHeight: .infinity, alignment: .bottom)
             .background { backdrop }
     }
+
+    /// Under words of ours it can be shorter, so what follows them stays in view.
+    private var pictureHeight: CGFloat { max(wordsBelow ? min(size.picture, 240) : size.picture, 0) }
 
     private var backdrop: some View {
         let deep = Color(hex: look.color)
@@ -114,12 +119,14 @@ struct HeroView<Content: View>: View {
 
     private func pictureLayer(_ image: UIImage, _ deep: Color) -> some View {
         Color.clear
-            .frame(height: max(size.picture, 0))
+            .frame(height: pictureHeight)
             .overlay(alignment: .top) { Image(uiImage: image).resizable().scaledToFill() }
             .clipped()
             .overlay(alignment: .bottom) {
-                shade(HeroShade.melt, deep)
-                    .frame(height: max(size.picture - size.melt, 0))
+                if !wordsBelow {
+                    shade(HeroShade.melt, deep)
+                        .frame(height: max(size.picture - size.melt, 0))
+                }
             }
             .overlay(alignment: .top) {
                 if topInset > 0 {

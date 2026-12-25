@@ -40,6 +40,7 @@ struct ShareSheetView: View {
             }
         }
         .sensoryFeedback(.success, trigger: model.phase) { _, new in new == .saved }
+        .onDisappear { model.store() }
         .task(id: model.preview?.imageURL) {
             guard let url = model.preview?.imageURL else { return }
             let loaded = await SharedPicture.load(url)
@@ -79,7 +80,7 @@ struct ShareSheetView: View {
         let look = look, barBottom = screen.topInset, barLook = heroIsPast ? nil : look
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HeroView(look: look, picture: look.isPicture ? picture?.image : nil, size: model.asksName ? .shareAsking : .share, topInset: screen.topInset) { words(look) }
+                HeroView(look: look, picture: look.isPicture ? picture?.image : nil, size: model.asksName ? .shareAsking : .share, topInset: screen.topInset, wordsBelow: model.pictureHasWords) { words(look) }
                     .onGeometryChange(for: Bool.self) { $0.frame(in: .named("sheet")).maxY <= barBottom } action: { heroIsPast = $0 }
                 if let item = model.preview {
                     details(item)

@@ -1,4 +1,5 @@
 import MapKit
+import os
 import UIKit
 import ShareMeKit
 
@@ -50,6 +51,8 @@ actor ImageStore {
     /// Not to be tried again until the app is next opened.
     private var unreadable = Set<UUID>()
     private var lastReading: Task<PictureWords?, Never>?
+    /// Which stored pictures are how many bytes long, so looking for a repeat opens only those. Nil until first asked.
+    private let sizes = OSAllocatedUnfairLock<[Int: Set<UUID>]?>(initialState: nil)
     private var mapsRunning = 0
     private var mapsWaiting: [CheckedContinuation<Void, Never>] = []
     private static let maximumPixels = 1000
@@ -120,15 +123,30 @@ actor ImageStore {
     nonisolated func keep(_ picture: Data, for id: UUID) throws {
         makeFolder()
         try picture.write(to: file(id, "jpg"), options: Self.writing)
+        sizes.withLock { $0?[picture.count, default: []].insert(id) }
     }
 
-    /// Whether one of these is the same picture. Small copies of the same photo come out the same, byte for byte.
-    nonisolated func isKept(_ picture: Data, among ids: [UUID]) -> Bool {
-        ids.contains { id in
-            let stored = file(id, "jpg")
-            guard (try? stored.resourceValues(forKeys: [.fileSizeKey]))?.fileSize == picture.count else { return false }
-            return (try? Data(contentsOf: stored)) == picture
+    /// The stored pictures that are this one. Small copies of the same photo come out the same, byte for byte. What was
+    /// removed since is still listed, and matches nothing.
+    nonisolated func copies(of picture: Data) -> [UUID] {
+        let alike = sizes.withLock { sizes -> Set<UUID> in
+            if sizes == nil { sizes = measured() }
+            return sizes?[picture.count] ?? []
         }
+        return alike.filter { (try? Data(contentsOf: file($0, "jpg"))) == picture }
+    }
+
+    /// Nil if what's there can't be listed, so it's tried again.
+    nonisolated private func measured() -> [Int: Set<UUID>]? {
+        guard FileManager.default.fileExists(atPath: folder.path) else { return [:] }
+        guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey]) else { return nil }
+        var sizes: [Int: Set<UUID>] = [:]
+        for file in files where file.pathExtension == "jpg" {
+            guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
+                  let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize else { continue }
+            sizes[size, default: []].insert(id)
+        }
+        return sizes
     }
 
     nonisolated private func file(_ id: UUID, _ ending: String) -> URL { folder.appendingPathComponent("\(id.uuidString).\(ending)") }
@@ -227,6 +245,15 @@ actor ImageStore {
         }
         lastReading = task
         return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+    }
+
+    /// The same for whoever needs the words now, also if they were read before. Nil if reading gave up: then it's worth
+    /// asking again.
+    func words(of id: UUID) async -> PictureWords? {
+        unreadable.remove(id)
+        let read = await readWords(of: id)
+        if let stored = words(for: [id])[id] { return stored }
+        return read?.text.isEmpty == false ? read : nil
     }
 
     private func readNow(_ id: UUID) async -> PictureWords? {

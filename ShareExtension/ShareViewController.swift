@@ -34,6 +34,12 @@ final class ShareViewController: UIViewController {
         let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
         Task { await model.start(with: items) }
     }
+
+    /// Swiped away: what was typed a moment ago is stored now.
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        model.store()
+    }
 }
 
 /// State for the share sheet: save first, then enrich.
@@ -75,12 +81,20 @@ final class ShareModel {
     var isLooking = true
     /// The page has had its chance to say what this is, whether it could be reached or not.
     private var hasLooked = false
-    var note = ""
+    var note = "" {
+        didSet { if note != oldValue { storeSoon() } }
+    }
     /// What they call it, if they were asked.
-    var name = ""
+    var name = "" {
+        didSet { if name != oldValue { storeSoon() } }
+    }
+    /// Waits for the typing to pause. Nil when there's nothing left to store.
+    @ObservationIgnored private var unstored: Task<Void, Never>?
     /// Nothing that was shared says what it is, so there's a question for it. It goes nowhere while there's an answer in it.
     /// One name for several pictures would be wrong for most of them.
     var asksName: Bool { others.isEmpty && hasLooked && (glance?.isUnnamed == true || !name.isEmpty) }
+    /// Words were read in the picture the sheet shows.
+    var pictureHasWords: Bool { entry?.hasPicture == true && entry?.input.origin == .picture }
     /// How many of the shared pictures are saved, each by itself, and how many couldn't be.
     private(set) var savedPictures = 0
     private(set) var missedPictures = 0
@@ -267,6 +281,7 @@ final class ShareModel {
         userChangedCategory = true
         self.category = category
         sort()
+        keep()
     }
 
     /// Chooses a collection, or takes the choice back. Stored at once, so it stays when the sheet is swiped away.
@@ -275,16 +290,46 @@ final class ShareModel {
         collectionID = collectionID == id ? nil : id
         entry?.collectionID = collectionID
         for index in others.indices { others[index].collectionID = collectionID }
-        // If one can't be written now, Done tries again.
+        keep()
+    }
+
+    private func storeSoon() {
+        unstored?.cancel()
+        unstored = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { keep() }
+        }
+    }
+
+    /// For when the sheet goes away. With nothing new it writes nothing, so an entry the app has taken in stays gone.
+    func store() {
+        if unstored != nil { keep() }
+    }
+
+    /// Stores what they've added, so it stays when the sheet is swiped away. If it can't be written now, Done tries again.
+    private func keep() {
+        unstored?.cancel()
+        unstored = nil
+        guard !isFinished else { return }
+        addChanges()
         for entry in all { try? inbox.save(entry) }
     }
 
-    func done() {
+    /// Puts the name, note and category into the entries, so whatever writes them next has these too.
+    private func addChanges() {
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        for var entry in all {
+        func add(to entry: inout InboxEntry) {
             entry.note = trimmed.isEmpty ? nil : trimmed
             entry.name = SaveName.typed(name)
             entry.categoryOverride = userChangedCategory ? category : nil
+        }
+        if entry != nil { add(to: &entry!) }
+        for index in others.indices { add(to: &others[index]) }
+    }
+
+    func done() {
+        addChanges()
+        for entry in all {
             do { try inbox.save(entry) } catch {
                 changesFailed = true
                 return
