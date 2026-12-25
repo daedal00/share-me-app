@@ -55,18 +55,39 @@ final class StillLookingTests: XCTestCase {
         XCTAssertTrue(looking.words.contains("thing 1"))
     }
 
-    func testTheWordsBecomeTheNameOfASaveThatHasNone() {
-        let looking = StillLooking(file: file), item = add("", isNamed: false)
-        looking.keep("green sofa")
-        let undo = looking.found("green sofa", as: item, isShared: false)
-        XCTAssertEqual(item.title, "green sofa")
-        XCTAssertTrue(item.titleIsEdited)
-        XCTAssertNil(item.note)
-        XCTAssertEqual(looking.words, [])
-
+    func testARemovedSearchCanBePutBackWhereItWas() {
+        let looking = StillLooking(file: file)
+        for words in ["green sofa", "blue lamp", "oak desk"] { looking.keep(words) }
+        let undo = looking.remove("blue lamp")
+        XCTAssertEqual(looking.words, ["oak desk", "green sofa"])
         undo()
+        undo()
+        XCTAssertEqual(looking.words, ["oak desk", "blue lamp", "green sofa"])
+        XCTAssertEqual(StillLooking(file: file).words, ["oak desk", "blue lamp", "green sofa"])
+    }
+
+    /// A search isn't a name the person chose, and a name goes out with Send as Text.
+    func testTheWordsGoInTheNoteOfASaveThatHasNoName() {
+        let looking = StillLooking(file: file), item = add("", isNamed: false)
+        let collection = ItemCollection(name: "My flat")
+        library.context.insert(collection)
+        item.file(in: collection)
+        // With one named beside it, the other is counted.
+        add("Fern couch").file(in: collection)
+        looking.keep("green sofa")
+        let undo = looking.found("green sofa", as: item)
         XCTAssertEqual(item.title, InboxEntry.pictureTitle)
         XCTAssertFalse(item.titleIsEdited)
+        XCTAssertEqual(item.note, "green sofa")
+        XCTAssertEqual(looking.words, [])
+        let text = SharedOffer.message(name: collection.name, saves: SharedCopies.saves(collection.saves()))
+        let want = WantList(collection, saves: collection.saves()).text
+        XCTAssertTrue(text.contains("And 1 that isn’t listed"), text)
+        XCTAssertTrue(want.contains("• 1 more, in the picture"), want)
+        XCTAssertFalse((text + want).contains("green sofa"), text + want)
+
+        undo()
+        XCTAssertNil(item.note)
         XCTAssertEqual(looking.words, ["green sofa"])
     }
 
@@ -76,10 +97,10 @@ final class StillLookingTests: XCTestCase {
         looking.keep("green sofa")
         looking.keep("blue lamp")
 
-        let undo = looking.found("green sofa", as: bare, isShared: false)
+        let undo = looking.found("green sofa", as: bare)
         XCTAssertEqual(bare.title, "Fern couch")
         XCTAssertEqual(bare.note, "green sofa")
-        _ = looking.found("blue lamp", as: noted, isShared: false)
+        _ = looking.found("blue lamp", as: noted)
         XCTAssertEqual(noted.note, "for the flat\nblue lamp")
 
         undo()
@@ -90,50 +111,11 @@ final class StillLookingTests: XCTestCase {
     func testUndoLeavesWhatWasWrittenSince() {
         let looking = StillLooking(file: file), item = add("Fern couch")
         looking.keep("green sofa")
-        let undo = looking.found("green sofa", as: item, isShared: false)
+        let undo = looking.found("green sofa", as: item)
         item.note = "green sofa, the small one"
         undo()
         XCTAssertEqual(item.note, "green sofa, the small one")
         XCTAssertEqual(looking.words, ["green sofa"])
-    }
-
-    /// A name goes to the others in a shared collection, and a note never does.
-    func testTheWordsOfASharedSaveGoInItsNoteEvenWithoutAName() {
-        let looking = StillLooking(file: file), item = add("", isNamed: false)
-        looking.keep("green sofa")
-        let undo = looking.found("green sofa", as: item, isShared: true)
-        XCTAssertEqual(item.title, InboxEntry.pictureTitle)
-        XCTAssertFalse(item.titleIsEdited)
-        XCTAssertEqual(item.note, "green sofa")
-        XCTAssertEqual(looking.words, [])
-
-        undo()
-        XCTAssertNil(item.note)
-        XCTAssertEqual(looking.words, ["green sofa"])
-    }
-
-    func testASaveIsSharedByItsCollectionOrAsAPost() {
-        let mine = ItemCollection(name: "My flat"), copy = ItemCollection(name: "Ben's flat"), own = ItemCollection(name: "Own")
-        for collection in [mine, copy, own] { library.context.insert(collection) }
-        let filed = add("Fern couch"), copied = add("Moss couch"), posted = add("Lamp"), alone = add("Desk")
-        let linked = Item(title: "Rug", sourceURL: URL(string: "https://www.instagram.com/p/ABC/"), status: .parsed)
-        library.context.insert(linked)
-        filed.file(in: mine)
-        copied.file(in: copy)
-        alone.file(in: own)
-        let content = { (url: String?) in SharedContent(ParsedItem(category: .idea, title: "Any", platform: .instagram, sourceURL: url.flatMap(URL.init(string:)))) }
-        let me = SharedDisplay.Person(name: "Ana", isMe: true)
-        var shared = [
-            SharedDisplay(name: "Flat", style: CollectionStyle(.looks, .tried), people: [me], posts: [], isMine: true, startedFrom: mine.id),
-            SharedDisplay(id: copy.id, name: "Ben's", style: CollectionStyle(.looks, .tried), people: [me], posts: [
-                SharedDisplay.Post(content: content(nil), addedBy: [me], source: posted.id),
-                SharedDisplay.Post(content: content("https://www.instagram.com/reel/ABC/"), addedBy: [me]),
-            ], isMine: false),
-        ]
-        let isShared = { (item: Item) in SharedCopies.isShared(item, in: shared) }
-        XCTAssertEqual([filed, copied, posted, linked, alone].map(isShared), [true, true, true, true, false])
-        for index in shared.indices { shared[index].state = .ended }
-        XCTAssertEqual([filed, copied, posted, linked, alone].map(isShared), [false, false, false, false, false], "nothing goes to anyone any more")
     }
 
     /// Say while the phone is still locked.
@@ -156,8 +138,11 @@ final class StillLookingTests: XCTestCase {
         try Data("not a list".utf8).write(to: file)
         let looking = StillLooking(file: file)
         XCTAssertEqual(looking.words, [])
+        let aside = file.appendingPathExtension("damaged")
+        XCTAssertEqual(try String(contentsOf: aside, encoding: .utf8), "not a list")
+        // What's in it may be private, so it doesn't stay for good.
         looking.keep("blue lamp")
         XCTAssertEqual(StillLooking(file: file).words, ["blue lamp"])
-        XCTAssertEqual(try String(contentsOf: file.appendingPathExtension("damaged"), encoding: .utf8), "not a list")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: aside.path))
     }
 }

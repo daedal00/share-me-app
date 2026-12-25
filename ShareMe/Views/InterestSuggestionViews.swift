@@ -49,19 +49,6 @@ struct InterestMadeRow: View {
     }
 }
 
-/// Large rows slide under the bar's title and Cancel, so there it's solid, as on the share sheet.
-private struct SolidBarAtLargeText: ViewModifier {
-    @Environment(\.dynamicTypeSize) private var typeSize
-    let title: String
-
-    func body(content: Content) -> some View {
-        if typeSize.isAccessibilitySize {
-            content.barOverHero(title: title, look: nil)
-        } else {
-            content
-        }
-    }
-}
 
 /// Which saves it would be, each of which can be left out, and the answer.
 struct InterestSuggestionSheet: View {

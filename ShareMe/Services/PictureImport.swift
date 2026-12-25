@@ -40,6 +40,8 @@ final class PictureImport {
     /// How many pictures the app was closed on, by collection. Kept until the person has seen it.
     private(set) var interrupted: [UUID: Int]
     private var statuses: [UUID: Status] = [:]
+    /// Why adding or reading is waiting, also once its line has been closed.
+    private(set) var pause: AddingPause?
     /// Every added picture whose words haven't been read yet, also after its line was closed.
     private var unreadPictures: Set<UUID> = []
     @ObservationIgnored private var last: Task<Void, Never>?
@@ -81,13 +83,18 @@ final class PictureImport {
     private func waitForGoodMoment(_ id: UUID, isReading: Bool) async {
         while !Task.isCancelled, let why = conditions(isReading) {
             statuses[id]?.pause = why
+            pause = why
             try? await Task.sleep(for: pauseStep)
         }
         statuses[id]?.pause = nil
+        pause = nil
     }
 
     /// Nil for the ones added to no collection.
     func status(of collection: ItemCollection?) -> Status? { statuses[collection?.id ?? Self.noCollection] }
+
+    /// Whether this picture's words are still to be read, so it may yet name itself.
+    func isWaiting(_ id: UUID) -> Bool { unreadPictures.contains(id) }
 
     /// How many pictures search can't know yet: added ones still to be read, and ones still to be added.
     var leftToRead: Int { unreadPictures.count + statuses.values.reduce(0) { $0 + $1.total - $1.outcome.count } }
