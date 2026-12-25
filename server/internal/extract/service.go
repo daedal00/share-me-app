@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strings"
 	"time"
@@ -209,7 +210,7 @@ func (s *Service) shared(ctx context.Context, in Input, page *Page, key string, 
 	}
 	if page != nil && !namesPost(in.URL) && namesPost(page.FinalURL) {
 		if s.Cache != nil {
-			_ = s.Cache.Put(aliasKey(CanonicalKey(in.URL)), page.FinalURL, aliasTTL)
+			s.keep(aliasKey(CanonicalKey(in.URL)), page.FinalURL, aliasTTL)
 		}
 		return result{}, movedLink{page}
 	}
@@ -250,7 +251,7 @@ func (s *Service) fromText(ctx context.Context, in Input, page *Page, canonical 
 			if err == nil && s.Cache != nil {
 				kept := r.item
 				kept.SourceURL, kept.RawText = "", ""
-				_ = s.Cache.Put(key, kept, min(textTTL, ttl(kept)))
+				s.keep(key, kept, min(textTTL, ttl(kept)))
 			}
 			return r, err
 		})
@@ -322,11 +323,19 @@ func (s *Service) ask(ctx context.Context, in Input, page *Page, budget Budget) 
 }
 
 func (s *Service) remember(key string, item ParsedItem) {
+	item.SourceURL = ""
+	s.keep(key, item, ttl(item))
+}
+
+// keep stores something for next time. The answer stands if it can't, but a full disk or cache mustn't go
+// unnoticed: every repeat is then paid for again. The key is left out of the log, as it names the post.
+func (s *Service) keep(key string, value any, life time.Duration) {
 	if s.Cache == nil {
 		return
 	}
-	item.SourceURL = ""
-	_ = s.Cache.Put(key, item, ttl(item))
+	if err := s.Cache.Put(key, value, life); err != nil {
+		slog.Warn("result not kept", "err", err)
+	}
 }
 
 func ttl(item ParsedItem) time.Duration {
