@@ -264,6 +264,25 @@ final class ShareMeUITests: XCTestCase {
         snapshot("home-used-last-first")
     }
 
+    /// The tabs are how to look through everything, so the floating bar doesn't cover them when Home opens.
+    func testHomeShowsItsTabsAtFirstView() {
+        launch("-sampleCollections")
+        let tab = button(beginning: "All"), search = app.buttons["searchButton"], day = app.staticTexts["collectionDay"]
+        func check(_ name: String) {
+            XCTAssertTrue(tab.waitForExistence(timeout: 5))
+            XCTAssertTrue(search.waitForExistence(timeout: 5))
+            sleep(1)
+            snapshot("home-tabs-\(name)")
+            XCTAssertLessThanOrEqual(tab.frame.maxY, search.frame.minY, "\(name): \(tab.frame) \(search.frame)")
+        }
+        XCTAssertTrue(day.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["startCollection"].label, "Start a Collection")
+        check("near")
+        app.buttons["Not Now"].firstMatch.tap()
+        XCTAssertTrue(day.waitForNonExistence(timeout: 5))
+        check("later")
+    }
+
     /// Without a collection there's no row.
     func testNoCollectionNoRowInTheShareSheet() {
         launch("-previewShareSheet", "-onlyALink")
