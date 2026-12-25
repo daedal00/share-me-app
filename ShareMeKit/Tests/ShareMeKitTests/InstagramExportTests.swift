@@ -422,6 +422,17 @@ final class InstagramExportTests: XCTestCase {
         XCTAssertEqual(two.saves.map(\.url.lastPathComponent), ["C1a", "C2b", "C4d"])
     }
 
+    /// Going through a broken entry costs by its size too, so one file gets only so much of that.
+    func testLargeBrokenEntriesUseUpWhatOneFileGets() throws {
+        let deep = String(repeating: "[", count: 11) + "\"" + String(repeating: "x", count: 900_000) + "\",x" + String(repeating: "]", count: 11)
+        let last = #"{"0":x,"# + post("C9z").dropFirst()
+        let one = try read(posts(post("C1a"), deep, last))
+        XCTAssertEqual(one.saves.map(\.url.lastPathComponent), ["C1a", "C9z"])
+        let many = try read(posts(post("C1a"), Array(repeating: deep, count: 6).joined(separator: ","), last))
+        XCTAssertEqual(many.saves.map(\.url.lastPathComponent), ["C1a"])
+        XCTAssertEqual(many.unreadEntries, 7)
+    }
+
     /// A caption cut off in the middle of an emoji is common, and a collection is one entry with all its posts.
     func testHalfAnEmojiInALargeCollectionCostsNothing() throws {
         let filler = String(repeating: "glaze ", count: 100)

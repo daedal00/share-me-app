@@ -124,6 +124,8 @@ public struct InstagramExport: Equatable, Sendable {
     /// Values and names that can't be read, while going through such entries for what's left. Each try costs memory and time,
     /// so after this many nothing more of the entry, or of the file, is gone through, and the entry counts as unread.
     static let mostFailedInEntry = 2_000, mostFailedInFile = 20_000
+    /// And so many bytes of one file are tried: large entries nested deep take a second each and hardly any tries.
+    static let mostTriedBytesInFile = 50_000_000
     static let longestList = 100_000
 
     // MARK: Files
@@ -219,7 +221,7 @@ public struct InstagramExport: Equatable, Sendable {
                     continue
                 }
                 let known = reader
-                reader.failedTries = 0
+                reader.left = Allowance()
                 do {
                     try reader.read(JSONParts(file.data), isAboutCollections: file.name.lowercased().contains("collection"))
                 } catch {
@@ -287,8 +289,8 @@ public struct InstagramExport: Equatable, Sendable {
 
 private struct Reader {
     var export: InstagramExport
-    /// In the file being read.
-    var failedTries = 0
+    /// For the file being read.
+    var left = Allowance()
     private var places: [String: Int]
     private var names: [String: String]
 
@@ -335,7 +337,7 @@ private struct Reader {
         let entries = try parts.map { part -> (json: JSONParts, entry: Entry, isWhole: Bool) in
             var entry = Entry(), isWhole = true
             try releasing {
-                let object = try part.value.object(failedInFile: &failedTries)
+                let object = try part.value.object(left: &left)
                 isWhole = object.isWhole
                 if let json = object.json { Self.look(at: json, key: "", into: &entry, depth: 0) }
             }
@@ -559,6 +561,12 @@ extension InstagramExport {
 
 // MARK: - In parts
 
+/// What may still be spent on going through broken entries.
+private struct Allowance {
+    var tries = InstagramExport.mostFailedInFile, bytes = InstagramExport.mostTriedBytesInFile
+    var isSpent: Bool { tries <= 0 || bytes <= 0 }
+}
+
 /// Frees what reading one part left behind before the next. There's nothing to free that way on Linux.
 private func releasing<T>(_ work: () throws -> T) rethrows -> T {
     #if canImport(ObjectiveC)
@@ -642,14 +650,15 @@ private struct JSONParts {
 
     /// All of it, with long lists cut short. Not whole when something in it can't be read: a bad byte becomes "\u{FFFD}",
     /// and anything else is left out, as little of it as can be. Nil if that's everything.
-    func object(failedInFile: inout Int) throws -> (json: Any?, isWhole: Bool) {
+    func object(left: inout Allowance) throws -> (json: Any?, isWhole: Bool) {
         let text = try brief()
         if let json = Self.json(text) { return (json, true) }
         guard range.count <= InstagramExport.largestRescued else { return (nil, false) }
-        var left = min(InstagramExport.mostFailedInEntry, InstagramExport.mostFailedInFile - failedInFile)
-        let most = left
-        let json = salvaged(depth: 0, left: &left)
-        failedInFile += most - left
+        var entry = left
+        entry.tries = min(InstagramExport.mostFailedInEntry, left.tries)
+        let most = entry.tries
+        let json = salvaged(depth: 0, left: &entry)
+        (left.tries, left.bytes) = (left.tries - (most - entry.tries), entry.bytes)
         return (json, false)
     }
 
@@ -659,21 +668,23 @@ private struct JSONParts {
             ?? (try? JSONSerialization.jsonObject(with: InstagramExport.withoutBrokenCodes(text), options: .fragmentsAllowed))
     }
 
-    /// What can be read of it, part by part, until `left` tries have failed.
-    private func salvaged(depth: Int, left: inout Int) -> Any? {
-        guard left > 0 else { return nil }
+    /// What can be read of it, part by part, until `left` is spent.
+    private func salvaged(depth: Int, left: inout Allowance) -> Any? {
+        guard !left.isSpent else { return nil }
+        left.bytes -= range.count
         let whole: Any? = releasing {
             (try? brief()).flatMap { text in Self.json(text) ?? Self.json(Data(String(decoding: text, as: UTF8.self).utf8)) }
         }
         if let whole { return whole }
-        left -= 1
+        left.tries -= 1
         // No further than an entry is looked at.
         guard depth < 12, let parts = try? parts(most: Self.longestInside).parts, !parts.isEmpty else { return nil }
         guard isObject else { return parts.compactMap { $0.value.salvaged(depth: depth + 1, left: &left) } }
         return Dictionary(parts.compactMap { part -> (String, Any)? in
-            guard left > 0 else { return nil }
+            guard !left.isSpent else { return nil }
+            left.bytes -= part.key.utf8.count
             guard let key = releasing({ Self.json(Data(part.key.utf8)) }) as? String else {
-                left -= 1
+                left.tries -= 1
                 return nil
             }
             return part.value.salvaged(depth: depth + 1, left: &left).map { (key, $0) }
