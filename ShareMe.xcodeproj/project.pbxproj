@@ -19,6 +19,7 @@
 		09AFFF7F82C9E3DBCF6242D9 /* LibraryWork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8724AE076C564FF9F883A3A6 /* LibraryWork.swift */; };
 		09BE22BB2D0A500E7D03828A /* TellUsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EBCAD03545CEA1D35722E64 /* TellUsTests.swift */; };
 		09E7B844C89CE33C1965B82D /* InterestSuggesterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 081A9894E7FC3910008503A7 /* InterestSuggesterTests.swift */; };
+		0B78E2E141207526153310CB /* HowToShareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2C78F63F5102D158D2C307E /* HowToShareView.swift */; };
 		0C6EE4683EC1AE9493487170 /* LinkOnlySection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99E66D038F96B00BF674CC8A /* LinkOnlySection.swift */; };
 		0CF0ECE221FFBA7C3B14AA01 /* Sample-nail-check.jpg in Resources */ = {isa = PBXBuildFile; fileRef = E59DFA619447CB3AC067D3A2 /* Sample-nail-check.jpg */; };
 		116E7EE6EECDDD9AC585E500 /* Sample-coast.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 2C7EECB83B106E5656E08E68 /* Sample-coast.jpg */; };
@@ -354,6 +355,7 @@
 		D1A9F4D8F6E1FE58F1FE4109 /* CatchUpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatchUpView.swift; sourceTree = "<group>"; };
 		D1B7EB99F9779F29C6864DDC /* AIRefiner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIRefiner.swift; sourceTree = "<group>"; };
 		D206E83D460A50A0C5A69830 /* PictureImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureImport.swift; sourceTree = "<group>"; };
+		D2C78F63F5102D158D2C307E /* HowToShareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HowToShareView.swift; sourceTree = "<group>"; };
 		D304EFB81DB2A83F090D02C5 /* Sample-home.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-home.jpg"; sourceTree = "<group>"; };
 		D4DBECA4DD812F5877C8E2AD /* ShareMeUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ShareMeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D8A173BEB6F54B3F35C1B993 /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
@@ -693,6 +695,7 @@
 		EF76AD9840E0BC03EFA44405 /* Onboarding */ = {
 			isa = PBXGroup;
 			children = (
+				D2C78F63F5102D158D2C307E /* HowToShareView.swift */,
 				0BAC4C0A76EC87489EF095A0 /* OnboardingView.swift */,
 			);
 			path = Onboarding;
@@ -983,6 +986,7 @@
 				35291AA43E1823DD4773766D /* HeroView.swift in Sources */,
 				FBD4CFB3792A79E8101B2D40 /* HomeContents.swift in Sources */,
 				ACB73FB5659141723B05F605 /* HomeTop.swift in Sources */,
+				0B78E2E141207526153310CB /* HowToShareView.swift in Sources */,
 				BA4316E8CC0F987988F68647 /* ImageStore.swift in Sources */,
 				21DD5E6E48DA8934E552C2E9 /* InboxProcessor.swift in Sources */,
 				891FD830F5C82C7DE1BD1DFE /* InstagramInbox.swift in Sources */,

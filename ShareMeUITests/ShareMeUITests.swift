@@ -2689,8 +2689,21 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(button(beginning: "Recipe: Miso").waitForExistence(timeout: 10))
         sleep(1)
         snapshot("first-\(mode)-4-found")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let back = app.navigationBars.buttons["BackButton"]
+        // The first tap may only close the search field.
+        if !back.exists { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
         XCTAssertTrue(app.buttons["nameThem"].waitForExistence(timeout: 5), "naming comes after")
+        sleep(1)
+        snapshot("first-\(mode)-5-receipt")
+        let share = app.buttons["howToShare"]
+        share.tap()
+        XCTAssertTrue(app.staticTexts["Save from Any App"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("first-\(mode)-6-how-to-share")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(share.waitForNonExistence(timeout: 5), "shown once")
     }
 
     // MARK: Finishing a recipe

@@ -19,6 +19,8 @@ struct PicturesAdded: View {
     var onClose: (() -> Void)?
     /// Goes to search. Only Home's line leads there.
     var onFind: (() -> Void)?
+    /// Shows how to save from other apps.
+    var onShare: (() -> Void)?
     /// How far someone new has come. Nil for everyone else.
     var intro: IntroStep?
 
@@ -138,6 +140,10 @@ struct PicturesAdded: View {
             if isFinding { findOne }
             if let onName, !nameless.isEmpty {
                 Button("Name Them") { onName(nameless) }.frame(minHeight: 44).accessibilityIdentifier("nameThem")
+            }
+            // Someone who started with screenshots has not been told.
+            if let onShare, intro == .share {
+                Button("How to Share", action: onShare).frame(minHeight: 44).accessibilityIdentifier("howToShare")
             }
             Button("Close") { onClose?() }.frame(minHeight: 44).accessibilityIdentifier("closePictures")
         }
