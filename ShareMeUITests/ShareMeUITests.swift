@@ -508,20 +508,23 @@ final class ShareMeUITests: XCTestCase {
         launch("-sampleNails")
         let row = app.buttons["interestSuggestion"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
-        XCTAssertTrue(row.label.contains("9 saves look like Nails"), row.label)
+        XCTAssertTrue(row.label.contains("9 saves could go in “Nails”"), row.label)
         row.tap()
         // The sheet's row, not the card of the same save behind it.
         let first = app.buttons.matching(identifier: "interestSave").matching(NSPredicate(format: "label BEGINSWITH %@", "Aura nails in soft pink")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 5))
         XCTAssertTrue(first.isSelected, first.debugDescription)
+        XCTAssertEqual(app.buttons["interestYes"].label, "Make Collection with 9")
+        XCTAssertTrue(app.buttons["Cancel"].exists)
         first.tap()
         XCTAssertFalse(first.isSelected)
+        XCTAssertEqual(app.buttons["interestYes"].label, "Make Collection with 8")
         app.buttons["interestYes"].tap()
         XCTAssertTrue(app.staticTexts["Made “Nails” with 8 saves"].waitForExistence(timeout: 5))
         XCTAssertFalse(row.exists)
         app.buttons["undoDelete"].tap()
         XCTAssertTrue(row.waitForExistence(timeout: 10))
-        XCTAssertTrue(row.label.contains("9 saves look like Nails"), row.label)
+        XCTAssertTrue(row.label.contains("9 saves could go in “Nails”"), row.label)
 
         row.tap()
         XCTAssertTrue(first.waitForExistence(timeout: 5))

@@ -12,8 +12,8 @@ struct InterestSuggestionRow: View {
             HStack(spacing: 14) {
                 Image(systemName: "rectangle.stack.badge.plus").font(.title3).foregroundStyle(Color.accentText)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(offer.saves.count) saves look like \(offer.interest.name)").font(.headline).foregroundStyle(Color.ink)
-                    Text(existing.map { "Add them to “\($0.name)”?" } ?? "Make a collection?").font(.subheadline).foregroundStyle(Color.inkSecondary)
+                    Text("\(offer.saves.count) saves could go in “\(existing?.name ?? offer.interest.name)”").font(.headline).foregroundStyle(Color.ink)
+                    Text(existing == nil ? "Make a collection?" : "Add them?").font(.subheadline).foregroundStyle(Color.inkSecondary)
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
@@ -54,7 +54,7 @@ struct InterestSuggestionSheet: View {
             .navigationTitle(existing.map(\.name) ?? offer.interest.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Not Now") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
             .safeAreaInset(edge: .bottom) {
                 if !typeSize.isAccessibilitySize {
@@ -70,7 +70,7 @@ struct InterestSuggestionSheet: View {
                 dismiss()
                 onYes(left)
             } label: {
-                ActionLabel(existing == nil ? "Make Collection" : "Add \(chosen) to Collection")
+                ActionLabel(existing == nil ? "Make Collection with \(chosen)" : "Add \(chosen) to Collection")
             }
             .buttonStyle(.main)
             .disabled(chosen == 0)
