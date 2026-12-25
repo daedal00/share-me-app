@@ -20,7 +20,7 @@ struct PicturesAdded: View {
         if status.isRunning {
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-                Text(status.progress)
+                Text(status.pause?.message ?? status.progress)
             }
             .frame(minHeight: 44)
             .accessibilityElement(children: .combine)

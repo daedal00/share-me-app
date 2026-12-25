@@ -523,6 +523,33 @@ final class InboxProcessorTests: XCTestCase {
         for item in try library.items() { await ImageStore.shared.remove(item.id) }
     }
 
+    func testScreenshotsWaitWhileThePhoneIsHotAndGoOnByThemselves() async throws {
+        let library = try TestLibrary()
+        var pause: AddingPause? = .hot, loads = 0, reads = 0
+        let adding = PictureImport(defaults: try emptyDefaults(), conditions: { _ in pause }, pauseStep: .milliseconds(10)) { _ in
+            reads += 1
+            return ""
+        }
+        let photos = [Sample.photo(width: 660, height: 300), Sample.photo(width: 560, height: 300)]
+        let task = Task {
+            await adding.add(photos, to: nil, with: library.processor, in: library.context, isPaced: true) { photo -> Data? in
+                loads += 1
+                return photo
+            }
+        }
+        for _ in 0..<500 where adding.status(of: nil)?.pause == nil { try? await Task.sleep(for: .milliseconds(10)) }
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(adding.status(of: nil)?.pause, .hot)
+        XCTAssertEqual(loads, 0)
+        pause = nil
+        await task.value
+        for _ in 0..<500 where adding.status(of: nil)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual([loads, reads], [2, 2])
+        XCTAssertNil(adding.status(of: nil)?.pause)
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
     func testPictureOnAFullPhoneComesBackToItsCollection() async throws {
         let library = try TestLibrary()
         let nails = ItemCollection(name: "Nails")

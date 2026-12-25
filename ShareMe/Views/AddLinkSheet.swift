@@ -16,6 +16,7 @@ struct AddLinkSheet: View {
     var onAdded: (Item) -> Void = { _ in }
     @State private var text = ""
     @State private var chosen: [PhotosPickerItem] = []
+    @State private var screenshots: [PhotosPickerItem] = []
     /// Several were chosen while something was typed here, so the sheet stayed.
     @State private var addedSeveral = false
     @State private var readingScreenshot = false
@@ -81,6 +82,9 @@ struct AddLinkSheet: View {
                         .buttonStyle(.option)
                         .busy(readingScreenshot)
                         .accessibilityIdentifier("choosePicture")
+                    screenshotsButton
+                        .buttonStyle(.option)
+                        .accessibilityIdentifier("addScreenshots")
                     if addedSeveral, let status = imports.status(of: collection) { PicturesAdded(status: status) }
                     if collection == nil, Features.isOn(.instagramImport) { bringButton }
                     if let picture, !hasLink {
@@ -141,6 +145,12 @@ struct AddLinkSheet: View {
                     readingScreenshot = false
                 }
             }
+            .onChange(of: screenshots) { _, picked in
+                guard !picked.isEmpty else { return }
+                screenshots = []
+                // Each is a save, also when there's only one.
+                addSeveral(picked, isPaced: true) { try? await $0.loadTransferable(type: Data.self) }
+            }
             .alert(problem?.rawValue ?? "", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }, presenting: problem) { _ in
                 Button("OK", role: .cancel) {}
             } message: {
@@ -168,12 +178,27 @@ struct AddLinkSheet: View {
         PhotosPicker(selection: $chosen, maxSelectionCount: 30, selectionBehavior: .ordered, matching: .images) { label }
     }
 
+    /// Many at once, from Apple's picker showing only screenshots. It needs no permission to see the photos.
+    @ViewBuilder
+    private var screenshotsButton: some View {
+        let label = OptionLabel(text: "Add Screenshots", symbol: "rectangle.on.rectangle")
+        #if DEBUG
+        if AppConfig.hasArgument("-samplePhotos") {
+            Button { addSeveral(SampleData.photos(for: .looks) + [SampleData.screenshotName], isPaced: true) { SampleData.photo($0) } } label: { label }
+        } else {
+            PhotosPicker(selection: $screenshots, maxSelectionCount: 300, matching: .screenshots) { label }
+        }
+        #else
+        PhotosPicker(selection: $screenshots, maxSelectionCount: 300, matching: .screenshots) { label }
+        #endif
+    }
+
     /// Each is a save of its own, added the way a collection adds them. It goes on after the sheet has gone,
     /// which it does at once unless that would lose something typed here.
-    private func addSeveral<Source>(_ sources: [Source], load: @escaping (Source) async -> Data?) {
+    private func addSeveral<Source>(_ sources: [Source], isPaced: Bool = false, load: @escaping (Source) async -> Data?) {
         let imports = imports, collection = collection, processor = processor, context = context
         Task {
-            await imports.add(sources, to: collection, with: processor, in: context, load: load)
+            await imports.add(sources, to: collection, with: processor, in: context, isPaced: isPaced, load: load)
             if let outcome = imports.status(of: collection)?.outcome { AccessibilityNotification.Announcement(outcome.message).post() }
         }
         if !canSave { dismiss() } else { addedSeveral = true }

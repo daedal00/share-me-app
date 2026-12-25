@@ -15,6 +15,24 @@ final class AddedPicturesTests: XCTestCase {
         XCTAssertFalse(AddedPictures(added: 1, unopened: 1).isComplete)
     }
 
+    func testALongBatchWaitsForABetterMoment() {
+        func pause(reading: Bool = true, hot: Bool = false, saving: Bool = false, charging: Bool = false, battery: Double = 0.8,
+                   free: Int64? = 5_000_000_000) -> AddingPause? {
+            AddingPause.now(isReading: reading, isHot: hot, isSavingPower: saving, isCharging: charging, battery: battery, freeBytes: free)
+        }
+        XCTAssertNil(pause())
+        XCTAssertNil(pause(battery: -1, free: nil), "unknown, as in the simulator")
+        for reading in [true, false] {
+            XCTAssertEqual(pause(reading: reading, hot: true), .hot)
+            XCTAssertEqual(pause(reading: reading, free: 100_000_000), .lowStorage)
+        }
+        XCTAssertEqual(pause(saving: true), .savingPower)
+        XCTAssertEqual(pause(battery: 0.1), .lowBattery)
+        XCTAssertNil(pause(charging: true, battery: 0.1))
+        // Copying them in costs little, and only what's in is safe if the app is closed.
+        XCTAssertNil(pause(reading: false, saving: true, battery: 0.1))
+    }
+
     func testChosenOrderPutsNewOnesLast() {
         func arranged(_ order: [String]) -> [String] { ChosenOrder.arranged(["a", "b", "c", "d"], by: order) { $0 } }
         XCTAssertEqual(arranged([]), ["a", "b", "c", "d"])

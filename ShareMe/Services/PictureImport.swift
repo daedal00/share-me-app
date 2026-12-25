@@ -15,6 +15,7 @@ final class PictureImport {
         /// The saves these became, and those of them whose words haven't been read yet.
         var added: [UUID] = []
         var unreadYet: Set<UUID> = []
+        var pause: AddingPause?
 
         var isRunning: Bool { outcome.count < total }
         var progress: String { "Adding \(min(outcome.count + 1, total)) of \(total)…" }
@@ -43,15 +44,37 @@ final class PictureImport {
     @ObservationIgnored private let read: (UUID) async -> String?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let lock: PhoneLock
+    @ObservationIgnored private let conditions: @MainActor (_ isReading: Bool) -> AddingPause?
+    @ObservationIgnored private let pauseStep: Duration
     private static let key = "unfinishedPictures"
 
     init(defaults: UserDefaults = AppConfig.perInstall, lock: PhoneLock = PhoneLock(),
+         conditions: @escaping @MainActor (_ isReading: Bool) -> AddingPause? = { PictureImport.pauseNow(isReading: $0) }, pauseStep: Duration = .seconds(5),
          read: @escaping (UUID) async -> String? = { await ImageStore.shared.words(of: $0)?.text }) {
         self.read = read
         self.defaults = defaults
         self.lock = lock
+        self.conditions = conditions
+        self.pauseStep = pauseStep
         let left = defaults.dictionary(forKey: Self.key) as? [String: Int] ?? [:]
         interrupted = Dictionary(uniqueKeysWithValues: left.compactMap { id, count in UUID(uuidString: id).map { ($0, count) } })
+    }
+
+    static func pauseNow(isReading: Bool) -> AddingPause? {
+        let device = UIDevice.current, process = ProcessInfo.processInfo
+        device.isBatteryMonitoringEnabled = true
+        let room = try? URL.applicationSupportDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return AddingPause.now(isReading: isReading, isHot: [.serious, .critical].contains(process.thermalState), isSavingPower: process.isLowPowerModeEnabled,
+                               isCharging: device.batteryState == .charging || device.batteryState == .full, battery: Double(device.batteryLevel),
+                               freeBytes: room?.volumeAvailableCapacityForImportantUsage)
+    }
+
+    private func waitForGoodMoment(_ id: UUID, isReading: Bool) async {
+        while !Task.isCancelled, let why = conditions(isReading) {
+            statuses[id]?.pause = why
+            try? await Task.sleep(for: pauseStep)
+        }
+        statuses[id]?.pause = nil
     }
 
     /// Nil for the ones added to no collection.
@@ -59,7 +82,8 @@ final class PictureImport {
 
     /// Returns when these are done. A second batch waits for the first.
     /// `load` gets one picture at a time, because 30 photos at full size wouldn't fit in memory.
-    func add<Source>(_ sources: [Source], to collection: ItemCollection?, with processor: InboxProcessor, in context: ModelContext,
+    /// A paced batch, which may be hundreds, waits while the phone is hot, nearly full or saving power.
+    func add<Source>(_ sources: [Source], to collection: ItemCollection?, with processor: InboxProcessor, in context: ModelContext, isPaced: Bool = false,
                      load: @escaping (Source) async -> Data?) async {
         guard !sources.isEmpty else { return }
         let id = collection?.id ?? Self.noCollection
@@ -68,19 +92,20 @@ final class PictureImport {
         let earlier = last
         let task = Task {
             await earlier?.value
-            await run(sources, to: collection, id: id, with: processor, in: context, load: load)
+            await run(sources, to: collection, id: id, with: processor, in: context, isPaced: isPaced, load: load)
         }
         last = task
         await task.value
     }
 
     private func run<Source>(_ sources: [Source], to collection: ItemCollection?, id: UUID, with processor: InboxProcessor, in context: ModelContext,
-                             load: (Source) async -> Data?) async {
+                             isPaced: Bool, load: (Source) async -> Data?) async {
         let time = BackgroundTime("Adding pictures")
         var new: [Item] = []
         // If the collection was deleted in the meantime, they're still pictures someone chose to keep.
         func home() -> ItemCollection? { collection.flatMap { $0.isDeleted || $0.modelContext == nil ? nil : $0 } }
         for source in sources {
+            if isPaced { await waitForGoodMoment(id, isReading: false) }
             var result: Result
             repeat {
                 await lock.open()
@@ -119,7 +144,9 @@ final class PictureImport {
         }
         // Reading takes longest, and every picture is safe by now.
         Task {
-            await readText(of: new, with: processor, in: context) { statuses[id]?.unreadYet.remove($0) }
+            await readText(of: new, with: processor, in: context, before: { if isPaced { await waitForGoodMoment(id, isReading: true) } }) {
+                statuses[id]?.unreadYet.remove($0)
+            }
             time.end()
         }
     }
@@ -131,8 +158,10 @@ final class PictureImport {
         await readText(of: again, with: processor, in: context)
     }
 
-    private func readText(of items: [Item], with processor: InboxProcessor, in context: ModelContext, after: (UUID) -> Void = { _ in }) async {
+    private func readText(of items: [Item], with processor: InboxProcessor, in context: ModelContext, before: () async -> Void = {},
+                          after: (UUID) -> Void = { _ in }) async {
         for item in items {
+            await before()
             let id = item.id
             defer { after(id) }
             let text = await read(id)

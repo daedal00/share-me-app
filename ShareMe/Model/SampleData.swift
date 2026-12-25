@@ -155,13 +155,12 @@ enum SampleData {
     }
     #endif
 
-    /// Draws a phone-like screenshot of a recipe post and runs it through the real text recognition.
-    @MainActor
-    static func importScreenshot(with processor: InboxProcessor, into context: ModelContext) async {
+    /// A drawn screenshot of a recipe, the one picture here with words in it.
+    private static func screenshot() -> Data {
         let size = CGSize(width: 1179, height: 1400)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let data = UIGraphicsImageRenderer(size: size, format: format).pngData { renderer in
+        return UIGraphicsImageRenderer(size: size, format: format).pngData { renderer in
             UIColor.white.setFill()
             renderer.fill(CGRect(origin: .zero, size: size))
             let lines = ["9:41", "Miso butter noodles", "Ingredients", "8 oz spaghetti", "2 tbsp white miso", "3 tbsp butter",
@@ -171,6 +170,12 @@ enum SampleData {
                                         withAttributes: [.font: UIFont.systemFont(ofSize: 52), .foregroundColor: UIColor.black])
             }
         }
+    }
+
+    /// Draws a phone-like screenshot of a recipe post and runs it through the real text recognition.
+    @MainActor
+    static func importScreenshot(with processor: InboxProcessor, into context: ModelContext) async {
+        let data = screenshot()
         if let text = await ScreenshotReader.text(in: data) { processor.add(ShareInput(text: text), into: context) }
     }
 
@@ -260,8 +265,11 @@ enum SampleData {
         }
     }
 
+    static let screenshotName = "screenshot"
+
     static func photo(_ name: String) -> Data? {
-        Bundle.main.url(forResource: "Sample-\(name)", withExtension: "jpg").flatMap { try? Data(contentsOf: $0) }
+        if name == screenshotName { return screenshot() }
+        return Bundle.main.url(forResource: "Sample-\(name)", withExtension: "jpg").flatMap { try? Data(contentsOf: $0) }
     }
     #endif
 

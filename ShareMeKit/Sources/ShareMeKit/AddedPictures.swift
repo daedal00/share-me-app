@@ -31,6 +31,35 @@ public struct AddedPictures: Equatable, Sendable {
     }
 }
 
+/// Why a long batch of pictures is waiting.
+public enum AddingPause: Equatable, Sendable {
+    case hot, savingPower, lowBattery, lowStorage
+
+    /// Less free space than this is left for the person.
+    static let roomLeftAlone: Int64 = 500_000_000
+
+    /// Nil to go on. `battery` is from 0 to 1, or less than 0 if unknown.
+    ///
+    /// Copying pictures in costs little, and only what's in is safe if the app is closed, so saving power doesn't hold
+    /// that up. Reading them does.
+    public static func now(isReading: Bool, isHot: Bool, isSavingPower: Bool, isCharging: Bool, battery: Double, freeBytes: Int64?) -> AddingPause? {
+        if let freeBytes, freeBytes < roomLeftAlone { return .lowStorage }
+        if isHot { return .hot }
+        guard isReading else { return nil }
+        if isSavingPower { return .savingPower }
+        return !isCharging && battery >= 0 && battery < 0.2 ? .lowBattery : nil
+    }
+
+    public var message: String {
+        switch self {
+        case .hot: return "Paused while your iPhone cools down."
+        case .savingPower: return "Paused while Low Power Mode is on."
+        case .lowBattery: return "Paused until your iPhone is charging."
+        case .lowStorage: return "Paused: your iPhone is almost full."
+        }
+    }
+}
+
 /// The order someone gave to things, by id.
 public enum ChosenOrder {
     /// What hasn't been given a place comes last, in the order it already had.
