@@ -88,7 +88,7 @@ final class InboxProcessor {
                 let link = item.sourceURL == nil ? entry.input.url : nil
                 if let link { item.sourceURLString = link.absoluteString }
                 if item.hasOwnPicture, item.rawText.isEmpty, let text = entry.input.text {
-                    addCaption(text, to: item, in: context)
+                    if entry.input.origin == .picture { addPictureText(text, to: item, in: context) } else { addCaption(text, to: item, in: context) }
                 } else if link != nil {
                     item.readAt = nil
                     reparse(item, in: context)
@@ -273,10 +273,12 @@ final class InboxProcessor {
         process(item, in: context)
     }
 
-    /// Reads a save that came from Instagram's file, now that someone is looking at it. Once each time the app is opened, since
-    /// Instagram may say no.
+    /// Reads a save that came from Instagram's file, or whose words were read in its picture, now that someone is looking at
+    /// it. Once each time the app is opened, since Instagram may say no.
     func readImported(_ item: Item, in context: ModelContext) {
-        guard item.importID != nil, item.readAt == nil, item.status == .parsed, item.sourceURL != nil,
+        let isFromPicture = item.hasOwnPicture && item.origin == .picture
+        guard item.importID != nil || isFromPicture, item.readAt == nil, item.status == .parsed,
+              item.sourceURL != nil || isFromPicture && deepReader?.isAutomatic == true && ReadQuality.assess(item.parsed) == .thin,
               opened.insert(item.id).inserted else { return }
         reparse(item, in: context)
     }
@@ -408,11 +410,13 @@ final class InboxProcessor {
         // Without `readAt`, it's a guess from the shared text alone.
         let isSettled = item.categoryIsChosen || (item.readAt != nil && !isGuess && category != .idea)
         let override = isSettled ? category : nil
+        // Nobody has seen words that were read in a picture, so until the save is opened they open no link and go nowhere.
+        let isHeld = item.hasOwnPicture && item.origin == .picture && item.lastOpenedAt == nil
         // Nothing to ask a server for when the person wrote the recipe.
-        let reader = category == .recipe && item.recipeIsEdited ? nil : deepReader
+        let reader = isHeld || category == .recipe && item.recipeIsEdited ? nil : deepReader
 
         return Task {
-            let extractor = SmartExtractor(pipeline: pipeline)
+            let extractor = SmartExtractor(pipeline: isHeld ? ExtractionPipeline(fetcher: nil) : pipeline)
             var reading: Reading
             if let snapshot {
                 reading = Reading(item: await extractor.refine(snapshot, categoryOverride: override, deepReader: reader))
@@ -450,9 +454,10 @@ final class InboxProcessor {
                 UndoableDelete.erase([item], in: context, saver: saver)
                 return
             }
-            if deepReader?.isWaitingForAnswer == true, ReadQuality.assess(reading.item) != .complete { waiting.insert(id) }
-            item.apply(reading.item, keepCategory: override != nil, reachedLink: reading.reachedLink, isFinal: reading.isFinal)
-            if !reading.isFinal, network.isOnline {
+            if !isHeld, deepReader?.isWaitingForAnswer == true, ReadQuality.assess(reading.item) != .complete { waiting.insert(id) }
+            // A held one hasn't been read yet, as far as opening it goes.
+            item.apply(reading.item, keepCategory: override != nil, reachedLink: reading.reachedLink && !isHeld, isFinal: isHeld || reading.isFinal)
+            if !isHeld, !reading.isFinal, network.isOnline {
                 item.readFailures += 1
                 item.readFailedAt = .now
             }
@@ -464,6 +469,8 @@ final class InboxProcessor {
             }
             if item.category == .place { await Self.resolveCoordinates(for: item) }
             saver.save(context)
+            // Opened while this was going on.
+            if isHeld, item.lastOpenedAt != nil { readImported(item, in: context) }
         }
     }
 
@@ -472,9 +479,14 @@ final class InboxProcessor {
         guard !item.isDeleted, item.modelContext != nil, item.hasOwnPicture, item.rawText.isEmpty else { return }
         let caption = ScreenshotText.caption(from: words.text.components(separatedBy: "\n"))
         guard !caption.isEmpty else { return }
+        addPictureText(caption, to: item, in: context)
+    }
+
+    /// Adds the words read in a save's picture to one that had none.
+    func addPictureText(_ text: String, to item: Item, in context: ModelContext) {
         // These are all its words, unless the person wrote a recipe for it.
         if !item.recipeIsEdited { item.origin = .picture }
-        addCaption(caption, from: .picture, to: item, in: context)
+        addCaption(text, from: .picture, to: item, in: context)
     }
 
     /// For pictures whose reading ended after the app was closed, or just before.

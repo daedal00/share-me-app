@@ -23,9 +23,9 @@ final class InterestSuggesterTests: XCTestCase {
     private var suggester: InterestSuggester { InterestSuggester(defaults: defaults) }
 
     @discardableResult
-    private func save(_ count: Int, _ caption: String = "gel manicure #nails", status: ItemStatus = .parsed) throws -> [Item] {
+    private func save(_ count: Int, _ caption: String = "gel manicure #nails", status: ItemStatus = .parsed, age: Double = 0) throws -> [Item] {
         let items = (0..<count).map { number in
-            let item = Item(createdAt: .now.addingTimeInterval(Double(-number) * 60), platform: .instagram, title: "Reel from Instagram", status: status)
+            let item = Item(createdAt: .now.addingTimeInterval((Double(-number) - age) * 60), platform: .instagram, title: "Reel from Instagram", status: status)
             item.rawText = caption
             library.context.insert(item)
             return item
@@ -151,9 +151,9 @@ final class InterestSuggesterTests: XCTestCase {
 
     /// The main thread is never held long enough to be seen.
     func testThreeThousandSavesDoNotHoldUpHome() async throws {
-        try save(2_000, "a long caption about nothing in particular, with #fyp and some more words to read through")
+        try save(2_000, "a long caption about nothing in particular, with #fyp and some more words to read through", age: 2_000)
         try save(1_000, "gel manicure #nails")
-        let items = try library.items()
+        let items = try library.items().sorted { $0.createdAt > $1.createdAt }
         let clock = ContinuousClock()
         var longest = Duration.zero, isDone = false
         let ticker = Task { @MainActor in
@@ -174,5 +174,62 @@ final class InterestSuggesterTests: XCTestCase {
         XCTAssertEqual(suggester.offer(without: nil)?.saves.count, 1_000)
         // Many times what it takes, for a busy Mac.
         XCTAssertLessThan(longest, .seconds(1))
+    }
+
+    private let longCaption = String(repeating: "a long caption about nothing in particular, with #fyp and some more words to read through. ", count: 30)
+
+    private func cpuTime() -> Duration { .nanoseconds(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)) }
+
+    /// As when Home is left.
+    func testCancellingStopsTheWorkItself() async throws {
+        try save(1_000, longCaption)
+        let items = try library.items(), suggester = suggester
+        let pass = Task { await suggester.refresh(items, without: []) }
+        try await Task.sleep(for: .milliseconds(500))
+        let clock = ContinuousClock(), cancelled = clock.now
+        pass.cancel()
+        await pass.value
+        // The pass had seconds left.
+        XCTAssertLessThan(clock.now - cancelled, .seconds(1))
+        let before = cpuTime()
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertLessThan(cpuTime() - before, .milliseconds(300))
+        XCTAssertNil(suggester.offer(without: nil))
+    }
+
+    func testANewPassTakesTheOldOnesPlace() async throws {
+        try save(1_000, longCaption)
+        try save(9, age: -1)
+        let items = try library.items().sorted { $0.createdAt > $1.createdAt }, suggester = suggester
+        let clock = ContinuousClock()
+        var firstEnded: ContinuousClock.Instant?
+        let first = Task {
+            await suggester.refresh(items, without: [])
+            firstEnded = clock.now
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        let restarted = clock.now
+        await suggester.refresh(items, without: [])
+        let secondEnded = clock.now
+        await first.value
+        let stopped = try XCTUnwrap(firstEnded)
+        XCTAssertLessThan(stopped - restarted, .seconds(1), "it was stopped")
+        XCTAssertLessThan(stopped, secondEnded)
+        XCTAssertEqual(suggester.offer(without: nil)?.saves.count, 9)
+    }
+
+    func testOnlyTheNewestThousandInNoCollectionAreLookedAt() async throws {
+        try save(9, age: 2_000)
+        let newer = try save(1_000, "nothing in particular")
+        var offer = try await refreshed(suggester)
+        XCTAssertNil(offer)
+
+        // Filed ones take none of those places.
+        let trip = ItemCollection(name: "Trip")
+        library.context.insert(trip)
+        for item in newer { item.file(in: trip) }
+        try library.context.save()
+        offer = try await refreshed(suggester)
+        XCTAssertEqual(offer?.saves.count, 9)
     }
 }

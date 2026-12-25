@@ -34,6 +34,8 @@ struct Words {
     /// Without the "#", each once.
     let tags: [String]
     let emoji: Set<Character>
+    /// The medicine, told from meal prep by how it's written.
+    let mentionsPrEP: Bool
 
     /// More than any caption has, so a whole web page can't slow things down.
     private static let maximumText = 6_000
@@ -48,6 +50,7 @@ struct Words {
             }
         }
         tags = found
+        mentionsPrEP = Self.prep.firstMatch(in: text) != nil
         // Without skin tones and the mark that asks for color, so "🏃🏽‍♀️" and "🏃" are the same.
         emoji = Set(text.compactMap { $0.unicodeScalars.first }.filter { $0.properties.isEmoji && $0.value > 0x238C }.map(Character.init))
         words = Self.split(Self.noise.replacing(in: Self.tagRun.replacing(in: text, with: " "), with: " "))
@@ -55,6 +58,7 @@ struct Words {
 
     /// Tags are also written with nothing between them: "#네일#젤네일". The "#" in a link isn't one.
     private static let tagRun = Pattern(#"(?<![\p{L}\p{N}/&?=.])(?:[#＃][\p{L}\p{N}_]+)+"#, [])
+    private static let prep = Pattern(#"(?<![\p{L}\p{N}])PrEP(?![\p{L}\p{N}])"#, [])
     private static let noise = Pattern(#"https?://\S+|(?<![\p{L}\p{N}])@[\w.]+"#)
 
     static func folded(_ text: String) -> String { TextTools.normalizedForMatching(text).precomposedStringWithCanonicalMapping }

@@ -122,7 +122,7 @@ final class PictureImport {
             let text = await read(picture)
             // Its words may be there already, from being read for search.
             guard !item.isDeleted, item.modelContext != nil, item.rawText.isEmpty else { continue }
-            if let text { processor.addCaption(text, to: item, in: context) } else { unread.append((item, picture)) }
+            if let text { processor.addPictureText(text, to: item, in: context) } else { unread.append((item, picture)) }
         }
     }
 
