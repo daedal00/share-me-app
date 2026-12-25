@@ -299,6 +299,42 @@ final class ShareMeUITests: XCTestCase {
         snapshot("122-search-finds-it")
     }
 
+    func testASearchThatIsNotSureSaysSo() {
+        launch("-seedSampleData")
+        app.buttons["searchButton"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("orzo")
+        let closest = app.staticTexts["Closest matches"]
+        XCTAssertTrue(button(beginning: "Recipe: One-pan").waitForExistence(timeout: 5))
+        XCTAssertFalse(closest.exists)
+        search.typeText(" zebra")
+        XCTAssertTrue(closest.waitForExistence(timeout: 5))
+        XCTAssertTrue(button(beginning: "Recipe: One-pan").exists, "the results stay")
+    }
+
+    func testDesignSearchSureLight() { photographSureAndNot("light") }
+    func testDesignSearchSureDark() { photographSureAndNot("dark", "-forceDarkMode") }
+    func testDesignSearchSureLargestText() { photographSureAndNot("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    private func photographSureAndNot(_ mode: String, _ arguments: String...) {
+        app.launchArguments = ["-uiTesting", "-seedSampleData"] + arguments
+        app.launch()
+        app.buttons["searchButton"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("orzo")
+        XCTAssertTrue(button(beginning: "Recipe: One-pan").waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("design-\(mode)-search-sure")
+        search.typeText(" zebra")
+        XCTAssertTrue(app.staticTexts["Closest matches"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("design-\(mode)-search-unsure")
+    }
+
     /// The library search is measured on (`-messyLibrary`): captions, screenshot text and what's in pictures are all found.
     func testTheMessyLibrary() {
         launch("-messyLibrary", "-features", "instagramImport=off")
