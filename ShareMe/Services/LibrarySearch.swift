@@ -122,6 +122,8 @@ private struct SearchableItem: Sendable {
     private let details: Data?
     private let collections: [String]
     private let dates: [Date]
+    /// As Home counts them: an imported "Reel by @mina" has no name either.
+    private let needsName: Bool
 
     @MainActor
     init(_ item: Item) {
@@ -137,12 +139,16 @@ private struct SearchableItem: Sendable {
         details = item.detailsData
         collections = (item.collections ?? []).map(\.name)
         dates = [item.createdAt, item.firstSavedAt].compactMap { $0 }
+        needsName = item.needsName
     }
 
     func document(picture: PictureWords) -> SearchDocument {
         let parsed = ParsedItem(category: category, title: title, summary: summary, author: author, platform: platform, sourceURL: source.flatMap(URL.init(string:)),
                                 rawText: rawText, details: ItemDetails.decode(details))
-        return SearchDocument(id: id, item: parsed, note: note, collections: collections, picture: picture, dates: dates)
+        var document = SearchDocument(id: id, item: parsed, note: note, collections: collections, picture: picture, dates: dates)
+        // One still being read isn't asked about yet, and keeps what its title says.
+        if needsName { document.isUnnamed = true }
+        return document
     }
 }
 

@@ -49,6 +49,20 @@ final class NameAFewTests: XCTestCase {
         XCTAssertNil(try tab())
     }
 
+    /// "Reel by @mina" from Instagram's file has no name on Home, so search puts it after the ones that do.
+    func testSearchTakesAnImportedBylineForNoName() async throws {
+        let named = Item(createdAt: .now.addingTimeInterval(-10 * 86_400), platform: .instagram, title: "Chrome nails", status: .parsed)
+        let byline = Item(platform: .instagram, title: "Reel by @mina", status: .parsed)
+        byline.importID = UUID()
+        for item in [named, byline] { library.context.insert(item) }
+        try library.context.save()
+        XCTAssertTrue(byline.needsName)
+
+        let search = LibrarySearch()
+        await search.refresh([named, byline])
+        XCTAssertEqual(search.results(for: "instagram", in: [named, byline]).map(\.title), ["Chrome nails", "Reel by @mina"])
+    }
+
     /// The search page reads the library again when this changes, so a new name is found by the search already typed.
     func testSearchReadsAgainWhenAnyNameChanges() throws {
         let item = addLink("one")
