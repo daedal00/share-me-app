@@ -101,6 +101,7 @@ final class ShareMeUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.textFields["whatIsIt"].exists, "it has a name")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'share a screenshot'")).firstMatch.exists)
         XCTAssertTrue(app.buttons["Don’t Save"].exists, "it’s stored, and this takes it back")
         snapshot("30-share-sheet")
         let place = app.buttons["Place"]
@@ -192,6 +193,7 @@ final class ShareMeUITests: XCTestCase {
     func testNamingAShareThatIsOnlyALink() {
         let name = shareOnlyALink()
         XCTAssertTrue(app.staticTexts["What is it?"].exists)
+        XCTAssertTrue(app.staticTexts["Or share a screenshot of it. Olmi can search what’s in the picture."].exists, "a way that needs no typing")
         XCTAssertFalse(app.keyboards.firstMatch.exists, "it can be left alone")
         XCTAssertTrue(app.buttons["Done"].firstMatch.isEnabled)
         XCTAssertLessThan(name.frame.minY, app.buttons["Place"].frame.minY, "the name comes first")
@@ -824,9 +826,13 @@ final class ShareMeUITests: XCTestCase {
         let row = app.buttons["nameIt"].firstMatch
         revealInItem(row)
         row.tap()
-        XCTAssertTrue(app.alerts["Name It"].waitForExistence(timeout: 3))
-        shoot("128-library-name-box")
-        app.alerts.buttons["Cancel"].tap()
+        let isLargest = arguments.contains("UICTContentSizeCategoryAccessibilityXXXL")
+        func leaveNaming(_ name: String) {
+            XCTAssertTrue((isLargest ? app.textFields["nameField"] : app.alerts["Name It"]).waitForExistence(timeout: 3))
+            shoot(name)
+            (isLargest ? app.navigationBars["1 of 1"].buttons["Done"] : app.alerts.buttons["Cancel"]).tap()
+        }
+        leaveNaming("128-library-name-box")
         for _ in 0..<3 where !few.isHittable { app.swipeDown(velocity: .slow) }
         few.tap()
         XCTAssertTrue(app.textFields["nameField"].waitForExistence(timeout: 5))
@@ -839,8 +845,7 @@ final class ShareMeUITests: XCTestCase {
         revealInItem(name)
         shoot("124-link-page")
         name.tap()
-        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 3))
-        shoot("125-name-box")
+        leaveNaming("125-name-box")
 
         start("-sampleLinks")
         _ = search("chrome nails")
@@ -1965,6 +1970,122 @@ final class ShareMeUITests: XCTestCase {
         snapshot("97-ai-in-settings")
     }
 
+    /// What happens to every save is said first: the link's site sees a visit, and Apple Maps is asked about places.
+    func testThePrivacyPageSaysWhatASaveDoes() {
+        for (mode, arguments) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("largest", Self.largestText)] {
+            app.launchArguments = ["-uiTesting", "-sampleDeepRead"] + arguments
+            app.launch()
+            app.buttons["Settings"].tap()
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 3))
+            let privacy = app.buttons["Reading & Privacy"]
+            for _ in 0..<8 where !privacy.exists || !privacy.isHittable { app.swipeUp() }
+            privacy.tap()
+            XCTAssertTrue(app.navigationBars["Reading & Privacy"].waitForExistence(timeout: 3))
+            let says = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'so that site can see the visit' AND label CONTAINS 'Apple Maps'")).firstMatch
+            XCTAssertTrue(says.waitForExistence(timeout: 3), mode)
+            sleep(1)
+            snapshot("97-privacy-\(mode)")
+            for page in 2...(mode == "largest" ? 7 : 3) {
+                app.swipeUp()
+                sleep(1)
+                snapshot("97-privacy-\(mode)-\(page)")
+            }
+        }
+    }
+
+    /// With the largest text the keyboard leaves little room, and the way to the saves without a name is still in it.
+    func testTheLargestTextShowsTheWayBackAboveTheKeyboard() {
+        app.launchArguments = ["-uiTesting", "-sampleLinks", "-features", "instagramImport=off"] + Self.largestText
+        app.launch()
+        app.buttons["searchButton"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("chrome nails")
+        let look = app.buttons["lookThrough"], keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(look.waitForExistence(timeout: 5))
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+        sleep(1)
+        snapshot("121-search-offers-largest")
+        XCTAssertLessThanOrEqual(look.frame.maxY, keyboard.frame.minY, "under the keyboard: \(look.frame)")
+        XCTAssertTrue(look.isHittable)
+    }
+
+    /// With the largest text a box for a name is squeezed, so the page for naming asks, about that one save.
+    func testTheLargestTextNamesOnAPage() {
+        for fromItsPage in [false, true] {
+            app.launchArguments = ["-uiTesting", "-sampleLinks"] + Self.largestText
+            app.launch()
+            let tab = button(beginning: "No name yet")
+            reveal(tab)
+            tab.tap()
+            if fromItsPage {
+                let card = button(beginning: "Idea: Reel")
+                reveal(card)
+                card.tap()
+                let name = app.buttons["nameThis"]
+                revealInItem(name)
+                name.tap()
+            } else {
+                let row = app.buttons["nameIt"].firstMatch
+                revealInItem(row)
+                row.tap()
+            }
+            let field = app.textFields["nameField"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5), "from its page: \(fromItsPage)")
+            XCTAssertFalse(app.alerts.firstMatch.exists)
+            XCTAssertTrue(app.navigationBars["1 of 1"].exists, "only that one")
+            revealInItem(field)
+            field.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+            field.typeText("Zebra nails")
+            sleep(1)
+            snapshot("128-naming-one-\(fromItsPage ? "from-page" : "from-card")")
+            app.buttons["nextToName"].tap()
+            // Back where they were, as from the box.
+            XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+            if !fromItsPage { XCTAssertTrue(app.buttons["No name yet, 29"].waitForExistence(timeout: 5)) }
+        }
+    }
+
+    /// The closest matches come first: the line about saves without a name waits until after four of them.
+    func testWeakResultsComeBeforeTheSavesWithoutAName() {
+        for (mode, arguments) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("largest", Self.largestText)] {
+            app.launchArguments = ["-uiTesting", "-messyLibrary"] + arguments
+            app.launch()
+            app.buttons["searchButton"].tap()
+            let search = app.searchFields.firstMatch
+            XCTAssertTrue(search.waitForExistence(timeout: 10))
+            search.tap()
+            search.typeText("ramen zebra")
+            XCTAssertTrue(app.staticTexts["Closest matches"].waitForExistence(timeout: 30))
+            let look = app.buttons["lookThrough"]
+            XCTAssertTrue(look.waitForExistence(timeout: 5))
+            sleep(1)
+            snapshot("124-weak-search-\(mode)")
+            let cards = app.buttons.matching(NSPredicate(format: "label MATCHES '(Recipe|Place|Product|Trip|Idea): (.|\\n)*'"))
+            let above = cards.allElementsBoundByIndex.filter { $0.frame.midY < look.frame.minY }
+            // With the largest text the list builds only what's near the screen, so there it's enough that results lead.
+            if mode == "largest" { XCTAssertFalse(above.isEmpty, mode) } else { XCTAssertEqual(above.count, 4, "\(mode): \(above.map(\.label))") }
+            guard mode != "largest" else { continue }
+            for _ in 0..<4 where !look.isHittable { app.swipeUp() }
+            sleep(1)
+            snapshot("124-weak-search-\(mode)-offer")
+        }
+    }
+
+    /// The first screen promises what's true of every kind of save: it can be found again.
+    func testTheWelcomePromisesFindingAgain() {
+        for (mode, arguments) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("largest", Self.largestText)] {
+            app.launchArguments = ["-uiTesting", "-showOnboarding"] + arguments
+            app.launch()
+            let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'easy to find again'")).firstMatch
+            XCTAssertTrue(line.waitForExistence(timeout: 5), mode)
+            sleep(1)
+            snapshot("40-welcome-\(mode)")
+        }
+    }
+
     // MARK: Finishing a recipe
 
     private func field(_ identifier: String) -> XCUIElement { app.descendants(matching: .any)[identifier].firstMatch }
@@ -2433,6 +2554,29 @@ final class ShareMeUITests: XCTestCase {
             }
             app.navigationBars.buttons.element(boundBy: 0).tap()
             XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
+        }
+    }
+
+    /// To show someone: the whole picture, under the buttons and the status bar, with the name below it and not on it.
+    func testFullScreenShowsTheWholePicture() {
+        for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryAccessibilityXXXL"] {
+            launch("-sampleCollections", "-UIPreferredContentSizeCategoryName", size)
+            let nails = button(beginning: "Collection: Nails")
+            reveal(nails)
+            nails.tap()
+            let show = app.buttons["showFullScreen"]
+            revealInItem(show)
+            show.tap()
+            let close = app.buttons["closeLooks"], next = app.buttons["nextLook"]
+            let picture = app.images["lookPicture"].firstMatch, words = app.descendants(matching: .any)["lookWords"].firstMatch
+            XCTAssertTrue(picture.waitForExistence(timeout: 5))
+            XCTAssertTrue(words.exists, size)
+            sleep(1)
+            snapshot("65-full-screen-\(size)")
+            XCTAssertGreaterThanOrEqual(picture.frame.minY, close.frame.maxY, "\(size) under the top of the screen: \(picture.frame)")
+            XCTAssertLessThanOrEqual(picture.frame.maxY, words.frame.minY + 1, "\(size) under the name: \(picture.frame) \(words.frame)")
+            XCTAssertLessThanOrEqual(words.frame.maxY, next.frame.minY + 1, size)
+            XCTAssertGreaterThan(picture.frame.height, app.frame.height * 0.25, "\(size) too small to show anyone")
         }
     }
 
