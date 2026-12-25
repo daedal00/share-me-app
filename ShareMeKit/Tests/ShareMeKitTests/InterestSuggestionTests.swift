@@ -30,6 +30,12 @@ final class InterestSuggestionTests: XCTestCase {
         XCTAssertNil(InterestSuggestion.best(in: saves(8, text)))
     }
 
+    /// "Coats" also hints at outfits, but the hashtag says what it is.
+    func testAHashtagSettlesAStrayWord() {
+        XCTAssertNotNil(InterestSuggestion.best(in: saves(6, "Cherry red, two thin coats #nails")))
+        XCTAssertNil(InterestSuggestion.best(in: saves(6, "Cherry red nail, two thin coats")), "no hashtag")
+    }
+
     func testTheOneWithMostSavesIsSuggestedAlone() {
         let library = saves(6, "#nails") + saves(8, "#balayage")
         XCTAssertEqual(InterestSuggestion.best(in: library)?.interest.id, "hair")
