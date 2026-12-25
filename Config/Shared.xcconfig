@@ -1,5 +1,5 @@
-// Change BUNDLE_ID_PREFIX and DEVELOPMENT_TEAM to your own before running on a device.
-// The app group identifier is derived from them so the app and share extension always match.
+// Don't put your own team ID, bundle ID or email here: put them in Config/Local.xcconfig, which git ignores and which is
+// read at the end of this file (see README.md). The app, its extensions and the app group all follow APP_BUNDLE_ID.
 BUNDLE_ID_PREFIX = com.example
 DEVELOPMENT_TEAM =
 APP_BUNDLE_ID = $(BUNDLE_ID_PREFIX).shareme
@@ -23,3 +23,6 @@ SHAREME_API_URL =
 // A domain whose /j/ links open the app, for example share.example.com. Empty: invites link to the server above, and people
 // paste them. See "Invites that open the app" in README.md before setting it.
 INVITE_DOMAIN =
+
+// Your own values, which win over the ones above. The file is optional.
+#include? "Local.xcconfig"
