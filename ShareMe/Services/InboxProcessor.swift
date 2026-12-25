@@ -463,9 +463,28 @@ final class InboxProcessor {
     /// The text in a save's own picture, if nothing was read from it before: whoever shared it may not have waited for that.
     func use(_ words: PictureWords, from item: Item, in context: ModelContext) {
         guard !item.isDeleted, item.modelContext != nil, item.hasOwnPicture, item.rawText.isEmpty else { return }
+        let caption = ScreenshotText.caption(from: words.text.components(separatedBy: "\n"))
+        guard !caption.isEmpty else { return }
         // These are all its words, unless the person wrote a recipe for it.
         if !item.recipeIsEdited { item.origin = .picture }
-        addCaption(ScreenshotText.caption(from: words.text.components(separatedBy: "\n")), from: .picture, to: item, in: context)
+        addCaption(caption, from: .picture, to: item, in: context)
+    }
+
+    /// For pictures whose reading ended after the app was closed, or just before.
+    func useWordsAlreadyRead(in context: ModelContext) async {
+        let own = Item.ownPicture
+        let bare = (try? context.fetch(FetchDescriptor<Item>(predicate: #Predicate { $0.imageURLString == own && $0.rawText == "" }))) ?? []
+        guard !bare.isEmpty else { return }
+        let ids = bare.map(\.id), pictures = pictures
+        let words = await Task.detached(priority: .utility) { pictures.words(for: ids) }.value
+        for (id, item) in zip(ids, bare) {
+            if let words = words[id] { use(words, from: item, in: context) }
+        }
+    }
+
+    func use(_ words: PictureWords, from id: UUID, in context: ModelContext) {
+        let found = try? context.fetch(FetchDescriptor<Item>(predicate: #Predicate { $0.id == id })).first
+        if let found { use(words, from: found, in: context) }
     }
 
     static func placeholderTitle(for input: ShareInput) -> String {

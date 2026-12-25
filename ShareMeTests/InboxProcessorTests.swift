@@ -819,4 +819,24 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(link.rawText, "")
     }
 
+    /// Olmi may be closed before a picture has been read, or right after, and then the next launch has to finish it.
+    func testAPictureReadAtAnotherLaunchStillGivesItsWords() async throws {
+        let store = ImageStore(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let library = try TestLibrary(pictures: store)
+        func picture() -> Item {
+            let item = Item(title: InboxEntry.pictureTitle, status: .parsed)
+            item.imageURLString = Item.ownPicture
+            library.context.insert(item)
+            return item
+        }
+        let read = picture(), unread = picture(), wordless = picture()
+        store.keep(PictureWords(text: "Lemon bars\nIngredients\n1 cup flour\n2 lemons"), for: read.id)
+        store.keep(PictureWords(colors: ["green"]), for: wordless.id)
+        await library.processor.useWordsAlreadyRead(in: library.context)
+        XCTAssertTrue(read.rawText.hasPrefix("Lemon bars"))
+        XCTAssertEqual(read.origin, .picture)
+        XCTAssertEqual(unread.rawText, "")
+        XCTAssertEqual(wordless.rawText, "")
+        XCTAssertNil(wordless.origin, "nothing was read in it")
+    }
 }

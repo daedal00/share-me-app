@@ -142,7 +142,9 @@ struct RootView: View {
         }
         // Stops when the app is left, and goes on where it was the next time.
         .task(id: scenePhase == .active) {
-            if scenePhase == .active, !AppConfig.isUITesting { await LibrarySearch.shared.readOldPictures() }
+            guard scenePhase == .active, !AppConfig.isUITesting else { return }
+            await processor.useWordsAlreadyRead(in: context)
+            await LibrarySearch.shared.readOldPictures { processor.use($1, from: $0, in: context) }
         }
         // The file with someone's saves, from the Files app or Mail.
         .onOpenURL { file in
