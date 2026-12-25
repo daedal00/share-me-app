@@ -1202,4 +1202,121 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(earlier.rawText, "", "nothing from the picture was added to it")
         await ImageStore.shared.remove(entry.id)
     }
+
+    // MARK: A picture with a link in it stays a picture
+
+    private func smallPicture() throws -> Data {
+        try XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo(width: 300, height: 200)))
+    }
+
+    private var linkOnly: ShareInput { ShareInput(text: "https://example.com/lemon-bars", origin: .picture).normalized() }
+
+    /// The app imported the picture while the sheet was still reading it.
+    func testALinkThatArrivesAloneAfterThePictureIsNotOpened() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        var entry = InboxEntry(input: ShareInput(), hasPicture: true)
+        try library.inbox.save(entry, picture: try smallPicture())
+        library.processor.drain(into: library.context)
+        await library.settle()
+        entry.input = linkOnly
+        try library.inbox.save(entry)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.sourceURL, Sample.link)
+        XCTAssertTrue(item.isHeld)
+        XCTAssertTrue(item.hasOwnPicture)
+        XCTAssertEqual(item.title, InboxEntry.pictureTitle)
+        await ImageStore.shared.remove(item.id)
+    }
+
+    /// The sheet was stopped before it had worked anything out.
+    func testAPictureWithOnlyALinkIsNotNamedAfterIt() async throws {
+        let library = try TestLibrary()
+        try library.inbox.save(InboxEntry(input: linkOnly, hasPicture: true), picture: try smallPicture())
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.title, InboxEntry.pictureTitle)
+        XCTAssertEqual(library.web.requests, 0)
+        await ImageStore.shared.remove(item.id)
+    }
+
+    /// The version before threw the picture away, and may have read the page already.
+    func testAnEarlierVersionsEntryForALinkInAPictureOpensNothing() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let input = ShareInput(text: signIn, origin: .picture).normalized()
+        var parsed = ExtractionPipeline.parse(input: input, metadata: nil, categoryOverride: .place)
+        parsed.imageURL = URL(string: "https://example.com/preview.jpg")
+        parsed.details.place = PlaceDetails(name: "Harbor Street Clinic", address: "12 Harbor Street")
+        try library.inbox.save(InboxEntry(input: input, parsed: parsed))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertTrue(item.isHeld)
+        XCTAssertNil(item.imageURLString)
+        XCTAssertNil(item.readAt)
+        XCTAssertEqual(library.web.requests, 0)
+        XCTAssertEqual(library.maps.queries, [])
+    }
+
+    func testAPictureOfAPostSavedAlreadyIsASaveOfItsOwn() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let earlier = Item(title: "My lemon bars", sourceURL: Sample.link, status: .parsed, note: "for Sunday")
+        earlier.titleIsEdited = true
+        library.context.insert(earlier)
+        try library.context.save()
+        let entry = InboxEntry(input: ShareInput(text: signIn, origin: .picture).normalized(), hasPicture: true)
+        earlier.sourceURLString = entry.input.url?.absoluteString
+        try library.context.save()
+        try library.inbox.save(entry, picture: try smallPicture())
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let items = try library.items()
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items.first { $0.id == entry.id }?.hasOwnPicture, true)
+        XCTAssertEqual([earlier.title, earlier.note, earlier.rawText], ["My lemon bars", "for Sunday", ""])
+        XCTAssertEqual(library.web.requests, 0)
+        await ImageStore.shared.remove(entry.id)
+    }
+
+    func testAddingAPictureWithALinkKeepsThePicture() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let input = ShareInput(text: "Lemon bars https://example.com/lemon-bars", origin: .picture)
+        let earlier = Item(title: "Lemon bars", sourceURL: Sample.link, status: .parsed)
+        library.context.insert(earlier)
+        try library.context.save()
+        let item = try XCTUnwrap(library.processor.save(input, picture: try smallPicture(), into: library.context))
+        await library.settle()
+        XCTAssertNotEqual(item.id, earlier.id)
+        XCTAssertTrue(item.hasOwnPicture)
+        XCTAssertEqual(item.sourceURL, Sample.link)
+        XCTAssertTrue(item.isHeld)
+        XCTAssertEqual(library.web.requests, 0)
+        await ImageStore.shared.remove(item.id)
+    }
+
+    func testAScreenshotAddedToABareLinkBecomesItsCover() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let bare = Item(title: "Web link", sourceURL: Sample.link, status: .parsed)
+        let covered = Item(title: "Pasta", status: .parsed)
+        covered.imageURLString = "https://example.com/pasta.jpg"
+        library.context.insert(bare)
+        library.context.insert(covered)
+        library.processor.addScreenshot(pasta, picture: try smallPicture(), to: bare, in: library.context)
+        library.processor.addScreenshot(pasta, picture: try smallPicture(), to: covered, in: library.context)
+        await library.settle()
+        XCTAssertTrue(bare.hasOwnPicture)
+        XCTAssertNotEqual(bare.title, "Web link", "the page still names it")
+        XCTAssertFalse(covered.hasOwnPicture)
+        let kept = await library.processor.isKept(try smallPicture(), in: library.context)
+        XCTAssertTrue(kept)
+        await ImageStore.shared.remove(bare.id)
+    }
 }
