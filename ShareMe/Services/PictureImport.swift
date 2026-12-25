@@ -120,7 +120,8 @@ final class PictureImport {
     private func readText(of pictures: [(item: Item, picture: Data)], with processor: InboxProcessor, in context: ModelContext) async {
         for (item, picture) in pictures {
             let text = await read(picture)
-            guard !item.isDeleted, item.modelContext != nil else { continue }
+            // Its words may be there already, from being read for search.
+            guard !item.isDeleted, item.modelContext != nil, item.rawText.isEmpty else { continue }
             if let text { processor.addCaption(text, to: item, in: context) } else { unread.append((item, picture)) }
         }
     }

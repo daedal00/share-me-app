@@ -792,4 +792,31 @@ final class InboxProcessorTests: XCTestCase {
         await library.settle()
         XCTAssertFalse(try XCTUnwrap(library.items().first { $0.sourceURL == link }).hasOwnPicture, "a link brings its own")
     }
+
+    /// Done can be tapped before the share sheet has read the picture.
+    func testWordsReadLaterFromAPictureBecomeTheSavesOwn() throws {
+        let library = try TestLibrary(), words = PictureWords(text: "Lemon bars\nIngredients\n1 cup flour\n2 lemons\nMethod\nBake for 20 minutes.")
+        func picture(_ change: (Item) -> Void = { _ in }) -> Item {
+            let item = Item(title: InboxEntry.pictureTitle, status: .parsed)
+            item.imageURLString = Item.ownPicture
+            change(item)
+            library.context.insert(item)
+            return item
+        }
+        let bare = picture(), named = picture { $0.rename(to: "For Sunday") }, told = picture { $0.rawText = "Grandma's own" }
+        let link = Item(title: "Orzo", sourceURL: Sample.link, status: .parsed)
+        library.context.insert(link)
+        for item in [bare, named, told, link] {
+            library.processor.use(words, from: item, in: library.context)
+            library.processor.use(words, from: item, in: library.context)
+        }
+        XCTAssertTrue(bare.rawText.hasPrefix("Lemon bars"))
+        XCTAssertEqual(bare.rawText.components(separatedBy: "Lemon bars").count, 2, "only once")
+        XCTAssertEqual(bare.origin, .picture)
+        XCTAssertEqual(named.title, "For Sunday")
+        XCTAssertFalse(named.rawText.isEmpty)
+        XCTAssertEqual(told.rawText, "Grandma's own")
+        XCTAssertEqual(link.rawText, "")
+    }
+
 }

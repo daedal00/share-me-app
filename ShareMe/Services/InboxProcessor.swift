@@ -453,11 +453,19 @@ final class InboxProcessor {
             let picture = item.imageURL
             Task {
                 await ImageStore.shared.fetch(id, from: picture)
-                await ImageStore.shared.readWords(of: id)
+                if let words = await ImageStore.shared.readWords(of: id) { use(words, from: item, in: context) }
             }
             if item.category == .place { await Self.resolveCoordinates(for: item) }
             saver.save(context)
         }
+    }
+
+    /// The text in a save's own picture, if nothing was read from it before: whoever shared it may not have waited for that.
+    func use(_ words: PictureWords, from item: Item, in context: ModelContext) {
+        guard !item.isDeleted, item.modelContext != nil, item.hasOwnPicture, item.rawText.isEmpty else { return }
+        // These are all its words, unless the person wrote a recipe for it.
+        if !item.recipeIsEdited { item.origin = .picture }
+        addCaption(ScreenshotText.caption(from: words.text.components(separatedBy: "\n")), from: .picture, to: item, in: context)
     }
 
     static func placeholderTitle(for input: ShareInput) -> String {
