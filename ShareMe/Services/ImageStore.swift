@@ -126,6 +126,9 @@ actor ImageStore {
         sizes.withLock { $0?[picture.count, default: []].insert(id) }
     }
 
+    /// The stored picture as it is. Nil if there's none, or the phone is locked.
+    nonisolated func data(for id: UUID) -> Data? { try? Data(contentsOf: file(id, "jpg")) }
+
     /// The stored pictures that are this one. Small copies of the same photo come out the same, byte for byte. What was
     /// removed since is still listed, and matches nothing.
     nonisolated func copies(of picture: Data) -> [UUID] {

@@ -143,12 +143,16 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     var catchUpOn: [UUID]?
     /// By the lock screen button.
     var searchAsked = false
+    /// By the Home Screen widget.
+    var collectionAsked = false
     /// For what's done without opening the app, when there's no view to ask.
     @ObservationIgnored var context: ModelContext?
 
     /// A link that isn't a file. During the welcome it's forgotten, or search would come up by itself afterwards.
     func open(_ link: URL, duringWelcome: Bool) {
-        if link == SearchLink.url, !duringWelcome { searchAsked = true }
+        guard !duringWelcome else { return }
+        if link == SearchLink.url { searchAsked = true }
+        if link == WidgetShelf.url { collectionAsked = true }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,

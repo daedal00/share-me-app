@@ -9,3 +9,5 @@ xcuserdata/
 server/*.db
 shared-backup.db
 data-backup*/
+# Your own team ID, bundle ID and emails.
+Config/Local.xcconfig
