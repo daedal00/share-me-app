@@ -56,6 +56,8 @@ var (
 	ErrBudget = errors.New("allowance used up")
 	// ErrBusy means every slot for a model call stayed taken, so none was made or charged.
 	ErrBusy = errors.New("too many posts are being read")
+	// ErrNoModel means the server has no model to read with.
+	ErrNoModel = errors.New("this server can't read with AI")
 	// ErrNotBilled marks a model call that certainly cost nothing: it never arrived, or was turned away.
 	ErrNotBilled = errors.New("model call not billed")
 	// ErrOurFailure marks a call that failed through no doing of the caller's but may have been billed.
@@ -297,6 +299,9 @@ func (s *Service) private(ctx context.Context, in Input, page *Page, budget Budg
 }
 
 func (s *Service) ask(ctx context.Context, in Input, page *Page, budget Budget) (*Extraction, error) {
+	if s.Model == nil {
+		return nil, ErrNoModel
+	}
 	wait := time.NewTimer(queueTime)
 	defer wait.Stop()
 	select {

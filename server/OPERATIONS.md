@@ -10,7 +10,7 @@ Run one instance only. It answers plain HTTP on port 8080, so put something that
 docker build -t olmi-server server
 
 export SHAREME_API_TOKEN=$(openssl rand -hex 32)   # keep it: the app asks for it
-export ANTHROPIC_API_KEY=...                       # without it, reading a new post fails
+export ANTHROPIC_API_KEY=...                       # without it nothing is read with AI
 
 docker run -d --name olmi-server --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -e SHAREME_API_TOKEN -e ANTHROPIC_API_KEY \
@@ -20,6 +20,8 @@ docker run -d --name olmi-server --restart unless-stopped -p 127.0.0.1:8080:8080
 curl -s http://127.0.0.1:8080/healthz
 docker logs olmi-server
 ```
+
+Without an AI key the server starts, says so once in the log, and answers a post that needs AI as not available. Cached results, posts whose pages describe themselves, and shared collections work as usual.
 
 Leave out the two `SHAREME_SHARED` settings if you don't want shared collections.
 
@@ -88,10 +90,14 @@ Add `SHAREME_SHARED_RESTORED` here too if you have set it.
 
 ## What to watch
 
-`/healthz` says the server is running, not that it can save. Read the log:
+`/healthz` answers 503 when the server can't write a new 1 MB file next to its databases, as on a full or read-only disk. It tries at most once a minute, so an answer can be a minute old. Restarting the server doesn't make room.
+
+It doesn't check the backup, and a database over 16 MB grows in larger steps, so also watch the free space. In the log:
 
 | In the log | What it means |
 |---|---|
+| `no AI key` | Nothing is read with AI until `ANTHROPIC_API_KEY` is set and the container is made again |
+| `can't write the data folder` | Why `/healthz` answers 503 |
 | `no space left on device` | The disk is full. Changes to shared collections are refused until there is room |
 | `result not kept` | A read wasn't cached, so the next person to send that link is another model call. The disk or the cache is full, or the result is too big |
 | `back up shared collections` | No fresh copy is being made |

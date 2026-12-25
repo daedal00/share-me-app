@@ -11,7 +11,7 @@
 //
 // Other configuration:
 //
-//	ANTHROPIC_API_KEY     Claude API key (or sign in with `ant auth login`)
+//	ANTHROPIC_API_KEY     Claude API key (or sign in with `ant auth login`). Without either nothing is read with AI
 //	PORT                  listen port (default 8080)
 //	SHAREME_DATA          database file (default shareme.db)
 //	SHAREME_PRO_PRODUCTS  comma-separated product ids that unlock Pro
@@ -51,6 +51,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -104,13 +105,12 @@ func run(logger *slog.Logger) error {
 	fetcher.Avoid = []string{"instagram"}
 
 	server := &api.Server{
-		Extractor: extract.NewService(fetcher,
-			extract.NewClaude(os.Getenv("SHAREME_MODEL"), os.Getenv("SHAREME_EFFORT")), db, concurrency),
-		Token:  os.Getenv("SHAREME_API_TOKEN"),
-		Open:   os.Getenv("SHAREME_ALLOW_OPEN") == "1",
-		Usage:  db,
-		Limits: limits,
-		Logger: logger,
+		Extractor: extract.NewService(fetcher, model(logger), db, concurrency),
+		Token:     os.Getenv("SHAREME_API_TOKEN"),
+		Open:      os.Getenv("SHAREME_ALLOW_OPEN") == "1",
+		Usage:     db,
+		Limits:    limits,
+		Logger:    logger,
 	}
 	if bundle := os.Getenv("SHAREME_BUNDLE_ID"); bundle != "" {
 		root, err := appstore.LoadRoot(os.Getenv("APPLE_ROOT_CA"))
@@ -152,6 +152,11 @@ func run(logger *slog.Logger) error {
 	if server.AppID = os.Getenv("SHAREME_APP_ID"); server.AppID != "" && !api.ValidAppID(server.AppID) {
 		return errors.New("SHAREME_APP_ID must be a team ID, a dot and a bundle ID, like ABCDE12345.com.example.shareme")
 	}
+	databases := []string{env("SHAREME_DATA", "shareme.db")}
+	if server.Shared != nil {
+		databases = append(databases, env("SHAREME_SHARED_DATA", "shared.db"))
+	}
+	server.CanSave = canSave(databases...)
 	ig, err := instagramClient(server, db, logger)
 	if err != nil {
 		return err
@@ -220,6 +225,42 @@ func run(logger *slog.Logger) error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	return httpServer.Shutdown(shutdown)
+}
+
+// model is nil if there is nothing to call one with. The server still starts: cached results, what pages say
+// about themselves and shared collections need none.
+func model(logger *slog.Logger) extract.Model {
+	claude := extract.NewClaude(os.Getenv("SHAREME_MODEL"), os.Getenv("SHAREME_EFFORT"))
+	if !claude.HasCredentials() {
+		logger.Warn("no AI key, so posts that need AI to be read are answered as not available: set ANTHROPIC_API_KEY")
+		return nil
+	}
+	return claude
+}
+
+// canSave writes a file next to each database and removes it. A small write to a database can succeed on a full
+// disk, in room the file already has, so this asks the disk for new room: more than a small database grows by.
+func canSave(databases ...string) func() error {
+	return func() error {
+		for _, database := range databases {
+			if err := tryWrite(filepath.Join(filepath.Dir(database), ".can-save")); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+func tryWrite(path string) (err error) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, f.Close(), os.Remove(path)) }()
+	if _, err := f.Write(make([]byte, 1<<20)); err != nil {
+		return err
+	}
+	return f.Sync()
 }
 
 // checkBackup refuses a path that would put the backup over a database in use. Call it once those exist.

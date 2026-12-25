@@ -77,6 +77,24 @@ func NewClaude(model, effort string, opts ...option.RequestOption) *Claude {
 	}
 }
 
+type unsent struct{}
+
+func (unsent) Do(*http.Request) (*http.Response, error) { return nil, errors.New("not sent") }
+
+// HasCredentials reports whether there is anything to call the API with. It asks the SDK, which looks in more
+// places than the environment, and sends nothing.
+func (c *Claude) HasCredentials() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := c.client.Beta.Messages.New(ctx, anthropic.BetaMessageNewParams{
+		Model:     anthropic.Model(c.model),
+		MaxTokens: 1,
+		Messages:  []anthropic.BetaMessageParam{anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock("."))},
+	}, option.WithHTTPClient(unsent{}))
+	// The SDK doesn't export this error.
+	return err == nil || !strings.Contains(err.Error(), "no Anthropic credentials found")
+}
+
 // maxOutput is room for a long recipe several times over, and the most one call can write at our expense.
 const maxOutput = 8000
 
