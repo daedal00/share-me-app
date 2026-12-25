@@ -23,6 +23,8 @@ final class InboxProcessor {
     private var waiting = Set<UUID>()
     /// Takes a shared text that's an invite. It's a key, so it isn't kept as a save unless more came with it.
     @ObservationIgnored var takesInvite: (String) -> Bool = { _ in false }
+    /// The shared collections, so that no share is filed in one. Nil while they haven't been read.
+    @ObservationIgnored var sharedCollections: () -> [SharedDisplay]? = { [] }
     private let deepReader: DeepReader?
     private let saver: LibrarySaver
     private let undoableDelete: UndoableDelete?
@@ -74,13 +76,21 @@ final class InboxProcessor {
         var byPost = Dictionary(posts, uniquingKeysWith: { first, _ in first })
         var byReel = Dictionary(library.compactMap { item in item.reelID.map { ($0, item) } }, uniquingKeysWith: { first, _ in first })
         var new: [(item: Item, isRead: Bool)] = []
-        /// Shares whose picture couldn't be copied. They wait in the inbox, whole, for the next time.
+        /// Shares that wait in the inbox, whole, for the next time: a picture couldn't be copied, or see below.
         var held = Set<UUID>()
         /// The collections shares went into, the latest last.
         var filedIn: [UUID] = []
 
-        let collections = (try? context.fetch(FetchDescriptor<ItemCollection>())) ?? []
+        // The sheet's list may be out of date, so what may be chosen is asked again.
+        let shared = sharedCollections()
+        let collections = CollectionChoice.mayBeChosen((try? context.fetch(FetchDescriptor<ItemCollection>())) ?? [],
+                                                       shared: shared ?? [], deleting: UndoableDelete.pendingCollectionID)
         for arrival in entries where unsaved[arrival.id] != arrival {
+            // Until it's known which are shared, a share with a collection chosen waits.
+            if shared == nil, arrival.collectionID != nil {
+                held.insert(arrival.id)
+                continue
+            }
             if takesInvite([arrival.input.text, arrival.input.url?.absoluteString].compactMap { $0 }.joined(separator: "\n")), !arrival.holdsMoreThanInvite {
                 unsaved[arrival.id] = arrival
                 continue
@@ -129,7 +139,7 @@ final class InboxProcessor {
                 if let post, made.item.takesShares { byPost[post] = made.item }
                 if let reel = entry.reelID { byReel[reel] = made.item }
             }
-            // Deleted in the meantime: the save just stays in the library.
+            // Shared or deleted in the meantime: the save just stays in the library.
             if let id = entry.collectionID, let collection = collections.first(where: { $0.id == id }) {
                 filed.file(in: collection)
                 filedIn.removeAll { $0 == id }
