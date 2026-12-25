@@ -44,7 +44,7 @@ struct InterestSuggestionSheet: View {
                 Section {
                     ForEach(offer.saves) { row($0) }
                 } header: {
-                    Text("Tap one to leave it out.").textCase(nil)
+                    Text("Tap one to leave it out.").textCase(nil).foregroundStyle(Color.inkSecondary)
                 }
                 // With large text the answers would cover the list, so they come after it.
                 if typeSize.isAccessibilitySize {
