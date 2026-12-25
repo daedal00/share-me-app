@@ -45,13 +45,8 @@ public struct SharedReport: Identifiable, Equatable, Sendable {
     }
 
     public func mail(to address: String) -> URL? {
-        guard !address.isEmpty else { return nil }
-        var mail = URLComponents()
-        mail.scheme = "mailto"
-        mail.path = address
-        mail.queryItems = [URLQueryItem(name: "subject", value: "Report from a shared collection in \(AppInfo.name)"),
-                           URLQueryItem(name: "body", value: "What’s wrong with it?\n\n\n\n" + details.joined(separator: "\n"))]
-        return mail.url
+        MailDraft.url(to: address, subject: "Report from a shared collection in \(AppInfo.name)",
+                      body: "What’s wrong with it?\n\n\n\n" + details.joined(separator: "\n"))
     }
 
     /// Others wrote these, so they stay on their own line.

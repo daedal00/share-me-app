@@ -348,6 +348,26 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Zebra'")).firstMatch.exists)
     }
 
+    /// Without an address to write to there's no row. With one, the page shows what the email will say.
+    func testTellUs() {
+        launch("-seedSampleData")
+        app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["How to Save"].waitForExistence(timeout: 5))
+        for _ in 0..<3 { app.swipeUp() }
+        XCTAssertFalse(app.buttons["tellUsRow"].exists)
+
+        launch("-seedSampleData", "-supportEmail", "help@example.com")
+        app.buttons["Settings"].firstMatch.tap()
+        let row = app.buttons["tellUsRow"]
+        XCTAssertTrue(app.staticTexts["How to Save"].waitForExistence(timeout: 5))
+        revealInItem(row)
+        row.tap()
+        XCTAssertTrue(app.buttons["writeToUs"].waitForExistence(timeout: 5))
+        for line in ["App version: ", "Build: ", "iOS: ", "Saves: ", "Saves with no name: ", "Collections: "] {
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", line)).firstMatch.exists, line)
+        }
+    }
+
     /// The library search is measured on (`-messyLibrary`): captions, screenshot text and what's in pictures are all found.
     func testTheMessyLibrary() {
         launch("-messyLibrary", "-features", "instagramImport=off")
