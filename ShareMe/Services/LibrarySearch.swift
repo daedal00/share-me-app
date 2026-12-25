@@ -14,6 +14,8 @@ final class LibrarySearch {
 
     /// Nil until the library has been read once.
     private var index: SearchIndex?
+    /// Whether no picture in the library is still to be read, as of the last look at it.
+    private(set) var isAllRead = false
     @ObservationIgnored private let pictures: ImageStore
     /// The saves without a name, so they aren't looked for again at each letter typed.
     private let nameless = Kept<[ObjectIdentifier], [Item]>()
@@ -62,14 +64,14 @@ final class LibrarySearch {
     func refresh(_ items: [Item]) async {
         guard let copies = await items.copied({ SearchableItem($0) }) else { return }
         let old = index, pictures = pictures
-        let ready = await Task.detached(priority: .userInitiated) { [copies] in
+        let (ready, allRead) = await Task.detached(priority: .userInitiated) { [copies] in
             let words = pictures.words(for: copies.map(\.id))
             var index = old ?? SearchIndex()
             index.update(copies.map { $0.document(picture: words[$0.id] ?? PictureWords()) })
-            return index
+            return (index, Set(pictures.unread()).isDisjoint(with: copies.map(\.id)))
         }.value
         guard !Task.isCancelled else { return }
-        index = ready
+        (index, isAllRead) = (ready, allRead)
     }
 
     /// Reads pictures saved before search could look into them, one after the other, until all are done or this is

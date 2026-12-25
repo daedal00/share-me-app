@@ -28,9 +28,8 @@ final class StillLooking {
             if let kept = try? JSONDecoder().decode([String].self, from: data) {
                 words = kept
             } else {
-                let aside = file.appendingPathExtension("damaged")
-                try? FileManager.default.removeItem(at: aside)
-                try? FileManager.default.moveItem(at: file, to: aside)
+                try? FileManager.default.removeItem(at: damaged)
+                try? FileManager.default.moveItem(at: file, to: damaged)
             }
         } catch CocoaError.fileReadNoSuchFile {
         } catch {
@@ -38,6 +37,9 @@ final class StillLooking {
         }
         isRead = true
     }
+
+    /// Where a file that couldn't be made out goes, until the list is next stored.
+    private var damaged: URL { file.appendingPathExtension("damaged") }
 
     var isFull: Bool { words.count >= Self.most }
 
@@ -55,42 +57,43 @@ final class StillLooking {
         store()
     }
 
-    func remove(_ old: String) {
+    /// - Returns: what puts it back where it was.
+    @discardableResult
+    func remove(_ old: String) -> () -> Void {
         read()
-        guard isRead else { return }
-        words.removeAll { $0 == old }
+        guard isRead, let place = words.firstIndex(of: old) else { return {} }
+        words.remove(at: place)
         store()
+        return { [self] in
+            guard !isKept(old) else { return }
+            words.insert(old, at: min(place, words.count))
+            store()
+        }
     }
 
-    /// Makes these words find the save from now on: as its name if it has none, otherwise in its note. What people look for
-    /// never goes to others by itself, and a name would in a shared collection, so there it's the note.
+    /// Makes these words find the save from now on, by putting them in its note. Never in its name, even if it has none:
+    /// a search isn't a name the person chose, and a name goes to others with what they send.
     /// - Returns: what takes both back.
-    func found(_ sought: String, as item: Item, isShared: Bool) -> () -> Void {
-        let place = words.firstIndex(of: sought) ?? 0
-        let before = (title: item.title, isEdited: item.titleIsEdited, note: item.note)
-        if item.needsName, !isShared {
-            item.rename(to: sought)
-        } else {
-            item.note = [item.note, sought].compactMap { $0?.nonEmpty }.joined(separator: "\n")
-        }
-        let after = (title: item.title, note: item.note)
+    func found(_ sought: String, as item: Item) -> () -> Void {
+        let before = item.note
+        item.note = [before, sought].compactMap { $0?.nonEmpty }.joined(separator: "\n")
+        let after = item.note
         item.modelContext?.storeNow()
-        remove(sought)
-        return { [self] in
+        let putBack = remove(sought)
+        return {
             if !item.isDeleted, item.modelContext != nil {
                 // Unless it was written over since.
-                if after.title != before.title, item.title == after.title { (item.title, item.titleIsEdited) = (before.title, before.isEdited) }
-                if after.note != before.note, item.note == after.note { item.note = before.note }
+                if item.note == after { item.note = before }
                 item.modelContext?.storeNow()
             }
-            guard !isKept(sought) else { return }
-            words.insert(sought, at: min(place, words.count))
-            store()
+            putBack()
         }
     }
 
     private func store() {
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(words).write(to: file, options: [.atomic, .completeFileProtection])
+        // What's in it may be private, so it doesn't stay for good.
+        try? FileManager.default.removeItem(at: damaged)
     }
 }

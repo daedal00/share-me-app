@@ -457,6 +457,7 @@ final class InboxProcessorTests: XCTestCase {
         for _ in 0..<200 where answers.count == 2 { try? await Task.sleep(for: .milliseconds(10)) }
         let item = try library.onlyItem()
         XCTAssertEqual(item.rawText, "")
+        XCTAssertFalse(adding.isWaiting(item.id), "it gave up, so it can be named")
 
         await adding.readAgain(with: library.processor, in: library.context)
         await library.settle()
@@ -541,12 +542,14 @@ final class InboxProcessorTests: XCTestCase {
         for _ in 0..<500 where adding.status(of: nil)?.pause == nil { try? await Task.sleep(for: .milliseconds(10)) }
         try? await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(adding.status(of: nil)?.pause, .hot)
+        XCTAssertEqual(adding.pause, .hot, "search says why too")
         XCTAssertEqual(loads, 0)
         pause = nil
         await task.value
         for _ in 0..<500 where adding.status(of: nil)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual([loads, reads], [2, 2])
         XCTAssertNil(adding.status(of: nil)?.pause)
+        XCTAssertNil(adding.pause)
         await library.settle()
         for item in try library.items() { await ImageStore.shared.remove(item.id) }
     }
@@ -584,6 +587,10 @@ final class InboxProcessorTests: XCTestCase {
         for _ in 0..<500 where adding.status(of: nil)?.outcome.added != 14 { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(adding.status(of: nil)?.outcome.added, 14)
         XCTAssertEqual(reads, 0)
+        // The line can be closed while they wait, and search still has to know.
+        adding.forget(nil)
+        XCTAssertNil(adding.status(of: nil))
+        XCTAssertEqual(adding.pause, .lowBattery)
         task.cancel()
         await library.settle()
         for item in try library.items() { await ImageStore.shared.remove(item.id) }
@@ -746,9 +753,11 @@ final class InboxProcessorTests: XCTestCase {
         let item = try library.onlyItem()
         for _ in 0..<200 where finish == nil { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(adding.status(of: nil)?.unreadYet, [item.id])
+        XCTAssertTrue(adding.isWaiting(item.id), "nothing asks for a name yet")
         finish?.resume(returning: "Almond milk, two cups")
         for _ in 0..<200 where adding.status(of: nil)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(adding.status(of: nil)?.unreadYet, [])
+        XCTAssertFalse(adding.isWaiting(item.id))
         await library.settle()
         XCTAssertFalse(item.needsName)
         XCTAssertEqual(NameAFewView.waiting(in: library.context, only: [item.id]).map(\.id), [])
@@ -1017,6 +1026,28 @@ final class InboxProcessorTests: XCTestCase {
         words = await stopped.value
         XCTAssertNil(words)
         XCTAssertEqual(store.unread(), [id])
+    }
+
+    /// "Looked through all of them" is only true once every picture has been read.
+    func testSearchKnowsWhetherAPictureIsStillToBeRead() async throws {
+        let library = try TestLibrary()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = ImageStore(folder: folder), search = LibrarySearch(pictures: store)
+        let item = Item(title: "Picture")
+        library.context.insert(item)
+        XCTAssertFalse(search.isAllRead, "not before the library has been looked at")
+        try store.keep(Sample.photo(width: 300, height: 200), for: item.id)
+        await search.refresh([item])
+        XCTAssertFalse(search.isAllRead)
+        store.keep(PictureWords(text: ""), for: item.id)
+        await search.refresh([item])
+        XCTAssertTrue(search.isAllRead)
+    }
+
+    func testWhatIsSaidAfterLookingThroughEverySave() {
+        XCTAssertEqual(SearchView.lookedThrough(312), "Olmi looked through all 312 saves. Try another word, or maybe it was never saved.")
+        XCTAssertEqual(SearchView.lookedThrough(1), "Olmi looked through your 1 save. Try another word, or maybe it was never saved.")
     }
 
     func testPictureThatIsGoneStillSavesTheNote() async throws {

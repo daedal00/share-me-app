@@ -467,6 +467,9 @@ final class ShareMeUITests: XCTestCase {
             if paused {
                 XCTAssertTrue(app.staticTexts["All added. Reading their words waits until your iPhone is charging."].waitForExistence(timeout: 30))
                 XCTAssertFalse(app.buttons["nameThem"].exists, "no numbers until the words are read")
+                // Older links without a name still offer it. The new pictures don't yet.
+                XCTAssertFalse(app.buttons["Name It: Picture"].exists, "nor a name asked for")
+                if mode == "light" { XCTAssertTrue(app.buttons.matching(NSPredicate(format: "value == 'Not read yet'")).firstMatch.exists) }
                 sleep(1)
                 XCTAssertTrue(app.buttons["closePictures"].exists, "it can be put away while it waits")
                 snapshot("screenshots-\(mode)-2-paused")
@@ -2943,12 +2946,15 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["All added. Reading their words waits until your iPhone is charging."].waitForExistence(timeout: 30))
         XCTAssertFalse(find.exists, "nothing is read yet")
         app.buttons["searchButton"].tap()
-        XCTAssertTrue(app.staticTexts["What do you remember from one?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["What do you remember about it?"].waitForExistence(timeout: 5))
         sleep(1)
         snapshot("first-\(mode)-1-search-asks")
         app.typeText("parking")
         XCTAssertTrue(app.staticTexts["Nothing yet for “parking”"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["lookThrough"].exists, "they're waiting to be read")
+        let waits = NSPredicate(format: "label CONTAINS %@", "Reading their words waits until your iPhone is charging.")
+        XCTAssertTrue(app.staticTexts.matching(waits).firstMatch.exists, "search says why it's waiting")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'looks again by itself'")).firstMatch.exists)
         sleep(1)
         snapshot("first-\(mode)-2-nothing-yet")
         app.terminate()
@@ -3850,9 +3856,18 @@ final class LookElsewhereUITests: XCTestCase {
         XCTAssertTrue(keep.waitForExistence(timeout: 5))
         keep.tap()
         XCTAssertTrue(app.staticTexts["Still looking for “zebra sofa”"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["When you have it, add it to Olmi. Then tap Found It in Search, and these words will find it."].exists)
 
         clear(field)
         XCTAssertTrue(app.staticTexts["Still looking for"].waitForExistence(timeout: 3))
+        // Removing can be taken back.
+        app.buttons["Remove “zebra sofa”"].tap()
+        XCTAssertTrue(app.staticTexts["Removed “zebra sofa”"].waitForExistence(timeout: 3))
+        app.buttons["Undo"].tap()
+        // A tap on the words searches them again.
+        app.buttons["keptSearch"].tap()
+        XCTAssertTrue(app.staticTexts["Still looking for “zebra sofa”"].waitForExistence(timeout: 3))
+        clear(field)
         app.buttons["foundIt"].tap()
         let pick = app.buttons["One-pan lemon orzo dinner in 25 minutes!"]
         XCTAssertTrue(pick.waitForExistence(timeout: 5))
@@ -3863,7 +3878,7 @@ final class LookElsewhereUITests: XCTestCase {
         field.tap()
         field.typeText("zebra sofa")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Recipe: One-pan")).firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["No Results for “zebra sofa”"].exists)
+        XCTAssertFalse(app.staticTexts["Nothing for “zebra sofa”"].exists)
         XCTAssertFalse(keep.exists)
     }
 
@@ -3899,7 +3914,9 @@ final class LookElsewhereUITests: XCTestCase {
         app.buttons["Cancel"].tap()
         field.tap()
         field.typeText("zzqx")
-        XCTAssertTrue(app.staticTexts["No Results for “zzqx”"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Nothing for “zzqx”"].waitForExistence(timeout: 5))
+        let looked = NSPredicate(format: "label MATCHES %@", "Olmi looked through all [0-9]+ saves\\. Try another word, or maybe it was never saved\\.")
+        XCTAssertTrue(app.staticTexts.matching(looked).firstMatch.waitForExistence(timeout: 5))
         // With the largest text the button starts under the keyboard.
         if !keep.isHittable { app.swipeUp() }
         shoot("\(mode)-5-nothing")
