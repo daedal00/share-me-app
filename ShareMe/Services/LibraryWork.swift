@@ -14,6 +14,8 @@ struct LibraryWork: Equatable {
     var savesSorted = 0
     /// How many times the words kept beside a picture were looked for.
     var wordFilesRead = 0
+    /// How many times a picture was looked at for what's in it, the slowest thing Olmi does.
+    var picturesLookedAt = 0
 
     #if DEBUG
     private static let lock = NSLock()

@@ -19,6 +19,9 @@ final class InboxProcessor {
     private let attempts: ReadAttempts
     /// Shares that are in the library but may not be on disk yet, so a second try doesn't import them twice.
     private var unsaved: [UUID: InboxEntry] = [:]
+    /// Added pictures whose words are read by whoever added them, so they aren't read here as well. Any that's missed
+    /// is read the next time the app is opened, like any unread picture.
+    @ObservationIgnored private var readByCaller = Set<UUID>()
     /// Items that would have been sent to be read by AI, had the person been asked.
     private var waiting = Set<UUID>()
     /// Takes a shared text that's an invite. It's a key, so it isn't kept as a save unless more came with it.
@@ -261,38 +264,44 @@ final class InboxProcessor {
         let isPictureLink = picture != nil && normalized.origin == .picture
         if !isPictureLink, let existing = Self.existing(normalized.url, in: context) {
             if let collection { existing.file(in: collection) }
+            giveCover(picture, to: existing)
             saveAgain(existing, input: normalized, note: nil, category: nil, at: .now, in: context)
             saver.save(context)
             return existing
         }
-        // Next to a link that was typed or pasted, the picture is only a preview of the post.
-        return add(InboxEntry(input: normalized, collectionID: collection?.id, hasPicture: picture != nil && (normalized.url == nil || isPictureLink)),
+        // Also next to a typed or pasted link: a picture someone chose is theirs to keep.
+        return add(InboxEntry(input: normalized, collectionID: collection?.id, hasPicture: picture != nil),
                    picture: picture, to: collection, into: context)
     }
 
     /// Adds one of several pictures, as a save of its own. Nil if it couldn't be stored: then it isn't here at all.
-    func add(_ picture: Data, to collection: ItemCollection?, into context: ModelContext) -> Item? {
-        add(InboxEntry(input: ShareInput(), collectionID: collection?.id, hasPicture: true), picture: picture, to: collection, into: context)
+    /// With `wordsReadByCaller`, the picture isn't read here.
+    func add(_ picture: Data, to collection: ItemCollection?, into context: ModelContext, wordsReadByCaller: Bool = false) -> Item? {
+        add(InboxEntry(input: ShareInput(), collectionID: collection?.id, hasPicture: true), picture: picture, to: collection, into: context,
+            wordsReadByCaller: wordsReadByCaller)
     }
 
     /// Whether this picture was added to the collection before. One that's being deleted may be wanted again.
     func isKept(_ picture: Data, in collection: ItemCollection) async -> Bool {
-        await isKept(picture, among: collection.items ?? [])
+        guard let context = collection.modelContext else { return false }
+        return await saves(showing: picture, in: context).contains { $0.collections?.contains { $0.id == collection.id } == true }
     }
 
     /// The same, anywhere in the library.
     func isKept(_ picture: Data, in context: ModelContext) async -> Bool {
-        let own = Item.ownPicture
-        return await isKept(picture, among: (try? context.saves(FetchDescriptor<Item>(predicate: #Predicate { $0.imageURLString == own }))) ?? [])
+        await !saves(showing: picture, in: context).isEmpty
     }
 
-    private func isKept(_ picture: Data, among items: [Item]) async -> Bool {
-        let ids = items.filter { $0.hasOwnPicture && $0.id != UndoableDelete.pendingID }.map(\.id)
+    /// The files are compared first, away from the main thread, and only what matches is fetched: usually nothing.
+    private func saves(showing picture: Data, in context: ModelContext) async -> [Item] {
         let pictures = pictures
-        return await Task.detached { pictures.isKept(picture, among: ids) }.value
+        let ids = await Task.detached { pictures.copies(of: picture) }.value.filter { $0 != UndoableDelete.pendingID }
+        guard !ids.isEmpty else { return [] }
+        return ((try? context.saves(FetchDescriptor<Item>(predicate: #Predicate { ids.contains($0.id) }))) ?? []).filter(\.hasOwnPicture)
     }
 
-    private func add(_ entry: InboxEntry, picture: Data?, to collection: ItemCollection?, into context: ModelContext) -> Item? {
+    private func add(_ entry: InboxEntry, picture: Data?, to collection: ItemCollection?, into context: ModelContext,
+                     wordsReadByCaller: Bool = false) -> Item? {
         let picture = entry.hasPicture ? picture : nil
         if let picture {
             do { try pictures.keep(picture, for: entry.id) } catch { return nil }
@@ -313,6 +322,7 @@ final class InboxProcessor {
                 return nil
             }
         }
+        if wordsReadByCaller { readByCaller.insert(item.id) }
         process(item, in: context)
         return item
     }
@@ -402,10 +412,15 @@ final class InboxProcessor {
     /// A save with no cover keeps the screenshot as one.
     /// - Parameter picture: a small copy of it.
     func addScreenshot(_ text: String, picture: Data?, to item: Item, in context: ModelContext) {
+        giveCover(picture, to: item)
+        addCaption(text, to: item, in: context)
+    }
+
+    /// Keeps a picture the person chose as the save's cover, if it has none.
+    private func giveCover(_ picture: Data?, to item: Item) {
         if item.imageURLString == nil, let picture, (try? pictures.keep(picture, for: item.id)) != nil {
             item.imageURLString = Item.ownPicture
         }
-        addCaption(text, to: item, in: context)
     }
 
     /// Sends what was held back until there was a yes. `except` is an item already being read by hand.
@@ -559,7 +574,7 @@ final class InboxProcessor {
             let picture = item.imageURL
             Task {
                 await ImageStore.shared.fetch(id, from: picture)
-                if let words = await ImageStore.shared.readWords(of: id) { use(words, from: item, in: context) }
+                if !readByCaller.contains(id), let words = await ImageStore.shared.readWords(of: id) { use(words, from: item, in: context) }
             }
             if !isHeld, item.category == .place { await Self.resolveCoordinates(for: item, locate: locate) }
             saver.save(context)

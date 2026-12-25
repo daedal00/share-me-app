@@ -15,13 +15,16 @@ final class PictureImport {
         /// The saves these became, and those of them whose words haven't been read yet.
         var added: [UUID] = []
         var unreadYet: Set<UUID> = []
+        var pause: AddingPause?
+        /// Reading screenshots can take long enough to look away, so what came of them waits to be seen.
+        var staysUntilClosed = false
 
         var isRunning: Bool { outcome.count < total }
         var progress: String { "Adding \(min(outcome.count + 1, total)) of \(total)…" }
     }
 
     private enum Result {
-        case added(Item, Data), repeated, unopened, unstored
+        case added(Item), repeated, unopened, unstored
 
         var isFailure: Bool {
             switch self {
@@ -39,48 +42,82 @@ final class PictureImport {
     private var statuses: [UUID: Status] = [:]
     @ObservationIgnored private var last: Task<Void, Never>?
     /// Added pictures whose reading gave up, to be tried again.
-    @ObservationIgnored private var unread: [(item: Item, picture: Data)] = []
-    @ObservationIgnored private let read: (Data) async -> String?
+    @ObservationIgnored private var unread: [Item] = []
+    @ObservationIgnored private let read: (UUID) async -> String?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let lock: PhoneLock
+    @ObservationIgnored private let conditions: @MainActor (_ isReading: Bool) -> AddingPause?
+    @ObservationIgnored private let pauseStep: Duration
     private static let key = "unfinishedPictures"
 
     init(defaults: UserDefaults = AppConfig.perInstall, lock: PhoneLock = PhoneLock(),
-         read: @escaping (Data) async -> String? = { await ScreenshotReader.reading(in: $0) }) {
+         conditions: @escaping @MainActor (_ isReading: Bool) -> AddingPause? = { PictureImport.pauseNow(isReading: $0) }, pauseStep: Duration = .seconds(5),
+         read: @escaping (UUID) async -> String? = { await ImageStore.shared.words(of: $0)?.text }) {
         self.read = read
         self.defaults = defaults
         self.lock = lock
+        self.conditions = conditions
+        self.pauseStep = pauseStep
         let left = defaults.dictionary(forKey: Self.key) as? [String: Int] ?? [:]
         interrupted = Dictionary(uniqueKeysWithValues: left.compactMap { id, count in UUID(uuidString: id).map { ($0, count) } })
+    }
+
+    static func pauseNow(isReading: Bool) -> AddingPause? {
+        #if DEBUG
+        // For pictures of the screens: no simulator runs low.
+        if AppConfig.hasArgument("-picturesPaused"), isReading { return .lowBattery }
+        #endif
+        let device = UIDevice.current, process = ProcessInfo.processInfo
+        device.isBatteryMonitoringEnabled = true
+        let room = try? URL.applicationSupportDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        let isOnScreen = UIApplication.shared.applicationState != .background
+        return AddingPause.now(isReading: isReading, isOnScreen: isOnScreen, isHot: [.serious, .critical].contains(process.thermalState), isSavingPower: process.isLowPowerModeEnabled,
+                               isCharging: device.batteryState == .charging || device.batteryState == .full, battery: Double(device.batteryLevel),
+                               freeBytes: room?.volumeAvailableCapacityForImportantUsage)
+    }
+
+    private func waitForGoodMoment(_ id: UUID, isReading: Bool) async {
+        while !Task.isCancelled, let why = conditions(isReading) {
+            statuses[id]?.pause = why
+            try? await Task.sleep(for: pauseStep)
+        }
+        statuses[id]?.pause = nil
     }
 
     /// Nil for the ones added to no collection.
     func status(of collection: ItemCollection?) -> Status? { statuses[collection?.id ?? Self.noCollection] }
 
-    /// Returns when these are done. A second batch waits for the first.
+    /// Returns when these are done. A second batch waits for the first, and is counted with it until all of both are read.
     /// `load` gets one picture at a time, because 30 photos at full size wouldn't fit in memory.
-    func add<Source>(_ sources: [Source], to collection: ItemCollection?, with processor: InboxProcessor, in context: ModelContext,
+    /// A paced batch, which may be hundreds, waits while the phone is hot, nearly full or low on power.
+    func add<Source>(_ sources: [Source], to collection: ItemCollection?, with processor: InboxProcessor, in context: ModelContext, isPaced: Bool = false,
                      load: @escaping (Source) async -> Data?) async {
         guard !sources.isEmpty else { return }
         let id = collection?.id ?? Self.noCollection
-        if statuses[id]?.isRunning == true { statuses[id]?.total += sources.count } else { statuses[id] = Status(total: sources.count) }
+        if let status = statuses[id], status.isRunning || !status.unreadYet.isEmpty {
+            statuses[id]?.total += sources.count
+        } else {
+            statuses[id] = Status(total: sources.count)
+        }
+        if isPaced { statuses[id]?.staysUntilClosed = true }
         remember()
         let earlier = last
         let task = Task {
             await earlier?.value
-            await run(sources, to: collection, id: id, with: processor, in: context, load: load)
+            await run(sources, to: collection, id: id, with: processor, in: context, isPaced: isPaced, load: load)
         }
         last = task
         await task.value
     }
 
     private func run<Source>(_ sources: [Source], to collection: ItemCollection?, id: UUID, with processor: InboxProcessor, in context: ModelContext,
-                             load: (Source) async -> Data?) async {
+                             isPaced: Bool, load: (Source) async -> Data?) async {
         let time = BackgroundTime("Adding pictures")
-        var new: [(item: Item, picture: Data)] = []
+        var new: [Item] = []
         // If the collection was deleted in the meantime, they're still pictures someone chose to keep.
         func home() -> ItemCollection? { collection.flatMap { $0.isDeleted || $0.modelContext == nil ? nil : $0 } }
         for source in sources {
+            if isPaced { await waitForGoodMoment(id, isReading: false) }
             var result: Result
             repeat {
                 await lock.open()
@@ -98,21 +135,21 @@ final class PictureImport {
                 }
                 if isRepeat {
                     result = .repeated
-                } else if let item = processor.add(small, to: home(), into: context) {
-                    result = .added(item, small)
+                } else if let item = processor.add(small, to: home(), into: context, wordsReadByCaller: true) {
+                    result = .added(item)
                 } else {
                     result = .unstored
                 }
                 // Locked halfway: that's no fault of the picture, so it gets another try.
             } while result.isFailure && lock.isLocked()
             switch result {
-            case .added(let item, let small):
+            case .added(let item):
                 statuses[id]?.outcome.added += 1
                 statuses[id]?.added.append(item.id)
                 statuses[id]?.unreadYet.insert(item.id)
                 // Once for them all.
                 if new.isEmpty, let home = home() { CollectionUse.used(home.id) }
-                new.append((item, small))
+                new.append(item)
             case .repeated: statuses[id]?.outcome.repeated += 1
             case .unopened: statuses[id]?.outcome.unopened += 1
             case .unstored: statuses[id]?.outcome.unstored += 1
@@ -121,7 +158,9 @@ final class PictureImport {
         }
         // Reading takes longest, and every picture is safe by now.
         Task {
-            await readText(of: new, with: processor, in: context) { statuses[id]?.unreadYet.remove($0) }
+            await readText(of: new, with: processor, in: context, before: { if isPaced { await waitForGoodMoment(id, isReading: true) } }) {
+                statuses[id]?.unreadYet.remove($0)
+            }
             time.end()
         }
     }
@@ -133,15 +172,15 @@ final class PictureImport {
         await readText(of: again, with: processor, in: context)
     }
 
-    private func readText(of pictures: [(item: Item, picture: Data)], with processor: InboxProcessor, in context: ModelContext,
+    private func readText(of items: [Item], with processor: InboxProcessor, in context: ModelContext, before: () async -> Void = {},
                           after: (UUID) -> Void = { _ in }) async {
-        for (item, picture) in pictures {
+        for item in items {
+            await before()
             let id = item.id
             defer { after(id) }
-            let text = await read(picture)
-            // Its words may be there already, from being read for search.
-            guard !item.isDeleted, item.modelContext != nil, item.rawText.isEmpty else { continue }
-            if let text { processor.addPictureText(text, to: item, in: context) } else { unread.append((item, picture)) }
+            let text = await read(id)
+            guard !item.isDeleted, item.modelContext != nil else { continue }
+            if let text { processor.use(PictureWords(text: text), from: item, in: context) } else { unread.append(item) }
         }
     }
 
@@ -158,7 +197,8 @@ final class PictureImport {
 
     /// Written before and after every picture, because nothing says when the app is about to be closed.
     private func remember() {
-        let running = statuses.filter(\.value.isRunning).mapValues { $0.total - $0.outcome.count }
+        // One that couldn't be opened or stored isn't in either, and only the number of them can be kept.
+        let running = statuses.filter(\.value.isRunning).mapValues { $0.total - $0.outcome.added - $0.outcome.repeated }
         let left = running.merging(interrupted, uniquingKeysWith: +)
         if left.isEmpty {
             defaults.removeObject(forKey: Self.key)
@@ -199,7 +239,8 @@ struct InterruptedPictures: ViewModifier {
             if let collection { Button("Open \(collection.name)") { onOpen(collection) } }
             Button("OK", role: .cancel) {}
         } message: {
-            Text("\(AppInfo.name) was closed too early. Choose them again: the ones already there are skipped.")
+            // The picker hands over nothing that lasts, so only the person can choose them again.
+            Text("\(AppInfo.name) was closed too early. Choose \(count == 1 ? "that 1" : "those \(count)") again. If you can’t tell which, choose them all: the ones already here are skipped.")
         }
     }
 }
