@@ -42,6 +42,16 @@ struct NameAFewView: View {
             }
             .background(Color.page)
             .scrollDismissesKeyboard(.interactively)
+            // In a bar, which stays above the keyboard at every text size.
+            .floatingAtBottom {
+                if item != nil {
+                    ActionBar {
+                        Button(typed == nil ? "Skip" : "Save Name", action: next)
+                            .buttonStyle(ActionButtonStyle(kind: typed == nil ? .quiet : .main))
+                            .accessibilityIdentifier("nextToName")
+                    }
+                }
+            }
             .navigationTitle(item == nil ? "Name a Few" : "\(place + 1) of \(batch.count)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -75,9 +85,6 @@ struct NameAFewView: View {
                 .focused($isTyping)
                 .accessibilityIdentifier("nameField")
                 .fieldStyle(isFocused: isTyping)
-            Button(typed == nil ? "Skip" : "Save Name", action: next)
-                .buttonStyle(ActionButtonStyle(kind: typed == nil ? .quiet : .main))
-                .accessibilityIdentifier("nextToName")
         }
     }
 

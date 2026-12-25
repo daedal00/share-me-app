@@ -211,16 +211,21 @@ final class InboxProcessor {
     /// stored: then nothing was added.
     @discardableResult
     func add(_ input: ShareInput, picture: Data? = nil, to collection: ItemCollection? = nil, into context: ModelContext) -> Bool {
+        save(input, picture: picture, to: collection, into: context) != nil
+    }
+
+    /// The same, giving the save it became: a new one, or the one that was already here.
+    func save(_ input: ShareInput, picture: Data? = nil, to collection: ItemCollection? = nil, into context: ModelContext) -> Item? {
         let normalized = input.withoutInviteSecret.normalized()
         if let existing = Self.existing(normalized.url, in: context) {
             if let collection { existing.file(in: collection) }
             saveAgain(existing, input: normalized, note: nil, category: nil, at: .now, in: context)
             saver.save(context)
-            return true
+            return existing
         }
         // With a link, the picture is only a preview of the post.
         return add(InboxEntry(input: normalized, collectionID: collection?.id, hasPicture: picture != nil && normalized.url == nil),
-                   picture: picture, to: collection, into: context) != nil
+                   picture: picture, to: collection, into: context)
     }
 
     /// Adds one of several pictures, as a save of its own. Nil if it couldn't be stored: then it isn't here at all.

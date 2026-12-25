@@ -14,6 +14,7 @@ struct SettingsView: View {
     @State private var managing = false
     @State private var connecting = false
     @State private var bringing = false
+    @State private var telling = false
     @Environment(SavesImport.self) private var saves
 
     var body: some View {
@@ -76,6 +77,23 @@ struct SettingsView: View {
 
                 Section("How to Save") { HowToRow() }
 
+                // Without an address to write to, there's nobody to tell.
+                if AppConfig.supportEmail != nil {
+                    Section {
+                        Button { telling = true } label: {
+                            HStack {
+                                Text("Tell Us").foregroundStyle(Color.ink)
+                                Spacer()
+                                Chevron()
+                            }
+                            .contentShape(.rect)
+                        }
+                        .accessibilityIdentifier("tellUsRow")
+                    } footer: {
+                        Text("Write to us by email. You see first what goes with it.")
+                    }
+                }
+
                 Section {
                     NavigationLink("Reading & Privacy") { ReadingSettings() }
                     Link(destination: AppConfig.termsURL) { LinkRow(text: "Terms of Use") }
@@ -97,6 +115,7 @@ struct SettingsView: View {
             .paywallSheet($paywall)
             .sheet(isPresented: $connecting) { ConnectInstagramView() }
             .sheet(isPresented: $bringing) { BringSavesView() }
+            .sheet(isPresented: $telling) { TellUsSheet() }
             .manageSubscriptionsSheet(isPresented: $managing)
             .alert("\(AppInfo.name) Pro", isPresented: Binding(get: { paywall == nil && store.message != nil }, set: { if !$0 { store.message = nil } })) {
                 Button("OK", role: .cancel) {}

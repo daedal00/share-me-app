@@ -299,6 +299,130 @@ final class ShareMeUITests: XCTestCase {
         snapshot("122-search-finds-it")
     }
 
+    /// The keyboard leaves the field and "Save Name" in view, at every text size.
+    func testTheKeyboardNeverCoversNaming() {
+        for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryXXXL", "UICTContentSizeCategoryAccessibilityXXXL"] {
+            app.launchArguments = ["-uiTesting", "-sampleLinks", "-features", "instagramImport=off", "-UIPreferredContentSizeCategoryName", size]
+            app.launch()
+            let tab = button(beginning: "No name yet")
+            reveal(tab)
+            tab.tap()
+            let few = app.buttons["nameAFewUnnamed"]
+            reveal(few)
+            few.tap()
+            let field = app.textFields["nameField"], save = app.buttons["nextToName"], keyboard = app.keyboards.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            revealInItem(field)
+            field.tap()
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+            field.typeText("Zebra nails")
+            sleep(1)
+            snapshot("126-naming-keyboard-\(size)")
+            XCTAssertEqual(save.label, "Save Name")
+            for element in [field, save] {
+                XCTAssertTrue(element.isHittable, "\(size) \(element.frame)")
+                XCTAssertLessThanOrEqual(element.frame.maxY, keyboard.frame.minY, "\(size) under the keyboard: \(element.frame)")
+            }
+            XCTAssertLessThanOrEqual(field.frame.maxY, save.frame.minY, "\(size) one over the other")
+        }
+    }
+
+    /// In a long library the new save is out of sight, so a line says it's there, and opens it.
+    func testAddingSaysItWorked() {
+        launch("-seedSampleData")
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+        app.buttons["addButton"].tap()
+        let field = app.textFields["addLinkField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
+        field.typeText("Zebra crossing poster")
+        app.buttons["confirmAddButton"].tap()
+        let open = app.buttons["openAdded"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Saved'")).firstMatch.exists)
+        sleep(1)
+        snapshot("127-added")
+        open.tap()
+        XCTAssertTrue(app.buttons["Favorite"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Zebra'")).firstMatch.exists)
+    }
+
+    /// Without an address to write to there's no row. With one, the page shows what the email will say.
+    func testTellUs() {
+        launch("-seedSampleData")
+        app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["How to Save"].waitForExistence(timeout: 5))
+        for _ in 0..<3 { app.swipeUp() }
+        XCTAssertFalse(app.buttons["tellUsRow"].exists)
+
+        launch("-seedSampleData", "-supportEmail", "help@example.com")
+        app.buttons["Settings"].firstMatch.tap()
+        let row = app.buttons["tellUsRow"]
+        XCTAssertTrue(app.staticTexts["How to Save"].waitForExistence(timeout: 5))
+        revealInItem(row)
+        row.tap()
+        XCTAssertTrue(app.buttons["writeToUs"].waitForExistence(timeout: 5))
+        for line in ["App version: ", "Build: ", "iOS: ", "Saves: ", "Saves with no name: ", "Collections: "] {
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", line)).firstMatch.exists, line)
+        }
+    }
+
+    func testDesignWalkLight() { photographWalk("light") }
+    func testDesignWalkDark() { photographWalk("dark", "-forceDarkMode") }
+    func testDesignWalkLargestText() { photographWalk("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    /// The line after adding, naming with the keyboard up, and Tell Us.
+    private func photographWalk(_ mode: String, _ arguments: String...) {
+        func start(_ more: String...) {
+            app.launchArguments = ["-uiTesting"] + more + arguments
+            app.launch()
+        }
+        func shoot(_ name: String) {
+            sleep(1)
+            snapshot("walk-\(mode)-\(name)")
+        }
+
+        start("-seedSampleData")
+        app.buttons["addButton"].tap()
+        let link = app.textFields["addLinkField"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
+        link.typeText("Zebra crossing poster")
+        app.buttons["confirmAddButton"].tap()
+        XCTAssertTrue(app.buttons["openAdded"].waitForExistence(timeout: 5))
+        shoot("1-added")
+
+        start("-sampleLinks", "-features", "instagramImport=off")
+        let tab = button(beginning: "No name yet")
+        reveal(tab)
+        tab.tap()
+        let few = app.buttons["nameAFewUnnamed"]
+        reveal(few)
+        few.tap()
+        let field = app.textFields["nameField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        shoot("2-name-a-few")
+        revealInItem(field)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        field.typeText("Zebra nails")
+        shoot("3-name-a-few-typing")
+
+        start("-seedSampleData", "-supportEmail", "help@example.com")
+        app.buttons["Settings"].firstMatch.tap()
+        let row = app.buttons["tellUsRow"]
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        // With the largest text the row is many screens down.
+        for _ in 0..<15 where !row.exists || row.frame.maxY > app.frame.height * 0.85 { app.swipeUp() }
+        XCTAssertTrue(row.isHittable)
+        shoot("4-settings")
+        row.tap()
+        XCTAssertTrue(app.buttons["writeToUs"].waitForExistence(timeout: 5))
+        shoot("5-tell-us")
+        app.swipeUp()
+        shoot("6-tell-us-end")
+    }
+
     /// The library search is measured on (`-messyLibrary`): captions, screenshot text and what's in pictures are all found.
     func testTheMessyLibrary() {
         launch("-messyLibrary", "-features", "instagramImport=off")

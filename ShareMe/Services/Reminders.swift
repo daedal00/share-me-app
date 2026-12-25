@@ -46,6 +46,7 @@ enum Reminders {
     static func plan(_ item: Item, for date: Date?) async -> Bool {
         item.plannedFor = date
         item.restingUntil = nil
+        item.modelContext?.storeNow()
         guard !AppConfig.isUITesting else { return true }
         let identifier = "plan-\(item.id.uuidString)"
         center.removePendingNotificationRequests(withIdentifiers: [identifier])

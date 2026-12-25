@@ -3,7 +3,10 @@ import Foundation
 /// The name of the thing, for a poster: "One-pan lemon orzo dinner in 25 minutes!" becomes "One-pan lemon orzo".
 /// Only for display. The full title is always what's stored, searched and read aloud.
 public enum ShortTitle {
-    private static let opening = Pattern(#"^(?:(?:the|my|this|our)\s+)?(?:(?:best|easiest|easy|perfect|ultimate|viral|famous|favou?rite|most|amazing|delicious)\s+)+(?:ever\s+)?"#)
+    /// Not before "thing" or "way", which say nothing without it: "the easiest way to fold a sheet".
+    private static let opening = Pattern(#"^(?:(?:the|my|this|our)\s+)?(?>(?:(?:best|easiest|easy|perfect|ultimate|viral|famous|favou?rite|most|amazing|delicious)\s+)+(?:ever\s+)?)(?!(?:thing|way|part|one)\b)"#)
+    /// The rest of the praise: "banana bread you will ever make".
+    private static let youEver = Pattern(#"\s+you(?:(?:['’]ll| will)? ever (?:make|eat|try|taste|have)|(?:['’]ve| have) ever (?:made|eaten|tried|tasted|had))\W*$"#)
     private static let timing = Pattern(#"\s+(?:in|under|ready in|in under|in just|in only)\s+(?:about\s+|just\s+|only\s+)?\d+\s*[-–]?\s*(?:minutes?|mins?|hours?|hrs?)\b.*$"#)
     private static let ending = Pattern(#"\s+(?:recipe|for dinner|at home|you need to try|you have to try|you need|ever)$"#)
 
@@ -31,7 +34,8 @@ public enum ShortTitle {
         short = withoutColon(short)
         let untimed = timing.replacing(in: short, with: "")
         if untimed.contains(" ") { short = untimed }
-        short = opening.replacing(in: short, with: "")
+        let unpraised = opening.replacing(in: short, with: "")
+        if unpraised != short { short = youEver.replacing(in: unpraised, with: "") }
         for _ in 0..<2 {
             short = short.trimmingCharacters(in: CharacterSet(charactersIn: " .!?,;:-–—…"))
             let next = dinner.replacing(in: ending.replacing(in: short, with: ""), with: "$1")

@@ -115,6 +115,7 @@ The names are `picks`, `planning`, `catchUp`, `weeklyReminder`, `dailyPick`, `pl
 | | App Store and TestFlight builds | Development builds |
 |---|---|---|
 | `instagram`, `instagramImport`, `pro` | Off until our server turns them on | On |
+| `weeklyReminder`, `dailyPick` | Off until a server turns them on | On |
 | `welcomeOffer`, `suggestions`, `sharedCollections` | Off until our server turns them on | Off |
 | Everything else | On | On |
 
