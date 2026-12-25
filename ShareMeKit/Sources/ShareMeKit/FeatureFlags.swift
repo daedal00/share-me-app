@@ -27,6 +27,8 @@ public enum Feature: String, CaseIterable, Sendable {
     public func isOnByDefault(in build: AppBuild) -> Bool {
         switch self {
         case .suggestions, .welcomeOffer, .sharedCollections: return false
+        // These four wait for a later version. The first testers begin with finding.
+        case .picks, .planning, .catchUp, .groceries: return build == .development
         // The two that send notifications on their own: testers begin without them.
         case .weeklyReminder, .dailyPick, .instagram, .instagramImport, .pro: return build == .development
         default: return true

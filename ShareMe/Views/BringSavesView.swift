@@ -161,15 +161,16 @@ struct BringSavesView: View {
         .confirmationDialog("Undo this import?", isPresented: $confirmingUndo, titleVisibility: .visible) {
             Button("Take Out What It Added", role: .destructive) { Task { await imports.undo(in: context) } }
         } message: {
-            Text("Saves you’ve named, planned or added something to stay.")
+            Text(Features.isOn(.planning) ? "Saves you’ve named, planned or added something to stay." : "Saves you’ve named or added something to stay.")
         }
         NotInTheFile()
     }
 
     private static func summary(_ job: SavesImport.Job, nameless: Int) -> String {
         let known = job.here == 0 ? "" : job.here == 1 ? " 1 was here already." : " \(job.here) were here already."
-        let waiting = nameless == 0 ? "" : nameless == 1 ? " 1 has no name yet. It waits at the end, under From Instagram, out of picks and reminders."
-            : " \(nameless) have no name yet. They wait at the end, under From Instagram, out of picks and reminders."
+        let from = Features.isOn(.picks) ? ", out of picks and reminders." : "."
+        let waiting = nameless == 0 ? "" : nameless == 1 ? " 1 has no name yet. It waits at the end, under From Instagram\(from)"
+            : " \(nameless) have no name yet. They wait at the end, under From Instagram\(from)"
         return "They’re in your library by the date you saved them, and in their collections.\(known)\(waiting)"
     }
 }

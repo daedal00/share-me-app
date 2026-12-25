@@ -67,6 +67,20 @@ enum Reminders {
         center.removePendingNotificationRequests(withIdentifiers: ["plan-\(id.uuidString)"])
     }
 
+    /// With Plan It switched off, a time set by an earlier version says nothing. The time itself is kept.
+    static func dropPlansIfSwitchedOff() {
+        guard !AppConfig.isUITesting, !Features.isOn(.planning) else { return }
+        // iOS answers on a thread of its own.
+        center.getPendingNotificationRequests { @Sendable requests in
+            let plans = requests.map(\.identifier).filter { $0.hasPrefix("plan-") }
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: plans)
+        }
+        center.getDeliveredNotifications { @Sendable delivered in
+            let plans = delivered.map(\.request.identifier).filter { $0.hasPrefix("plan-") }
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: plans)
+        }
+    }
+
     // MARK: Weekly
 
     static func setWeekly(_ on: Bool, in context: ModelContext) async -> Bool {

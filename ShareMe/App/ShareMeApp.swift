@@ -30,6 +30,7 @@ struct ShareMeApp: App {
             if AppConfig.hasArgument("-sampleLinks") { SampleData.insertLinks(into: container.mainContext) }
             if AppConfig.hasArgument("-sampleCollections") { SampleData.insertCollections(into: container.mainContext) }
             if AppConfig.hasArgument("-messyLibrary") { SampleData.insertMessyLibrary(into: container.mainContext) }
+            if AppConfig.hasArgument("-samplePlanned") { SampleData.planARecipe(in: container.mainContext) }
             // Before the share sheet's preview, which reads them as it's made.
             if AppConfig.hasArgument("-previewShareSheet") { CollectionChoice.write(to: AppConfig.inbox, from: container.mainContext, shared: [], deleting: nil) }
             #endif
@@ -38,6 +39,7 @@ struct ShareMeApp: App {
         let router = NotificationRouter()
         UNUserNotificationCenter.current().delegate = router
         Reminders.setUpCategories()
+        Reminders.dropPlansIfSwitchedOff()
         router.context = try? library.get().mainContext
         #if DEBUG
         // Stands in for a tap on a reminder, which a test can't wait for.
@@ -189,7 +191,10 @@ struct RootView: View {
                 Task {
                     let known = Features.shared.set
                     await Features.shared.refresh()
-                    if Features.shared.set != known { CollectionAlerts.refresh(in: context) }
+                    if Features.shared.set != known {
+                        CollectionAlerts.refresh(in: context)
+                        Reminders.dropPlansIfSwitchedOff()
+                    }
                     await suggestions.refresh()
                     await sharing.opened()
                     offerCollections()
