@@ -113,6 +113,86 @@ final class ShareModelTests: XCTestCase {
         inbox.entries().forEach { inbox.remove($0.id) }
     }
 
+    // MARK: What's added, stored as it's typed
+
+    /// Longer than the sheet waits after a key.
+    private func pause() async { try? await Task.sleep(for: .milliseconds(900)) }
+
+    func testWhatIsTypedIsStoredWithoutDone() async {
+        let model = model
+        await model.save(ShareInput(url: URL(string: "https://www.instagram.com/reel/C5one/")))
+        model.name = "Red"
+        model.name = "Red nails "
+        model.note = " for Ana"
+        await pause()
+        XCTAssertEqual(inbox.entries().map(\.name), ["Red nails"])
+        XCTAssertEqual(inbox.entries().map(\.note), ["for Ana"])
+        XCTAssertNotEqual(model.preview?.title, "Red nails", "not sorted or read by a half typed name")
+        model.name = ""
+        await pause()
+        XCTAssertEqual(inbox.entries().map(\.name), [nil])
+    }
+
+    func testWhatIsTypedIsStoredAtOnceWhenTheSheetGoesAway() async {
+        let model = model
+        await model.start(with: [item(photoProvider(width: 700), photoProvider(width: 800))])
+        model.note = "for spring"
+        model.store()
+        XCTAssertEqual(inbox.entries().map(\.note), ["for spring", "for spring"])
+    }
+
+    func testAChosenCategoryIsStoredAtOnce() async {
+        let model = model
+        await model.save(input)
+        model.select(.trip)
+        XCTAssertEqual(inbox.entries().map(\.categoryOverride), [.trip])
+    }
+
+    func testNothingIsWrittenAfterDontSave() async {
+        let model = model
+        await model.save(input)
+        model.note = "for Ana"
+        model.cancel()
+        model.store()
+        model.name = "Lemon bars"
+        model.select(.trip)
+        await pause()
+        XCTAssertTrue(inbox.isEmpty)
+    }
+
+    /// Going away with nothing new to say doesn't bring back what the app has taken in, after Done or without it.
+    func testGoingAwayWithNothingNewWritesNothing() async {
+        let model = model
+        await model.save(input)
+        model.note = "for Ana"
+        await pause()
+        inbox.entries().forEach { inbox.remove($0.id) }
+        model.store()
+        XCTAssertTrue(inbox.isEmpty)
+        model.note = "for Ben"
+        model.done()
+        inbox.entries().forEach { inbox.remove($0.id) }
+        model.store()
+        await pause()
+        XCTAssertTrue(inbox.isEmpty)
+    }
+
+    func testTypedAfterTheAppAlreadyHasTheSave() async throws {
+        let library = try TestLibrary()
+        let model = ShareModel(inbox: library.inbox, pipeline: ExtractionPipeline(fetcher: web))
+        await model.save(input)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        model.name = "Lemon bars"
+        model.note = "for Ana"
+        model.store()
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.title, "Lemon bars")
+        XCTAssertEqual(item.note, "for Ana")
+    }
+
     // MARK: A save that fails
 
     /// The inbox's folder is a file here, so nothing can be written to it until that's gone.

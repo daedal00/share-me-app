@@ -270,6 +270,22 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(button(beginning: "Idea: Zebra nails").waitForExistence(timeout: 5))
     }
 
+    /// The sheet says "Saved", so a name typed into it is there without Done.
+    func testSwipingTheShareSheetAwayKeepsTheName() {
+        let name = shareOnlyALink()
+        for _ in 0..<2 where !name.isHittable { app.swipeUp() }
+        name.tap()
+        name.typeText("Zebra nails")
+        // By the top of the sheet, all the way down.
+        app.buttons["Don’t Save"].coordinate(withNormalizedOffset: CGVector(dx: 2.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        XCTAssertTrue(name.waitForNonExistence(timeout: 5))
+        // The app takes shares in when it comes back to the screen.
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        reveal(button(beginning: "Idea: Zebra nails"))
+    }
+
     /// Done needs no answer. The library asks again, in one tap.
     func testNamingItLater() {
         _ = shareOnlyALink()

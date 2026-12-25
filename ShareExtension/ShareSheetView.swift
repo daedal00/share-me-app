@@ -40,6 +40,7 @@ struct ShareSheetView: View {
             }
         }
         .sensoryFeedback(.success, trigger: model.phase) { _, new in new == .saved }
+        .onDisappear { model.store() }
         .task(id: model.preview?.imageURL) {
             guard let url = model.preview?.imageURL else { return }
             let loaded = await SharedPicture.load(url)
