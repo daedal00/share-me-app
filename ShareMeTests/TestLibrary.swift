@@ -46,7 +46,7 @@ final class TestLibrary {
     var context: ModelContext { container.mainContext }
 
     /// `unfinished` are readings that crashed the app at earlier launches.
-    init(unfinished: [UUID] = [], pictures: ImageStore = .shared) throws {
+    init(unfinished: [UUID] = [], pictures: ImageStore = .shared, deepReader: DeepReader? = nil) throws {
         for id in unfinished { ReadAttempts(file: readsFile).began(id) }
         container = try LibraryStore.openInMemory()
         Self.opened.append(container)
@@ -56,7 +56,7 @@ final class TestLibrary {
             try context.save()
         }
         undoableDelete = UndoableDelete(saver: saver)
-        processor = InboxProcessor(deepReader: nil, saver: saver, undoableDelete: undoableDelete, inbox: inbox, pictures: pictures,
+        processor = InboxProcessor(deepReader: deepReader, saver: saver, undoableDelete: undoableDelete, inbox: inbox, pictures: pictures,
                                    network: network, pipeline: ExtractionPipeline(fetcher: web), attempts: ReadAttempts(file: readsFile))
         // Otherwise a failed save could be repaired behind the test's back.
         container.mainContext.autosaveEnabled = false

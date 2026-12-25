@@ -839,4 +839,105 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(wordless.rawText, "")
         XCTAssertNil(wordless.origin, "nothing was read in it")
     }
+
+    // MARK: Words read in a picture open nothing by themselves
+
+    private let signIn = "Lemon bars\nIngredients\n1 cup flour\n2 lemons\nhttps://example.com/sign-in?token=once"
+
+    private func barePicture(in library: TestLibrary) -> Item {
+        let item = Item(title: InboxEntry.pictureTitle, status: .parsed)
+        item.imageURLString = Item.ownPicture
+        library.context.insert(item)
+        return item
+    }
+
+    func testALinkReadInAPictureIsOpenedOnlyWithTheSave() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let item = barePicture(in: library)
+        library.processor.use(PictureWords(text: signIn), from: item, in: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+        XCTAssertEqual(item.sourceURL?.host, "example.com")
+        XCTAssertEqual(item.category, .recipe, "sorted on the phone")
+        XCTAssertEqual(item.details.recipe?.ingredients.count, 2)
+        XCTAssertEqual(item.status, .parsed)
+
+        // Nor later, without the person.
+        library.processor.drain(into: library.context)
+        library.processor.move(item, to: .idea, in: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+
+        item.markOpened()
+        library.processor.readImported(item, in: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 1)
+    }
+
+    func testOneOpenedWhileItWasBeingReadIsReadThen() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let item = barePicture(in: library)
+        library.processor.use(PictureWords(text: signIn), from: item, in: library.context)
+        item.markOpened()
+        library.processor.readImported(item, in: library.context)
+        await library.settle()
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 1)
+    }
+
+    func testWordsThatReachTheAppFromTheShareSheetLaterOpenNothing() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        var entry = InboxEntry(input: ShareInput(), hasPicture: true)
+        try library.inbox.save(entry, picture: try XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo(width: 300, height: 200))))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        entry.input = ShareInput(text: signIn, origin: .picture).normalized()
+        entry.hasPicture = false
+        try library.inbox.save(entry)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.origin, .picture)
+        await ImageStore.shared.remove(item.id)
+    }
+
+    /// Asking whether it may be sent is the step before sending it.
+    func testWordsReadInAPictureAreNotForAIUntilItsOpened() async throws {
+        let server = AppConfig.ownServerURL
+        defer { AppConfig.ownServerURL = server }
+        AppConfig.ownServerURL = URL(string: "https://server.invalid")
+        let reader = DeepReader(store: ProStore())
+        XCTAssertTrue(reader.isAutomatic)
+        let library = try TestLibrary(deepReader: reader)
+        let item = barePicture(in: library)
+        library.processor.use(PictureWords(text: "The best creamy pasta recipe, you have to make this for dinner tonight"), from: item, in: library.context)
+        await library.settle()
+        XCTAssertFalse(reader.isWaitingForAnswer)
+
+        item.markOpened()
+        library.processor.readImported(item, in: library.context)
+        await library.settle()
+        XCTAssertTrue(reader.isWaitingForAnswer, "now it may")
+    }
+
+    func testPicturesAddedToACollectionAreMarkedAsSuchAndOpenNothing() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let trip = ItemCollection(name: "Trip")
+        library.context.insert(trip)
+        let text = signIn
+        let pictures = PictureImport(defaults: UserDefaults(suiteName: "picture-words-tests")!, read: { _ in text })
+        await pictures.add([Sample.photo(width: 300, height: 200)], to: trip, with: library.processor, in: library.context) { $0 }
+        for _ in 0..<500 where trip.items?.first?.rawText.isEmpty != false { try? await Task.sleep(for: .milliseconds(10)) }
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertFalse(item.rawText.isEmpty)
+        XCTAssertEqual(item.origin, .picture)
+        XCTAssertEqual(library.web.requests, 0)
+        await ImageStore.shared.remove(item.id)
+    }
 }
