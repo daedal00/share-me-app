@@ -143,14 +143,21 @@ struct CollectionShelf: View {
 struct CollectionCard: View {
     let collection: ItemCollection
     let saves: [Item]
+    /// Set once the card is on the screen or next to it. A cover takes up to four pictures, or a map, and the row
+    /// holds every collection.
+    @State private var isNear = false
 
     var body: some View {
         NavigationLink(value: Route.collection(collection, .page)) {
             VStack(alignment: .leading, spacing: 1) {
                 Color.panel
                     .frame(height: 150)
-                    .overlay { CollectionCover(collection: collection, saves: saves) }
+                    .overlay { if isNear { CollectionCover(collection: collection, saves: saves) } }
                     .clipShape(.rect(cornerRadius: Metrics.coverRadius, style: .continuous))
+                    .onGeometryChange(for: Bool.self) { card in
+                        guard let shown = card.bounds(of: .scrollView(axis: .horizontal)) else { return true }
+                        return shown.maxX > -card.size.width && shown.minX < 2 * card.size.width
+                    } action: { if $0 { isNear = true } }
                     .padding(.bottom, 8)
                 Text(collection.name).font(.callout.weight(.semibold)).foregroundStyle(Color.ink).lineLimit(2)
                 Text(facts).font(.subheadline).foregroundStyle(Color.inkSecondary).lineLimit(2)
