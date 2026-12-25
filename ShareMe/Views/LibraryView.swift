@@ -121,6 +121,7 @@ struct LibraryView: View {
                 router.catchUpOn = nil
                 catchUp(startingWith: named)
             }
+            .onChange(of: router.searchAsked, initial: true) { _, asked in if asked { openSearch() } }
             // The same item can be open more than once. Every page showing it has to go before its data does.
             .onChange(of: undoableDelete.pending?.id) { _, id in if let id { close { $0.item?.id == id } } }
             .onChange(of: undoableDelete.pendingCollection?.id) { _, id in if let id { close { $0.collection?.id == id } } }
@@ -468,6 +469,28 @@ struct LibraryView: View {
         (showingAdd, showingSettings, showingGroceries, showingInstagram) = (false, false, false, false)
         (organizing, catchingUp, showingAIQuestion, showingDailyPick, paywall, startingCollection) = (nil, nil, false, false, nil, false)
         (bringing, asked) = (nil, nil)
+    }
+
+    /// The lock screen button: search with the keyboard up, whatever was showing. A sheet with something unsaved in
+    /// it stays, and then nothing else happens.
+    private func openSearch() {
+        router.searchAsked = false
+        guard !OnScreen.holdsSomethingUnsaved else { return }
+        let isCovered = OnScreen.isCovered
+        // Already searching: what's typed stays.
+        if !isCovered, case .search = path.last {
+            Task { await OnScreen.focusSearch() }
+            return
+        }
+        closeSheets()
+        sharing.joining = nil
+        if isCovered { path = [] }
+        Task {
+            // The keyboard doesn't come up while a sheet is still going down.
+            if isCovered { try? await Task.sleep(for: .seconds(0.7)) }
+            path = [.search(nil)]
+            await OnScreen.focusSearch()
+        }
     }
 
     /// A file came from another app, whatever was showing.
