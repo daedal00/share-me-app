@@ -1930,6 +1930,24 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    /// With the largest text the keyboard leaves little room, and the way to the saves without a name is still in it.
+    func testTheLargestTextShowsTheWayBackAboveTheKeyboard() {
+        app.launchArguments = ["-uiTesting", "-sampleLinks", "-features", "instagramImport=off"] + Self.largestText
+        app.launch()
+        app.buttons["searchButton"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("chrome nails")
+        let look = app.buttons["lookThrough"], keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(look.waitForExistence(timeout: 5))
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+        sleep(1)
+        snapshot("121-search-offers-largest")
+        XCTAssertLessThanOrEqual(look.frame.maxY, keyboard.frame.minY, "under the keyboard: \(look.frame)")
+        XCTAssertTrue(look.isHittable)
+    }
+
     // MARK: Finishing a recipe
 
     private func field(_ identifier: String) -> XCUIElement { app.descendants(matching: .any)[identifier].firstMatch }
