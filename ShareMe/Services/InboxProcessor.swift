@@ -347,6 +347,8 @@ final class InboxProcessor {
     private func saveAgain(_ item: Item, input: ShareInput, note: String?, name: String? = nil, category: ItemCategory?, at date: Date, in context: ModelContext) {
         // Just deleted, and wanted after all.
         if undoableDelete?.pending?.id == item.id { undoableDelete?.undo() }
+        // One from an import with no date is as new as the import, though it may have been shared here before that.
+        item.firstSavedAt = min(item.firstSavedAt ?? date, date)
         item.createdAt = max(item.createdAt, date)
         item.restingUntil = nil
         Self.addNote(note, to: item)

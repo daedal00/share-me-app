@@ -220,6 +220,51 @@ final class SavesImportTests: XCTestCase {
         XCTAssertEqual(try library.items().count, still.count)
     }
 
+    func testUndoKeepsACollectionThePersonSetUp() async throws {
+        let names = ["Dated", "Company", "Look", "Order", "Left alone"]
+        await imports.start(saves(10, in: names), in: library.context)
+        try collection("Dated").setDate(now.addingTimeInterval(30 * day))
+        try collection("Company").companion = "Dani"
+        try collection("Look").style = CollectionStyle(.list, .done)
+        try collection("Order").stopOrder = try collection("Order").saves().map(\.id.uuidString)
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try collections().map(\.name).sorted(), ["Company", "Dated", "Look", "Order"])
+        XCTAssertEqual(try collections().map { $0.items?.count }, [2, 2, 2, 2])
+        XCTAssertEqual(try library.items().count, 8)
+    }
+
+    /// "Where is this one?", for a save that was a place already.
+    func testUndoKeepsAPlaceThePersonPutOnTheMap() async throws {
+        await imports.start(saves(2), in: library.context)
+        try saved(0).category = .place
+        try saved(0).setPlace(PlaceDetails(name: "Tide Cafe"), named: "Tide Cafe")
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try left(), ["D0x"])
+    }
+
+    /// Shared here just before an import that has no dates, and taken in only after it.
+    func testUndoKeepsWhatWasSharedJustBeforeTheImport() async throws {
+        let shared = InboxEntry(createdAt: Date.now.addingTimeInterval(-60), input: ShareInput(url: URL(string: "https://www.instagram.com/reel/D0x/")))
+        try library.inbox.save(shared)
+        await imports.start([InstagramExport.Save(url: URL(string: "https://www.instagram.com/reel/D0x/")!),
+                             InstagramExport.Save(url: URL(string: "https://www.instagram.com/reel/D1x/")!)], in: library.context)
+        library.web.refuses = true
+        library.processor.drain(into: library.context)
+        await library.settle()
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try left(), ["D0x"])
+    }
+
+    /// Keep in Catch Up leaves no other mark than these two. One only opened goes.
+    func testUndoKeepsWhatWasKeptInCatchUp() async throws {
+        await imports.start(saves(2), in: library.context)
+        try saved(0).lastOpenedAt = now
+        try saved(0).openedBefore = now
+        try saved(1).lastOpenedAt = now
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try left(), ["D0x"])
+    }
+
     // MARK: Home
 
     func testDoesNotBuryHome() async throws {

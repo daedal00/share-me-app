@@ -290,16 +290,7 @@ struct PlacePrompt: View {
                 problem = "Couldn’t find that. Check the name and your connection, or add its town."
                 return
             }
-            var details = item.details
-            details.place = found
-            item.details = details
-            item.mix(in: nil)
-            // A picture is filed as nothing in particular until someone says where it is.
-            if item.category == .idea {
-                item.category = .place
-                item.categoryIsChosen = true
-            }
-            if item.isUnnamed { item.rename(to: name) }
+            item.setPlace(found, named: name)
             dismiss()
         }
     }
