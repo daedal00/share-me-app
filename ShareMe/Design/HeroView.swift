@@ -54,7 +54,7 @@ struct HeroSize {
     }
     static func page(_ screen: CGFloat) -> HeroSize { scaled(min(screen * 0.55, 520), 470, picture: 380, melt: 150, paper: 416) }
     /// The share sheet, which starts below the top of the screen.
-    static let share = HeroSize(height: 392, picture: 330, melt: 110, paper: 392)
+    static let share = HeroSize(height: 392, picture: 330, melt: 60, paper: 392)
     /// Shorter while it asks for a name, so the question is in view.
     static let shareAsking = HeroSize(height: 240, picture: 200, melt: 70, paper: 240)
     static func card(_ height: CGFloat) -> HeroSize { scaled(height, 560, picture: 430, melt: 230, paper: 560) }
