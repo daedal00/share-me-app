@@ -9,12 +9,16 @@ public struct InterestSuggestion: Equatable, Sendable {
 
     /// Fewer could be chance, and are quick to put together by hand.
     public static let minimum = 6
-    /// How far ahead of the next interest. One that only just leads is a trail where dogs are welcome, taken for pets.
+    /// How far ahead of the next interest, unless a hashtag names it. One that only just leads is a trail where dogs are
+    /// welcome, taken for pets.
     private static let lead = 2.0
 
     public static func sure(of save: InterestSave) -> Interest? {
-        guard !save.isFiled, !PrivateSubjects.isIn(save.words) else { return nil }
-        return InterestFinder.interest(in: save.words, category: save.category, lead: lead)
+        guard !save.isFiled, !PrivateSubjects.isIn(save.words),
+              let interest = InterestFinder.interest(in: save.words, category: save.category) else { return nil }
+        if InterestFinder.interest(in: save.words, category: save.category, lead: lead) != nil { return interest }
+        let tags = Words(save.words.tags.map { "#" + $0 }.joined(separator: " "))
+        return InterestFinder.interest(in: tags, category: save.category) == interest ? interest : nil
     }
 
     /// The interest with the most saves. `declined` are `Interest.id`s the person said no to.
