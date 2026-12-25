@@ -47,9 +47,10 @@ final class LibrarySearch {
         return all.filter { isAround([$0.createdAt, $0.firstSavedAt].compactMap { $0 }) }
     }
 
-    /// Changes when what’s listed does, or a name someone gave.
-    static func changes(in items: [Item]) -> [AnyHashable] {
-        items.map(\.id) + items.filter(\.titleIsEdited).map(\.title)
+    /// Changes when what’s listed does, or a name someone gave, or more pictures have been read.
+    static func changes(in items: [Item], unread: Int = 0) -> [AnyHashable] {
+        // Every fifth, and the last: each refresh cancels the one before.
+        items.map(\.id) + items.filter(\.titleIsEdited).map(\.title) + [(unread + 4) / 5]
     }
 
     /// Takes in what changed. Called whenever the search page appears, and when what it lists changes.

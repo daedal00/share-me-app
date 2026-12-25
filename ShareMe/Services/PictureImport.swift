@@ -40,9 +40,11 @@ final class PictureImport {
     /// How many pictures the app was closed on, by collection. Kept until the person has seen it.
     private(set) var interrupted: [UUID: Int]
     private var statuses: [UUID: Status] = [:]
+    /// Every added picture whose words haven't been read yet, also after its line was closed.
+    private var unreadPictures: Set<UUID> = []
     @ObservationIgnored private var last: Task<Void, Never>?
     /// Added pictures whose reading gave up, to be tried again.
-    @ObservationIgnored private var unread: [Item] = []
+    @ObservationIgnored private var gaveUp: [Item] = []
     @ObservationIgnored private let read: (UUID) async -> String?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let lock: PhoneLock
@@ -87,6 +89,9 @@ final class PictureImport {
     /// Nil for the ones added to no collection.
     func status(of collection: ItemCollection?) -> Status? { statuses[collection?.id ?? Self.noCollection] }
 
+    /// How many pictures search can't know yet: added ones still to be read, and ones still to be added.
+    var leftToRead: Int { unreadPictures.count + statuses.values.reduce(0) { $0 + $1.total - $1.outcome.count } }
+
     /// Returns when these are done. A second batch waits for the first, and is counted with it until all of both are read.
     /// `load` gets one picture at a time, because 30 photos at full size wouldn't fit in memory.
     /// A paced batch, which may be hundreds, waits while the phone is hot, nearly full or low on power.
@@ -113,10 +118,20 @@ final class PictureImport {
     private func run<Source>(_ sources: [Source], to collection: ItemCollection?, id: UUID, with processor: InboxProcessor, in context: ModelContext,
                              isPaced: Bool, load: (Source) async -> Data?) async {
         let time = BackgroundTime("Adding pictures")
-        var new: [Item] = []
+        var new: [Item] = [], readEarly = 0
+        func wasRead(_ picture: UUID) {
+            statuses[id]?.unreadYet.remove(picture)
+            unreadPictures.remove(picture)
+        }
         // If the collection was deleted in the meantime, they're still pictures someone chose to keep.
         func home() -> ItemCollection? { collection.flatMap { $0.isDeleted || $0.modelContext == nil ? nil : $0 } }
-        for source in sources {
+        for (index, source) in sources.enumerated() {
+            // Hundreds take a while to copy, so the first dozen are read before the rest, and there's soon something to
+            // search. Not if reading has to wait: getting them all in comes first.
+            while isPaced, index >= 12, readEarly < min(new.count, 12), conditions(true) == nil {
+                await readText(of: [new[readEarly]], with: processor, in: context, after: wasRead)
+                readEarly += 1
+            }
             if isPaced { await waitForGoodMoment(id, isReading: false) }
             var result: Result
             repeat {
@@ -147,6 +162,7 @@ final class PictureImport {
                 statuses[id]?.outcome.added += 1
                 statuses[id]?.added.append(item.id)
                 statuses[id]?.unreadYet.insert(item.id)
+                unreadPictures.insert(item.id)
                 // Once for them all.
                 if new.isEmpty, let home = home() { CollectionUse.used(home.id) }
                 new.append(item)
@@ -158,17 +174,16 @@ final class PictureImport {
         }
         // Reading takes longest, and every picture is safe by now.
         Task {
-            await readText(of: new, with: processor, in: context, before: { if isPaced { await waitForGoodMoment(id, isReading: true) } }) {
-                statuses[id]?.unreadYet.remove($0)
-            }
+            await readText(of: Array(new.dropFirst(readEarly)), with: processor, in: context,
+                           before: { if isPaced { await waitForGoodMoment(id, isReading: true) } }, after: wasRead)
             time.end()
         }
     }
 
     /// The ones whose reading gave up, once more. Called when the app comes back.
     func readAgain(with processor: InboxProcessor, in context: ModelContext) async {
-        let again = unread
-        unread = []
+        let again = gaveUp
+        gaveUp = []
         await readText(of: again, with: processor, in: context)
     }
 
@@ -180,7 +195,7 @@ final class PictureImport {
             defer { after(id) }
             let text = await read(id)
             guard !item.isDeleted, item.modelContext != nil else { continue }
-            if let text { processor.use(PictureWords(text: text), from: item, in: context) } else { unread.append(item) }
+            if let text { processor.use(PictureWords(text: text), from: item, in: context) } else { gaveUp.append(item) }
         }
     }
 

@@ -101,6 +101,12 @@ enum AppConfig {
         set { sharedDefaults.set(newValue, forKey: "onboardingDone") }
     }
 
+    /// Nil if they never saw the welcome that starts it.
+    static var introStep: IntroStep? {
+        get { perInstall.string(forKey: IntroStep.key).flatMap(IntroStep.init(rawValue:)) }
+        set { perInstall.set(newValue?.rawValue, forKey: IntroStep.key) }
+    }
+
     static var weeklyReminder: Bool {
         get { !isUITesting && sharedDefaults.bool(forKey: "weeklyReminder") }
         set { sharedDefaults.set(newValue, forKey: "weeklyReminder") }
@@ -200,5 +206,23 @@ enum AppConfig {
 
     private static func info(_ key: String) -> String? {
         (Bundle.main.object(forInfoDictionaryKey: key) as? String)?.nonEmpty
+    }
+}
+
+/// What Home still has to show someone new, after the welcome: find one of their screenshots, then how to share.
+enum IntroStep: String {
+    case start, find, share, done
+    static let key = "introStep"
+
+    enum Moment { case addedScreenshots, searched, closed }
+
+    /// Nil is an install from before this, and stays that way.
+    static func after(_ step: IntroStep?, _ moment: Moment) -> IntroStep? {
+        switch (step, moment) {
+        case (.start, .addedScreenshots): return .find
+        case (.find, .searched): return .share
+        case (.find, .closed), (.share, .closed): return .done
+        default: return step
+        }
     }
 }

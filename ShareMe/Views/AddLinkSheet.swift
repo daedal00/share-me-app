@@ -80,7 +80,7 @@ struct AddLinkSheet: View {
                         .busy(readingScreenshot)
                         .accessibilityIdentifier("choosePicture")
                     // Each is a save, also when there's only one.
-                    ManyScreenshotsButton { addSeveral($0, isPaced: true) { await $0() } }
+                    ManyScreenshotsButton(onPick: { addSeveral($0, isPaced: true) { await $0() } })
                         .buttonStyle(.option)
                         .accessibilityIdentifier("addScreenshots")
                     if addedSeveral, let status = imports.status(of: collection) { PicturesAdded(status: status) }
@@ -220,9 +220,10 @@ struct AddLinkSheet: View {
 }
 
 /// Many at once, from Apple's picker showing only screenshots. It needs no permission to see the photos.
-struct ManyScreenshotsButton: View {
+struct ManyScreenshotsButton<Label: View>: View {
     /// Given each picture as what loads it.
     let onPick: ([() async -> Data?]) -> Void
+    @ViewBuilder let label: Label
     @State private var picked: [PhotosPickerItem] = []
 
     var body: some View {
@@ -235,29 +236,34 @@ struct ManyScreenshotsButton: View {
 
     @ViewBuilder
     private var button: some View {
-        let label = OptionLabel(text: "Add Many Screenshots", symbol: "rectangle.on.rectangle")
         #if DEBUG
         // The system's picker runs outside the app, where a test can't rely on what's in it.
         if AppConfig.hasArgument("-samplePhotos") {
-            sample(SampleData.photos(for: .looks) + [SampleData.screenshotName], label)
+            sample(SampleData.photos(for: .looks) + [SampleData.screenshotName])
         } else if AppConfig.hasArgument("-samplePicture") {
             // Only one with words.
-            sample([SampleData.screenshotName], label)
+            sample([SampleData.screenshotName])
         } else {
-            picker(label)
+            picker
         }
         #else
-        picker(label)
+        picker
         #endif
     }
 
     #if DEBUG
-    private func sample(_ names: [String], _ label: OptionLabel) -> some View {
+    private func sample(_ names: [String]) -> some View {
         Button { onPick(names.map { name in { SampleData.photo(name) } }) } label: { label }
     }
     #endif
 
-    private func picker(_ label: OptionLabel) -> some View {
+    private var picker: some View {
         PhotosPicker(selection: $picked, maxSelectionCount: 300, matching: .screenshots) { label }
+    }
+}
+
+extension ManyScreenshotsButton where Label == OptionLabel {
+    init(onPick: @escaping ([() async -> Data?]) -> Void) {
+        self.init(onPick: onPick) { OptionLabel(text: "Add Many Screenshots", symbol: "rectangle.on.rectangle") }
     }
 }

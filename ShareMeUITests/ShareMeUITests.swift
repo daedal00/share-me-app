@@ -1517,28 +1517,11 @@ final class ShareMeUITests: XCTestCase {
 
     /// Nothing is sold until someone asks, however much they save. The welcome offer, where it's on, follows the sales screen once.
     func testOnboardingThenPaywallOnlyWhenAskedThenOfferOnce() {
-        launch("-showOnboarding", "-samplePrices", "-features", "welcomeOffer=on")
-        let next = app.buttons["onboardingContinue"]
-        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        launch("-showOnboarding", "-chose", "recipe", "-samplePrices", "-features", "welcomeOffer=on")
+        let notNow = app.buttons["skipOnboarding"]
+        XCTAssertTrue(notNow.waitForExistence(timeout: 5))
         snapshot("40-onboarding-welcome")
-        next.tap()
-
-        XCTAssertTrue(button(beginning: "Recipes").waitForExistence(timeout: 3))
-        XCTAssertFalse(next.isEnabled, "needs an answer before continuing")
-        button(beginning: "Recipes").tap()
-        button(beginning: "Places").tap()
-        snapshot("41-onboarding-interests")
-        next.tap()
-        button(beginning: "I take screenshots").tap()
-        snapshot("42-onboarding-habit")
-        next.tap()
-        XCTAssertTrue(app.buttons["Try It Now"].waitForExistence(timeout: 3))
-        sleep(1)
-        snapshot("43-onboarding-how")
-        next.tap()
-        sleep(1)
-        snapshot("44-onboarding-ready")
-        next.tap()
+        notNow.tap()
 
         let close = app.buttons["closePaywall"]
         XCTAssertTrue(app.staticTexts[Self.emptyTitle].waitForExistence(timeout: 5))
@@ -1581,12 +1564,8 @@ final class ShareMeUITests: XCTestCase {
 
     /// Someone who saves nails gets a sample about nails, and nothing about cooking until there's a recipe.
     func testNothingIsAboutFoodForSomeoneWhoSavesNails() {
-        launch("-showOnboarding", "-clock", "17:04")
-        let next = app.buttons["onboardingContinue"]
-        XCTAssertTrue(next.waitForExistence(timeout: 5))
-        next.tap()
-        XCTAssertTrue(button(beginning: "Ideas, Nails").waitForExistence(timeout: 3))
-        button(beginning: "Ideas, Nails").tap()
+        launch("-showOnboarding", "-chose", "idea", "-clock", "17:04")
+        XCTAssertTrue(app.buttons["skipOnboarding"].waitForExistence(timeout: 5))
         app.buttons["skipOnboarding"].tap()
         XCTAssertTrue(app.staticTexts[Self.emptyTitle].waitForExistence(timeout: 5))
         app.buttons["sampleButton"].tap()
@@ -2738,13 +2717,87 @@ final class ShareMeUITests: XCTestCase {
     /// The first screen promises what's true of every kind of save: it can be found again.
     func testTheWelcomePromisesFindingAgain() {
         for (mode, arguments) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("largest", Self.largestText)] {
-            app.launchArguments = ["-uiTesting", "-showOnboarding"] + arguments
+            app.launchArguments = ["-uiTesting", "-showOnboarding", "-features", "instagramImport=off"] + arguments
             app.launch()
-            let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'easy to find again'")).firstMatch
-            XCTAssertTrue(line.waitForExistence(timeout: 5), mode)
+            let sentence = app.staticTexts["You saved it somewhere. Find it here."]
+            XCTAssertTrue(sentence.waitForExistence(timeout: 5), mode)
+            let line = app.staticTexts["Screenshots, links, posts and notes."]
+            let add = app.buttons["onboardingAdd"], notNow = app.buttons["skipOnboarding"]
             sleep(1)
+            for element in [sentence, line, notNow] { XCTAssertTrue(app.frame.contains(element.frame), "\(mode): \(element)") }
+            XCTAssertLessThanOrEqual(sentence.frame.maxY, line.frame.minY, mode)
+            XCTAssertLessThanOrEqual(line.frame.maxY, add.frame.minY, mode)
+            XCTAssertLessThanOrEqual(add.frame.maxY, notNow.frame.minY, mode)
             snapshot("40-welcome-\(mode)")
+            if mode == "largest" {
+                app.swipeUp()
+                sleep(1)
+                snapshot("40-welcome-\(mode)-scrolled")
+            }
+            notNow.tap()
+            let sample = app.buttons["sampleButton"]
+            XCTAssertTrue(sample.waitForExistence(timeout: 5), mode)
+            sleep(1)
+            if mode != "largest" { XCTAssertTrue(sample.isHittable, "the sample is there without scrolling, \(mode)") }
+            snapshot("41-not-now-\(mode)")
+            app.terminate()
         }
+    }
+
+    func testFromTheWelcomeToFindingOne() { photographFirstFind("light") }
+    func testDesignFirstFindDark() { photographFirstFind("dark", "-forceDarkMode") }
+    func testDesignFirstFindLargestText() { photographFirstFind("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    /// Two taps after the pictures are chosen, then a word.
+    private func photographFirstFind(_ mode: String, _ arguments: String...) {
+        let start = ["-uiTesting", "-showOnboarding", "-samplePhotos", "-features", "instagramImport=off"] + arguments
+        let add = app.buttons["onboardingAdd"], find = app.buttons["findOne"]
+        app.launchArguments = start + ["-picturesPaused"]
+        app.launch()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        XCTAssertTrue(app.staticTexts["All added. Reading their words waits until your iPhone is charging."].waitForExistence(timeout: 30))
+        XCTAssertFalse(find.exists, "nothing is read yet")
+        app.buttons["searchButton"].tap()
+        XCTAssertTrue(app.staticTexts["What do you remember from one?"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("first-\(mode)-1-search-asks")
+        app.typeText("parking")
+        XCTAssertTrue(app.staticTexts["Nothing yet for “parking”"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["lookThrough"].exists, "they're waiting to be read")
+        sleep(1)
+        snapshot("first-\(mode)-2-nothing-yet")
+        app.terminate()
+
+        app.launchArguments = start
+        app.launch()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        XCTAssertTrue(app.staticTexts["5 added. You can search the words in 1."].waitForExistence(timeout: 60))
+        XCTAssertFalse(app.buttons["nameThem"].exists, "one thing at a time")
+        sleep(1)
+        snapshot("first-\(mode)-3-find-one")
+        find.tap()
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+        app.typeText("miso")
+        XCTAssertTrue(button(beginning: "Recipe: Miso").waitForExistence(timeout: 10))
+        sleep(1)
+        snapshot("first-\(mode)-4-found")
+        let back = app.navigationBars.buttons["BackButton"]
+        // The first tap may only close the search field.
+        if !back.exists { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(app.buttons["nameThem"].waitForExistence(timeout: 5), "naming comes after")
+        sleep(1)
+        snapshot("first-\(mode)-5-receipt")
+        let share = app.buttons["howToShare"]
+        share.tap()
+        XCTAssertTrue(app.staticTexts["Save from Any App"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("first-\(mode)-6-how-to-share")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(share.waitForNonExistence(timeout: 5), "shown once")
     }
 
     // MARK: Finishing a recipe
@@ -2946,11 +2999,8 @@ final class ShareMeUITests: XCTestCase {
         shoot("20-share-sheet")
 
         start("-showOnboarding")
-        XCTAssertTrue(app.buttons["onboardingContinue"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["onboardingAdd"].waitForExistence(timeout: 5))
         shoot("21-onboarding")
-        app.buttons["onboardingContinue"].tap()
-        XCTAssertTrue(button(beginning: "Ideas, Nails").waitForExistence(timeout: 3))
-        shoot("45-onboarding-interests")
         app.buttons["skipOnboarding"].tap()
         XCTAssertTrue(app.buttons["emptyAddButton"].waitForExistence(timeout: 5))
         shoot("22-empty")

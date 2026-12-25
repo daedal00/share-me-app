@@ -56,6 +56,8 @@ struct LibraryView: View {
     @Query(sort: \ItemCollection.createdAt, order: .reverse) private var allCollections: [ItemCollection]
 
     @State private var filter: LibraryFilter = .all
+    /// How far someone new has come.
+    @AppStorage(IntroStep.key, store: AppConfig.perInstall) private var intro: IntroStep?
     @State private var organizing: Item?
     @State private var suggester = InterestSuggester()
     /// What the sheet was opened with, so nothing moves under a finger in it.
@@ -65,6 +67,7 @@ struct LibraryView: View {
     @State private var added: JustAdded?
     @State private var startingCollection = false
     @State private var showingSettings = false
+    @State private var showingHowToShare = false
     @State private var showingGroceries = false
     @State private var showingInstagram = false
     @State private var bringing: BringPage?
@@ -183,7 +186,7 @@ struct LibraryView: View {
     }
 
     private var sheets: LibrarySheets {
-        LibrarySheets(showingAdd: $showingAdd, added: $added, startingCollection: $startingCollection, showingSettings: $showingSettings, showingInstagram: $showingInstagram, bringing: $bringing,
+        LibrarySheets(showingHowToShare: $showingHowToShare, showingAdd: $showingAdd, added: $added, startingCollection: $startingCollection, showingSettings: $showingSettings, showingInstagram: $showingInstagram, bringing: $bringing,
                       showingAIQuestion: $showingAIQuestion, showingGroceries: $showingGroceries, catchingUp: $catchingUp, organizing: $organizing) { collection, opening in
             path = [.collection(collection, opening)]
         }
@@ -211,6 +214,7 @@ struct LibraryView: View {
             EmptyLibraryView(topInset: screen.topInset, heroIsPast: Bindable(top).isPast, onAdd: { showingAdd = true },
                              onStartCollection: hasInterests ? { startingCollection = true } : nil,
                              onScreenshots: { sources in
+                                 intro = IntroStep.after(intro, .addedScreenshots)
                                  Task {
                                      await imports.add(sources, to: nil, with: processor, in: context, isPaced: true) { await $0() }
                                      if let outcome = imports.status(of: nil)?.outcome { AccessibilityNotification.Announcement(outcome.message).post() }
@@ -420,7 +424,10 @@ struct LibraryView: View {
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if let status = imports.status(of: nil) {
-                PicturesAdded(status: status, movedOn: movedOn, onName: { bringing = .these($0) }, onClose: { imports.forget(nil) })
+                PicturesAdded(status: status, movedOn: movedOn, onName: { bringing = .these($0) }, onClose: {
+                    intro = IntroStep.after(intro, .closed)
+                    imports.forget(nil)
+                }, onFind: { path.append(.search(nil)) }, onShare: { showingHowToShare = true }, intro: intro)
                     .font(.subheadline)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 4)
@@ -449,7 +456,7 @@ struct LibraryView: View {
 
     /// Home is showing and nothing is going on.
     private var isIdle: Bool {
-        let isCovered = showingAdd || startingCollection || showingSettings || showingGroceries || showingInstagram || showingAIQuestion || organizing != nil || catchingUp != nil || bringing != nil || asked != nil
+        let isCovered = showingHowToShare || showingAdd || startingCollection || showingSettings || showingGroceries || showingInstagram || showingAIQuestion || organizing != nil || catchingUp != nil || bringing != nil || asked != nil
         return isShown && !isCovered && imports.interrupted.isEmpty && !savesImport.isRunning && filter == .all && undoableDelete.text == nil && !processor.isProcessing && !deepReader.isWaitingForAnswer
     }
 
@@ -465,7 +472,7 @@ struct LibraryView: View {
     }
 
     private func closeSheets() {
-        (showingAdd, showingSettings, showingGroceries, showingInstagram) = (false, false, false, false)
+        (showingAdd, showingSettings, showingGroceries, showingInstagram, showingHowToShare) = (false, false, false, false, false)
         (organizing, catchingUp, showingAIQuestion, showingDailyPick, paywall, startingCollection) = (nil, nil, false, false, nil, false)
         (bringing, asked) = (nil, nil)
     }
@@ -530,6 +537,7 @@ private struct LibrarySheets: ViewModifier {
     @Environment(\.modelContext) private var context
     @Environment(InboxProcessor.self) private var processor
     @Environment(DeepReader.self) private var deepReader
+    @Binding var showingHowToShare: Bool
     @Binding var showingAdd: Bool
     @Binding var added: JustAdded?
     @Binding var startingCollection: Bool
@@ -551,6 +559,7 @@ private struct LibrarySheets: ViewModifier {
                     AccessibilityNotification.Announcement("Saved \(item.title)").post()
                 }
             }
+            .sheet(isPresented: $showingHowToShare, onDismiss: { AppConfig.introStep = IntroStep.after(AppConfig.introStep, .closed) }) { HowToShareView() }
             .sheet(isPresented: $startingCollection) { StartCollection(onStart: onStartCollection) }
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .sheet(isPresented: $showingInstagram) { ConnectInstagramView() }
