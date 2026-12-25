@@ -7,6 +7,8 @@ struct ActionButtonStyle: ButtonStyle {
     enum Kind {
         case main
         case quiet
+        /// One picked among several: ink, like `CheckCircle`. Red is for what the screen is for.
+        case chosen
         case onHero(HeroLook)
         /// Only words, beside the main button.
         case onHeroQuiet(HeroLook)
@@ -80,6 +82,8 @@ struct ActionButtonStyle: ButtonStyle {
                     .lifted(isPressed ? nil : .main)
             case .quiet:
                 RaisedShape(shape: shape, isPressed: isPressed)
+            case .chosen:
+                shape.fill(Color.ink).opacity(isPressed ? 0.85 : 1)
             case .onHero(let look):
                 shape.fill(look.isPicture ? Color(hex: isPressed ? 0xDEDEDE : 0xFFFFFF) : look.ink.opacity(isPressed ? 0.85 : 1))
                     .lifted(isPressed ? nil : .onPicture)
@@ -93,6 +97,7 @@ struct ActionButtonStyle: ButtonStyle {
         switch kind {
         case .main: return .white
         case .quiet: return .ink
+        case .chosen: return .page
         case .onHero(let look): return look.isPicture ? Color(hex: 0x111111) : Color(hex: look.color)
         case .onHeroQuiet(let look): return look.ink.opacity(isPressed ? 0.6 : 1)
         }
