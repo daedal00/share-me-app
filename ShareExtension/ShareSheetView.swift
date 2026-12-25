@@ -182,10 +182,13 @@ struct ShareSheetView: View {
                 .accessibilityIdentifier("whatIsIt")
                 .fieldStyle(isFocused: nameFocused)
             if model.glance?.isLinkOnly == true {
-                Text("Only the link came with it. You can add the rest later in \(AppInfo.name).")
-                    .font(.footnote)
-                    .foregroundStyle(Color.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Group {
+                    Text("Only the link came with it. You can add the rest later in \(AppInfo.name).")
+                    Text("Or share a screenshot of it. \(AppInfo.name) can search what’s in the picture.")
+                }
+                .font(.footnote)
+                .foregroundStyle(Color.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

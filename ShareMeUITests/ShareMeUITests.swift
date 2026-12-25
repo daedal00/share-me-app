@@ -101,6 +101,7 @@ final class ShareMeUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.textFields["whatIsIt"].exists, "it has a name")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'share a screenshot'")).firstMatch.exists)
         XCTAssertTrue(app.buttons["Don’t Save"].exists, "it’s stored, and this takes it back")
         snapshot("30-share-sheet")
         let place = app.buttons["Place"]
@@ -192,6 +193,7 @@ final class ShareMeUITests: XCTestCase {
     func testNamingAShareThatIsOnlyALink() {
         let name = shareOnlyALink()
         XCTAssertTrue(app.staticTexts["What is it?"].exists)
+        XCTAssertTrue(app.staticTexts["Or share a screenshot of it. Olmi can search what’s in the picture."].exists, "a way that needs no typing")
         XCTAssertFalse(app.keyboards.firstMatch.exists, "it can be left alone")
         XCTAssertTrue(app.buttons["Done"].firstMatch.isEnabled)
         XCTAssertLessThan(name.frame.minY, app.buttons["Place"].frame.minY, "the name comes first")
