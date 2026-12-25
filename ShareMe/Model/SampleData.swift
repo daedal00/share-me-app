@@ -102,6 +102,13 @@ enum SampleData {
             let item = Item(createdAt: AppConfig.now.addingTimeInterval(Double(-number * 3) * 86_400 - 3600), title: parsed.title)
             item.apply(parsed)
             context.insert(item)
+            // For choosing between collections while naming (`-filedLinks`): two in one among the first few, one in another further on.
+            if AppConfig.hasArgument("-filedLinks"), [1, 2, 10].contains(number) {
+                let name = number < 3 ? "Sofas" : "Trips"
+                let collection = (try? context.fetch(FetchDescriptor<ItemCollection>()))?.first { $0.name == name } ?? ItemCollection(name: name)
+                context.insert(collection)
+                item.file(in: collection)
+            }
         }
         try? context.save()
     }

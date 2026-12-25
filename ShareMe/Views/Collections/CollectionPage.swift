@@ -34,6 +34,11 @@ extension ItemCollection {
     var dateText: String? { date.map { CollectionDay.phrase($0, hasTime: dateHasTime, now: AppConfig.now) } }
 }
 
+private struct ToName: Identifiable {
+    let id = UUID()
+    let ids: Set<UUID>
+}
+
 /// A collection, shown as pictures, as a set to complete, on a map or as a list.
 struct CollectionPage: View {
     @Environment(\.modelContext) private var context
@@ -57,6 +62,7 @@ struct CollectionPage: View {
     @State private var choosingPhotos = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var addingLink = false
+    @State private var naming: ToName?
     @State private var sheet: CollectionSheet?
     @State private var look: LookStart?
     @State private var hasShownLooks = false
@@ -113,6 +119,7 @@ struct CollectionPage: View {
             .onDisappear { imports.forget(collection.id) }
             .modifier(CollectionPresentations(collection: collection, library: library, sheet: $sheet, look: $look, addingLink: $addingLink, onAddSaves: add))
             .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: 30, selectionBehavior: .ordered, matching: .images)
+            .sheet(item: $naming) { NameAFewView(only: $0.ids) }
             .onChange(of: photos) { _, chosen in
                 guard !chosen.isEmpty else { return }
                 photos = []
@@ -212,22 +219,11 @@ struct CollectionPage: View {
 
     @ViewBuilder
     private var added: some View {
-        if let adding, adding.isRunning {
-            HStack(spacing: 10) {
-                ProgressView().controlSize(.small)
-                Text(adding.progress)
-            }
-            .padding(.top, 16)
-            .accessibilityElement(children: .combine)
-        } else if let outcome = adding?.outcome {
-            let isGood = outcome.isComplete
-            Label {
-                Text(outcome.added == outcome.count && style.view == .haveWant ? "\(outcome.message). Tick the ones you have." : outcome.message)
-            } icon: {
-                Image(systemName: isGood ? "checkmark" : "exclamationmark.circle").fontWeight(.semibold).foregroundStyle(isGood ? Color.done : .accentText)
-            }
-            .padding(.top, 16)
-            .accessibilityIdentifier("picturesAdded")
+        if let adding {
+            PicturesAdded(status: adding, isHaveWant: style.view == .haveWant) { naming = ToName(ids: $0) }
+                .padding(.top, 16)
+                // Under the button comes the collection's own.
+                .padding(.bottom, 4)
         }
     }
 
