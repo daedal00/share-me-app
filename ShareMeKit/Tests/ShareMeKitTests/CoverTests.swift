@@ -235,6 +235,14 @@ final class LibraryLayoutTests: XCTestCase {
         XCTAssertTrue(sections([]).isEmpty)
     }
 
+    /// Search shows what's left after a line in the middle as more of the same list, so one left over isn't large.
+    func testTheRestOfAListStaysSmall() {
+        let rest = LibraryLayout.sections([0], columns: 2, grouped: false, isRest: true, date: { _ in now }, leads: { _ in false })
+        XCTAssertEqual(rest.first?.rows.map(\.isLead), [false])
+        let alone = LibraryLayout.sections([0], columns: 2, grouped: false, date: { _ in now }, leads: { _ in false })
+        XCTAssertEqual(alone.first?.rows.map(\.isLead), [true])
+    }
+
     func testRowsKeepEverythingInOrder() {
         for count in 1...9 {
             for leads in [true, false] {

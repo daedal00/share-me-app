@@ -1988,6 +1988,32 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    /// The closest matches come first: the line about saves without a name waits until after four of them.
+    func testWeakResultsComeBeforeTheSavesWithoutAName() {
+        for (mode, arguments) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("largest", Self.largestText)] {
+            app.launchArguments = ["-uiTesting", "-messyLibrary"] + arguments
+            app.launch()
+            app.buttons["searchButton"].tap()
+            let search = app.searchFields.firstMatch
+            XCTAssertTrue(search.waitForExistence(timeout: 10))
+            search.tap()
+            search.typeText("ramen zebra")
+            XCTAssertTrue(app.staticTexts["Closest matches"].waitForExistence(timeout: 30))
+            let look = app.buttons["lookThrough"]
+            XCTAssertTrue(look.waitForExistence(timeout: 5))
+            sleep(1)
+            snapshot("124-weak-search-\(mode)")
+            let cards = app.buttons.matching(NSPredicate(format: "label MATCHES '(Recipe|Place|Product|Trip|Idea): (.|\\n)*'"))
+            let above = cards.allElementsBoundByIndex.filter { $0.frame.midY < look.frame.minY }
+            // With the largest text the list builds only what's near the screen, so there it's enough that results lead.
+            if mode == "largest" { XCTAssertFalse(above.isEmpty, mode) } else { XCTAssertEqual(above.count, 4, "\(mode): \(above.map(\.label))") }
+            guard mode != "largest" else { continue }
+            for _ in 0..<4 where !look.isHittable { app.swipeUp() }
+            sleep(1)
+            snapshot("124-weak-search-\(mode)-offer")
+        }
+    }
+
     // MARK: Finishing a recipe
 
     private func field(_ identifier: String) -> XCUIElement { app.descendants(matching: .any)[identifier].firstMatch }

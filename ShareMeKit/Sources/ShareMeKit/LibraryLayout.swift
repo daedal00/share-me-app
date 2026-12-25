@@ -21,11 +21,12 @@ public enum LibraryLayout {
     public static let smallestSection = 4
 
     /// Expects `items` sorted newest first. `leads` says whether something can be shown large.
-    /// Not `grouped`, everything is in one section without a title.
-    public static func sections<T>(_ items: [T], columns: Int, grouped: Bool = true, now: Date = Date(), calendar: Calendar = .current,
+    /// Not `grouped`, everything is in one section without a title. When `items` is the rest of a list, one left over
+    /// is no larger than the others.
+    public static func sections<T>(_ items: [T], columns: Int, grouped: Bool = true, isRest: Bool = false, now: Date = Date(), calendar: Calendar = .current,
                                    date: (T) -> Date, leads: (T) -> Bool) -> [Section<T>] {
         guard !items.isEmpty else { return [] }
-        let alone = items.count == 1
+        let alone = items.count == 1 && !isRest
         guard grouped, items.count >= smallestSection else {
             return [Section(title: nil, count: items.count, rows: rows(items, columns: columns, leads: { alone || leads($0) }))]
         }

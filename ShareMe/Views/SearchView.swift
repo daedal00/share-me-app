@@ -37,14 +37,20 @@ struct SearchView: View {
 
     private func isInside(_ item: Item) -> Bool { item.collections?.contains { $0.id == collection?.id } == true }
 
-    private func rows(_ items: [Item]) -> some View {
+    /// Four results, or as many as fill their rows.
+    private var first: Int {
         let columns = LibraryRows.columns(for: typeSize, width)
-        return LibraryRows(sections: LibraryLayout.sections(items, columns: columns, grouped: false, date: { $0.createdAt }, leads: { _ in false }),
+        return (4 + columns - 1) / columns * columns
+    }
+
+    private func rows(_ items: some Collection<Item>, isRest: Bool = false) -> some View {
+        let columns = LibraryRows.columns(for: typeSize, width)
+        return LibraryRows(sections: LibraryLayout.sections(Array(items), columns: columns, grouped: false, isRest: isRest, date: { $0.createdAt }, leads: { _ in false }),
                            columns: columns) { organizing = $0 }
     }
 
     @ViewBuilder
-    private func found(_ results: [Item], isWeak: Bool) -> some View {
+    private func found(_ results: [Item], isWeak: Bool, unnamed: [Item]) -> some View {
         // Most right answers are here too, so it's a heading and not a warning.
         let closest = isWeak && !results.isEmpty
         if let collection {
@@ -60,6 +66,8 @@ struct SearchView: View {
                 heading("Everywhere else").padding(.top, 16)
                 rows(elsewhere)
             }
+            // Under all of it, so it stands between nothing that was found.
+            if !unnamed.isEmpty { offer(unnamed).padding(.top, 16) }
         } else {
             if !named.isEmpty {
                 VStack(spacing: 0) {
@@ -72,7 +80,9 @@ struct SearchView: View {
                 .padding(.horizontal, Metrics.margin)
             }
             if closest { heading("Closest matches") }
-            rows(results)
+            rows(results.prefix(first))
+            if !unnamed.isEmpty { offer(unnamed).padding(.vertical, 8) }
+            rows(results.dropFirst(first), isRest: true)
         }
     }
 
@@ -120,8 +130,7 @@ struct SearchView: View {
                 nothing(unnamed)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    if !unnamed.isEmpty { offer(unnamed).padding(.bottom, 8) }
-                    found(results, isWeak: isWeak)
+                    found(results, isWeak: isWeak, unnamed: unnamed)
                 }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 12)
