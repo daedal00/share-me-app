@@ -374,17 +374,21 @@ private extension SavesImport.Job {
 
 extension Item {
     /// The person did more with it than look.
-    var wasWorkedOn: Bool {
+    var wasWorkedOn: Bool { isChanged || !handFiled.isEmpty }
+
+    /// The same, apart from what it was put in or taken out of.
+    private var isChanged: Bool {
         titleIsEdited || recipeIsEdited || categoryIsChosen || isFavorite || isDoneAnywhere || plannedFor != nil || note?.nonEmpty != nil
             || wordsAreAdded || !checkedIngredients.isEmpty || servingsScale != 1 || createdAt != firstSavedAt
-            || !handFiled.isEmpty || restingUntil != nil
+            || restingUntil != nil
     }
 
     /// Came in with many others, and nothing says what it is. It's kept apart from what was saved here, and out of picks and
     /// reminders, until it has a name or the person does something with it.
     @MainActor
     var isSetAside: Bool {
-        guard importID != nil, !wasWorkedOn else { return false }
+        // Filing counts while it's in a collection the person put it in: deleting the one it came in says nothing about it.
+        guard importID != nil, !isChanged, collections?.contains(where: { handFiled.contains($0.id.uuidString) }) != true else { return false }
         // Also while it's being read: one with a name doesn't move away for that.
         return digest.isUnnamed || digest.saysOnlyWho
     }

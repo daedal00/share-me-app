@@ -290,6 +290,20 @@ final class SavesImportTests: XCTestCase {
         XCTAssertEqual(HomeContents.sections(home.items, in: .all, columns: 2, now: now).last?.count, 499)
     }
 
+    /// Deleting the collection they came in says nothing about each of them.
+    func testDeletingAnImportedCollectionLeavesItsNamelessSavesSetAside() async throws {
+        await imports.start(saves(4, in: ["Nails"]), in: library.context)
+        let deleting = UndoableDelete(saver: library.saver)
+        deleting.delete(try collection("Nails"), isShared: false, in: library.context)
+        deleting.commit(in: library.context)
+        XCTAssertEqual(try library.items().map(\.isSetAside), [true, true, true, true])
+        // One put in a collection by hand is among the others.
+        let wedding = ItemCollection(name: "Wedding")
+        library.context.insert(wedding)
+        try saved(0).file(in: wedding)
+        XCTAssertFalse(try saved(0).isSetAside)
+    }
+
     func testAloneTheyAreTheLibrary() async throws {
         await imports.start(saves(20), in: library.context)
         let all = try library.items().sorted { $0.createdAt > $1.createdAt }
