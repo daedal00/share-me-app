@@ -109,7 +109,7 @@ docker run -d --name olmi-server --restart unless-stopped -p 127.0.0.1:8080:8080
 
 ## What to watch
 
-`/healthz` answers 503 when the server can't write a new 1 MB file next to its databases, as on a full or read-only disk. It tries at most once a minute, so an answer can be a minute old. Restarting the server doesn't make room.
+`/healthz` answers 503 when the server can't write a new 1 MB file next to its databases, as on a full or read-only disk. It tries at most once a minute, so an answer can be a minute old. Restarting the server doesn't make room. A host that takes "unhealthy" servers out of service would also stop shared collections from being read, so use this check there to alert, not to remove the server.
 
 It doesn't check the backup, and a database over 16 MB grows in larger steps, so also watch the free space. In the log:
 
