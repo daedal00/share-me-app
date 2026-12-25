@@ -1029,17 +1029,19 @@ final class InboxProcessorTests: XCTestCase {
         library.processor.drain(into: library.context)
         await library.settle()
         entry.input = ShareInput(text: signIn, origin: .picture).normalized()
-        entry.hasPicture = false
         try library.inbox.save(entry)
         library.processor.drain(into: library.context)
         await library.settle()
         XCTAssertEqual(library.web.requests, 0)
         let item = try library.onlyItem()
         XCTAssertEqual(item.sourceURL?.host, "example.com")
+        let name = item.title
 
         library.processor.showing(item, in: library.context)
         await library.settle()
         XCTAssertEqual(library.web.requests, 1)
+        XCTAssertEqual(item.title, name, "the page doesn't rename it")
+        XCTAssertTrue(item.hasOwnPicture)
         await ImageStore.shared.remove(item.id)
     }
 
@@ -1054,18 +1056,23 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(library.web.requests, 0)
     }
 
-    func testSoIsOneWhoseLinkWasSavedBefore() async throws {
+    func testOneWhoseLinkWasSavedBeforeIsStillASaveOfItsOwn() async throws {
         let library = try TestLibrary()
         library.web.page = Sample.recipePage
         let input = ShareInput(text: signIn, origin: .picture).normalized()
-        library.context.insert(Item(title: "Sign in", sourceURL: input.url, status: .parsed))
+        let earlier = Item(title: "Sign in", sourceURL: input.url, status: .parsed)
+        library.context.insert(earlier)
         try library.context.save()
-        var entry = InboxEntry(input: input)
+        var entry = InboxEntry(input: input, hasPicture: true)
         entry.isUnseen = true
-        try library.inbox.save(entry)
+        try library.inbox.save(entry, picture: try XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo(width: 300, height: 200))))
         library.processor.drain(into: library.context)
         await library.settle()
         XCTAssertEqual(library.web.requests, 0)
-        XCTAssertEqual(try library.items().count, 1)
+        let items = try library.items()
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items.first { $0.id == entry.id }?.hasOwnPicture, true)
+        XCTAssertEqual(earlier.rawText, "", "nothing from the picture was added to it")
+        await ImageStore.shared.remove(entry.id)
     }
 }

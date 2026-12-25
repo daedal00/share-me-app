@@ -100,8 +100,8 @@ final class InboxProcessor {
                     reparse(item, in: context)
                 }
                 if let category = entry.categoryOverride, !item.categoryIsChosen { move(item, to: category, in: context) }
-            } else if let item = post.flatMap({ byPost[$0] }) ?? entry.reelID.flatMap({ byReel[$0] }) {
-                if entry.isUnseen, entry.input.origin == .picture { hold(item) }
+            // A picture nobody has seen is a save of its own, whatever post its link is of.
+            } else if !entry.isUnseen, let item = post.flatMap({ byPost[$0] }) ?? entry.reelID.flatMap({ byReel[$0] }) {
                 item.reelID = item.reelID ?? entry.reelID
                 saveAgain(item, input: entry.input, note: entry.note, name: entry.name, category: entry.categoryOverride, at: entry.createdAt, in: context)
             } else {
@@ -117,7 +117,7 @@ final class InboxProcessor {
                 if let id = entry.collectionID, let collection = collections.first(where: { $0.id == id }) { made.item.file(in: collection) }
                 new.append(made)
                 byID[entry.id] = made.item
-                if let post { byPost[post] = made.item }
+                if let post, !entry.isUnseen { byPost[post] = made.item }
                 if let reel = entry.reelID { byReel[reel] = made.item }
             }
             unsaved[arrival.id] = arrival
@@ -157,6 +157,7 @@ final class InboxProcessor {
                         platform: entry.platform ?? SourcePlatform.detect(from: link),
                         title: title(for: entry, link: link), sourceURL: link, note: entry.note)
         item.reelID = entry.reelID
+        item.isUnseen = entry.isUnseen
         // Words from a picture that stays a picture, or from one the sheet never showed. A link the sheet did show, it has read itself.
         item.isHeld = entry.input.origin == .picture && (entry.hasPicture || entry.isUnseen)
         // Reading it later doesn't replace what they called it.

@@ -66,6 +66,8 @@ final class Item {
     var wordsAreAdded: Bool = false
     /// Words arrived from a picture and its page hasn't been opened since, so they open no link and go nowhere.
     var isHeld: Bool = false
+    /// One of several shared pictures that the sheet never showed. A page at a link in it doesn't rename it.
+    var isUnseen: Bool = false
     /// The import from Instagram it came in with. Nil for everything saved here.
     var importID: UUID?
     /// The ids of collections the person put it in, or took it out of. An import's Undo leaves those as they are.
@@ -133,7 +135,7 @@ final class Item {
         }
         if !recipeIsEdited { category = parsed.category }
         platform = parsed.platform
-        if !titleIsEdited { title = parsed.title }
+        if !titleIsEdited, !(isUnseen && reachedLink && sourceURL != nil) { title = parsed.title }
         summary = parsed.summary
         if !hasOwnPicture { imageURLString = parsed.imageURL?.absoluteString ?? imageURLString }
         sourceURLString = parsed.sourceURL?.absoluteString ?? sourceURLString

@@ -135,9 +135,8 @@ final class ShareModel {
                     continue
                 }
                 guard !isFinished else { return }
-                var new = try put(shared.input, in: nil, picture: picture)
                 // The sheet shows the first one only.
-                new.isUnseen = entry != nil
+                let new = try put(shared.input, in: nil, picture: picture, isUnseen: entry != nil)
                 if entry == nil { entry = new } else { others.append(new) }
                 stored.append((provider, new.id))
             } catch {
@@ -174,11 +173,12 @@ final class ShareModel {
 
     /// Puts `input` in the inbox, in an entry that's there already or in a new one. Throws if a new one can't be
     /// stored. One that's there and can't be changed now is stored again with Done.
-    private func put(_ input: ShareInput, in old: InboxEntry?, picture: Data? = nil) throws -> InboxEntry {
+    private func put(_ input: ShareInput, in old: InboxEntry?, picture: Data? = nil, isUnseen: Bool = false) throws -> InboxEntry {
         var entry = old ?? InboxEntry(input: input, hasPicture: picture != nil)
+        if isUnseen { entry.isUnseen = true }
         entry.input = input
-        // A link brings its own.
-        let losesPicture = old?.hasPicture == true && input.url != nil
+        // A link brings its own, but a picture nobody has seen doesn't go for it.
+        let losesPicture = old?.hasPicture == true && input.url != nil && !entry.isUnseen
         if losesPicture { entry.hasPicture = false }
         do {
             try inbox.save(entry, picture: picture)
