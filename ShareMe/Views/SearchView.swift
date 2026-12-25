@@ -8,7 +8,6 @@ struct SearchView: View {
     @Environment(\.horizontalSizeClass) private var width
     @Environment(UndoableDelete.self) private var undoableDelete
     @Environment(PictureImport.self) private var imports
-    @Environment(Sharing.self) private var sharing
     let items: [Item]
     /// Where the search began. What's in it comes first.
     var collection: ItemCollection?
@@ -50,13 +49,27 @@ struct SearchView: View {
     /// Said while there are pictures search can't know yet.
     private var stillReading: String? {
         let left = imports.leftToRead
-        return left == 0 ? nil : "\(AppInfo.name) still has \(left == 1 ? "1 picture" : "\(left) pictures") to read."
+        guard left > 0 else { return nil }
+        return ["\(AppInfo.name) still has \(left == 1 ? "1 picture" : "\(left) pictures") to read.", imports.pause?.readingWaits].compactMap { $0 }.joined(separator: " ")
+    }
+
+    nonisolated static func lookedThrough(_ count: Int) -> String {
+        "\(AppInfo.name) looked through \(count == 1 ? "your 1 save" : "all \(count.formatted()) saves"). Try another word, or maybe it was never saved."
+    }
+
+    /// Under a search that found nothing at all.
+    private var nothingAdvice: String {
+        // Not while reading waits for something: then nothing is coming.
+        if let stillReading { return imports.pause == nil ? "\(stillReading) This page looks again by itself." : stillReading }
+        // "All" is only true once every link and picture has been read.
+        guard !items.isEmpty, LibrarySearch.shared.isAllRead, !items.contains(where: { $0.status == .pending }) else { return "Check the spelling, or try another word." }
+        return Self.lookedThrough(items.count)
     }
 
     /// With nothing typed, what there is to type.
     private var question: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("What do you remember from one?").font(.display(.title2)).foregroundStyle(Color.ink)
+            SectionTitle("What do you remember about it?")
             Text(["A name, a price, any word in it.", stillReading].compactMap { $0 }.joined(separator: " ")).foregroundStyle(Color.inkSecondary)
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -101,7 +114,7 @@ struct SearchView: View {
         } else {
             if query.isEmpty {
                 question
-                StillLookingList { sought = Sought(id: $0) }
+                StillLookingList(onSearch: { text = $0 }) { sought = Sought(id: $0) }
             }
             if !named.isEmpty {
                 VStack(spacing: 0) {
@@ -130,6 +143,8 @@ struct SearchView: View {
                 .buttonStyle(.option)
                 .accessibilityIdentifier("lookThrough")
         }
+        // Also where the rest around it is centered.
+        .multilineTextAlignment(.leading)
         .frame(maxWidth: Metrics.textWidth, alignment: .leading)
         .padding(.horizontal, Metrics.margin)
     }
@@ -141,10 +156,13 @@ struct SearchView: View {
         VStack(spacing: 6) {
             // Still, because this comes and goes while someone types.
             if !isLarge { OlmiSeal(pose: .looking, width: 128).padding(.bottom, 14) }
-            Text(stillReading == nil ? "No Results for “\(query)”" : "Nothing yet for “\(query)”").font(.display(.title2)).foregroundStyle(Color.ink)
+            Text(stillReading == nil ? "Nothing for “\(query)”" : "Nothing yet for “\(query)”").font(.display(.title2)).foregroundStyle(Color.ink)
+                .padding(.horizontal, isLarge ? Metrics.margin : 0)
             if isLarge, !unnamed.isEmpty { offer(unnamed).padding(.vertical, 8) }
             if isLarge, let keeping { KeepLooking(words: keeping).padding(.vertical, 8).multilineTextAlignment(.leading) }
-            Text(stillReading.map { "\($0) This page looks again by itself." } ?? "Check the spelling, or try another word.").foregroundStyle(Color.inkSecondary)
+            Text(nothingAdvice)
+                .foregroundStyle(Color.inkSecondary)
+                .padding(.horizontal, isLarge ? Metrics.margin : 0)
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
@@ -194,13 +212,14 @@ struct SearchView: View {
         .background(Color.page)
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(SolidBarAtLargeText(title: "Search"))
         .searchable(text: $text, isPresented: $isActive, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(collection.map { "Search \($0.name)" } ?? "Names, places, notes, any word"))
         .sheet(item: $organizing) { CollectionPicker(item: $0) }
         .sheet(item: $looking) { NameAFewView(only: $0.ids) }
         .sheet(item: $sought) { sought in
             SavePicker(inside: [], library: items, footnote: "Tap the one you found.", picksOne: true) { picked in
                 guard let item = picked.first, let context = item.modelContext else { return }
-                let undo = StillLooking.shared.found(sought.id, as: item, isShared: !sharing.isKnown || SharedCopies.isShared(item, in: sharing.collections))
+                let undo = StillLooking.shared.found(sought.id, as: item)
                 undoableDelete.offer("“\(sought.id)” now finds it", in: context, undo: undo)
             }
         }

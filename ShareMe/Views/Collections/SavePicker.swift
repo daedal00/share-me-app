@@ -4,6 +4,7 @@ import ShareMeKit
 /// Everything saved that isn't in a collection yet, to put some of it there.
 struct SavePicker: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// What's there already.
     let inside: Set<UUID>
     /// Everything saved.
@@ -59,7 +60,7 @@ struct SavePicker: View {
                     }
                 }
             }
-            .navigationTitle("Your Saves")
+            .navigationTitle("Your saves")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Names, places, notes, any word"))
             .toolbar {
@@ -87,8 +88,8 @@ struct SavePicker: View {
             HStack(spacing: 14) {
                 FilledCoverThumb(item: item)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(item.title).font(.headline).foregroundStyle(Color.ink).lineLimit(2)
-                    Text(item.note?.nonEmpty ?? item.digest.subtitle).font(.subheadline).foregroundStyle(Color.inkSecondary).lineLimit(1)
+                    Text(item.title).font(.headline).foregroundStyle(Color.ink).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                    Text(item.note?.nonEmpty ?? item.digest.subtitle).font(.subheadline).foregroundStyle(Color.inkSecondary).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
