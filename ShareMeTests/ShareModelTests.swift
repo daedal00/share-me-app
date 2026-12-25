@@ -247,6 +247,26 @@ final class ShareModelTests: XCTestCase {
         XCTAssertEqual(inbox.entries().map(\.input.origin), [.picture, .picture])
     }
 
+    /// The sheet shows the first. The app holds what's read in the others until their pages are opened.
+    func testPicturesTheSheetDoesNotShowAreMarked() async {
+        let model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web)) { _ in "Lemon bars https://example.com/lemon-bars" }
+        await model.start(with: [item(photoProvider(width: 700), photoProvider(width: 800), photoProvider(width: 900))])
+        model.done()
+        XCTAssertEqual(inbox.entries().map(\.isUnseen), [false, true, true])
+    }
+
+    /// Nobody has seen these, so a link in them doesn't take their place.
+    func testPicturesTheSheetDoesNotShowStayPicturesWhenTheyHaveALink() async throws {
+        let model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web)) { _ in "Lemon bars https://example.com/lemon-bars" }
+        await model.start(with: [item(photoProvider(width: 700), photoProvider(width: 800), photoProvider(width: 900))])
+        model.done()
+        let entries = inbox.entries()
+        XCTAssertEqual(entries.map(\.input.url), Array(repeating: Sample.link, count: 3))
+        XCTAssertEqual(entries.map(\.hasPicture), [false, true, true])
+        for entry in entries.dropFirst() { XCTAssertNotNil(try inbox.picture(for: entry)) }
+        XCTAssertEqual(pictureFiles, 2)
+    }
+
     private func item(_ providers: NSItemProvider...) -> NSExtensionItem {
         let item = NSExtensionItem()
         item.attachments = providers

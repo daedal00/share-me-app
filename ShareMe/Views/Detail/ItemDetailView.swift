@@ -81,12 +81,15 @@ struct ItemDetailView: View {
         .onChange(of: barLook, initial: true) { _, look in backTint = look.map { BarIcon.ink($0) } ?? .ink }
         .onAppear {
             item.markOpened()
-            processor.readImported(item, in: context)
+            processor.showing(item, in: context)
             backTint = barLook.map { BarIcon.ink($0) } ?? .ink
             UIApplication.shared.isIdleTimerDisabled = isCooking
         }
         .onChange(of: isCooking) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onDisappear {
+            processor.left(item)
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
         .sheet(isPresented: $organizing) { CollectionPicker(item: item) }
         // Here and not in RecipeSection, which goes away if reading the post changes its category.
         .sheet(isPresented: $pickingTime) { PlanSheet(item: item, onChoose: plan) }

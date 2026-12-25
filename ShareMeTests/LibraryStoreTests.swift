@@ -219,7 +219,7 @@ final class LibraryStoreTests: XCTestCase {
         }
         XCTAssertEqual(fields("Item"), [
             "author", "categoryIsChosen", "categoryRaw", "checkedIngredients", "collections", "createdAt", "detailsData", "doneAt", "doneIn",
-            "firstSavedAt", "handFiled", "id", "imageURLString", "importID", "isDone", "isFavorite", "lastOpenedAt", "notDoneIn", "note", "openedBefore", "originRaw", "pageTitle", "plannedFor",
+            "firstSavedAt", "handFiled", "id", "imageURLString", "importID", "isDone", "isFavorite", "isHeld", "isUnseen", "lastOpenedAt", "notDoneIn", "note", "openedBefore", "originRaw", "pageTitle", "plannedFor",
             "platformRaw", "rawText", "readAt", "readFailedAt", "readFailures", "recipeIsEdited", "reelID", "restingUntil", "servingsScale",
             "sourceURLString", "statusRaw", "summary", "title", "titleIsEdited", "wordsAreAdded",
         ])

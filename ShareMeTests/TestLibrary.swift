@@ -9,6 +9,8 @@ import ShareMeKit
 @MainActor
 final class TestLibrary {
     final class Disk { var isFull = false }
+    /// What was asked of Apple Maps. It finds nothing.
+    final class Maps { var queries: [String] = [] }
 
     /// Answers with `page`. Without one, it's like a phone with no connection, or a site that says no.
     final class Web: MetadataFetching, @unchecked Sendable {
@@ -38,6 +40,7 @@ final class TestLibrary {
     let inbox = SharedInbox(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
     let web = Web()
     let disk = Disk()
+    let maps = Maps()
     let network = NetworkStatus(isOnline: true)
     let readsFile = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/reads.json")
     let saver: LibrarySaver
@@ -50,14 +53,18 @@ final class TestLibrary {
         for id in unfinished { ReadAttempts(file: readsFile).began(id) }
         container = try LibraryStore.openInMemory()
         Self.opened.append(container)
-        let disk = disk
+        let disk = disk, maps = maps
         saver = LibrarySaver { context in
             if disk.isFull { throw CocoaError(.fileWriteOutOfSpace) }
             try context.save()
         }
         undoableDelete = UndoableDelete(saver: saver)
         processor = InboxProcessor(deepReader: deepReader, saver: saver, undoableDelete: undoableDelete, inbox: inbox, pictures: pictures,
-                                   network: network, pipeline: ExtractionPipeline(fetcher: web), attempts: ReadAttempts(file: readsFile))
+                                   network: network, pipeline: ExtractionPipeline(fetcher: web), attempts: ReadAttempts(file: readsFile),
+                                   locate: { place in
+                                       maps.queries.append(place.searchQuery ?? "")
+                                       return nil
+                                   })
         // Otherwise a failed save could be repaired behind the test's back.
         container.mainContext.autosaveEnabled = false
     }
