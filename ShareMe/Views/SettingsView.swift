@@ -81,16 +81,11 @@ struct SettingsView: View {
                 if AppConfig.supportEmail != nil {
                     Section {
                         Button { telling = true } label: {
-                            HStack {
-                                Text("Tell Us").foregroundStyle(Color.ink)
-                                Spacer()
-                                Chevron()
-                            }
-                            .contentShape(.rect)
+                            Text("Tell Us").foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                         }
                         .accessibilityIdentifier("tellUsRow")
                     } footer: {
-                        Text("Write to us by email. You see first what goes with it.")
+                        Text("Write to us by email. You’ll see what’s included before you send it.").foregroundStyle(Color.inkSecondary)
                     }
                 }
 

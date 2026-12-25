@@ -438,7 +438,7 @@ struct UndoBanner: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: .rect(cornerRadius: 26, style: .continuous))
+        .background(.thickMaterial, in: .rect(cornerRadius: 26, style: .continuous))
         .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
         .padding(.horizontal)
         .padding(.bottom, 8)

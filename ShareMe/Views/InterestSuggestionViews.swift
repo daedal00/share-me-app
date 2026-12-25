@@ -12,8 +12,8 @@ struct InterestSuggestionRow: View {
             HStack(spacing: 14) {
                 Image(systemName: "rectangle.stack.badge.plus").font(.title3).foregroundStyle(Color.accentText)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(offer.saves.count) saves look like \(offer.interest.name)").font(.headline).foregroundStyle(Color.ink)
-                    Text(existing.map { "Add them to “\($0.name)”?" } ?? "Make a collection?").font(.subheadline).foregroundStyle(Color.inkSecondary)
+                    Text("\(offer.saves.count) saves could go in “\(existing?.name ?? offer.interest.name)”").font(.headline).foregroundStyle(Color.ink)
+                    Text(existing == nil ? "Make a collection?" : "Add them?").font(.subheadline).foregroundStyle(Color.inkSecondary)
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
@@ -21,7 +21,6 @@ struct InterestSuggestionRow: View {
             }
         }
         .buttonStyle(RowButtonStyle(minHeight: 72))
-        .overlay(alignment: .top) { Hairline() }
         .accessibilityIdentifier("interestSuggestion")
     }
 }
@@ -44,17 +43,18 @@ struct InterestSuggestionSheet: View {
                 Section {
                     ForEach(offer.saves) { row($0) }
                 } header: {
-                    Text("Tap one to leave it out.").textCase(nil)
+                    Text("Tap one to leave it out.").textCase(nil).foregroundStyle(Color.inkSecondary)
                 }
                 // With large text the answers would cover the list, so they come after it.
                 if typeSize.isAccessibilitySize {
-                    Section { answers.listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
+                    // The row cuts off what reaches past it, so the button's shadow needs room inside.
+                    Section { answers.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 16, trailing: 12)) }
                 }
             }
             .navigationTitle(existing.map(\.name) ?? offer.interest.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Not Now") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
             .safeAreaInset(edge: .bottom) {
                 if !typeSize.isAccessibilitySize {
@@ -65,12 +65,12 @@ struct InterestSuggestionSheet: View {
     }
 
     private var answers: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: typeSize.isAccessibilitySize ? 16 : 6) {
             Button {
                 dismiss()
                 onYes(left)
             } label: {
-                ActionLabel(existing == nil ? "Make Collection" : "Add \(chosen) to Collection")
+                ActionLabel(existing == nil ? "Make Collection with \(chosen)" : "Add \(chosen) to Collection")
             }
             .buttonStyle(.main)
             .disabled(chosen == 0)

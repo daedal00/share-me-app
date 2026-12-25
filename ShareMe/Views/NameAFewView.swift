@@ -10,6 +10,7 @@ struct NameAFewView: View {
     @Environment(\.modelContext) private var context
     @Environment(LibrarySaver.self) private var saver
     @Environment(UndoableDelete.self) private var undoableDelete
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Just these, when they were picked before this was opened.
     var only: Set<UUID>?
     /// Where it's about Instagram's file, only what came from there.
@@ -65,17 +66,20 @@ struct NameAFewView: View {
 
     @ViewBuilder
     private func question(_ item: Item) -> some View {
-        if choices.count > 1 { collectionMenu }
-        if item.imageURLString != nil { CoverView(item: item, height: 232).accessibilityHidden(true) }
-        VStack(alignment: .leading, spacing: 6) {
-            NameText(text: item.title, size: 46, line: 43)
-            Text(facts(of: item)).foregroundStyle(Color.inkSecondary)
-            if let note = item.note?.nonEmpty { Text(note) }
-        }
-        if let url = item.sourceURL {
-            Button { open(url) } label: { ActionLabel(item.platform.openLabel, symbol: "arrow.up.right") }
-                .buttonStyle(.quiet)
-                .accessibilityIdentifier("openToName")
+        // With the largest text there's no room above the keyboard for this and the field, so it leaves while typing.
+        if !(typeSize.isAccessibilitySize && isTyping) {
+            if choices.count > 1 { collectionMenu }
+            if item.imageURLString != nil { CoverView(item: item, height: 232).accessibilityHidden(true) }
+            VStack(alignment: .leading, spacing: 6) {
+                NameText(text: item.title, size: 46, line: 43)
+                Text(facts(of: item)).foregroundStyle(Color.inkSecondary).accessibilityIdentifier("factsToName")
+                if let note = item.note?.nonEmpty { Text(note) }
+            }
+            if let url = item.sourceURL {
+                Button { open(url) } label: { ActionLabel(item.platform.openLabel, symbol: "arrow.up.right") }
+                    .buttonStyle(.quiet)
+                    .accessibilityIdentifier("openToName")
+            }
         }
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle("What is it?")
