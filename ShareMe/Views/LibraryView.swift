@@ -84,6 +84,8 @@ struct LibraryView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var width
     @State private var shownAt = Date.now
+    /// What the collections are ordered by, as it was when Home came into view, so none moves under a finger.
+    @State private var usedWhenShown = CollectionUse.last
 
     private var home: HomeContents {
         let deleted = undoableDelete.pending?.id, now = AppConfig.now
@@ -122,6 +124,8 @@ struct LibraryView: View {
             .onChange(of: undoableDelete.pendingCollection?.id) { _, id in if let id { close { $0.collection?.id == id } } }
             .onChange(of: savesImport.isAsked, initial: true) { _, asked in if asked { bringSaves() } }
             .onChange(of: isShown) { _, shown in if shown { shownAt = .now } }
+            // A task, so that shares taken in as the app comes back are counted.
+            .task(id: isShown) { if isShown { usedWhenShown = CollectionUse.last } }
             .task(id: suggestionKey) { await suggest() }
             .sheet(item: $asked) { asked in
                 InterestSuggestionSheet(offer: asked.offer, existing: asked.existing) { left in
@@ -259,7 +263,7 @@ struct LibraryView: View {
                     AIQuestionRow { showingAIQuestion = true }.padding(.horizontal, Metrics.margin).padding(.top, hasHero ? 22 : 0)
                 }
                 if hasInterests, filter == .all {
-                    CollectionShelf(collections: ownCollections, deleted: undoableDelete.pending?.id) { startingCollection = true }
+                    CollectionShelf(collections: ownCollections.usedLastFirst(usedWhenShown), deleted: undoableDelete.pending?.id) { startingCollection = true }
                         .padding(.top, hasHero ? 26 : 4)
                 }
                 if sharing.isOn || !sharing.collections.isEmpty, filter == .all { SharedShelf().padding(.top, 12).padding(.bottom, 14) }

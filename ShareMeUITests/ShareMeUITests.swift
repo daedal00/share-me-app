@@ -230,6 +230,23 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    /// The order is the share sheet's, and it changes only when Home is next shown, never under a finger.
+    func testHomeShowsTheCollectionUsedLastFirst() {
+        launch("-sampleCollections", "-previewShareSheet", "-sharePictures")
+        XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 10))
+        let nails = button(beginning: "Collection: Nails"), trip = button(beginning: "Collection: Highway 1")
+        app.buttons["Nails"].tap()
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+        XCTAssertTrue(nails.waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertGreaterThan(nails.frame.minX, trip.frame.minX, "Home was already on screen")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        wait(for: [expectation(for: NSPredicate { _, _ in nails.frame.minX < trip.frame.minX }, evaluatedWith: nil)], timeout: 5)
+        snapshot("home-used-last-first")
+    }
+
     /// Without a collection there's no row.
     func testNoCollectionNoRowInTheShareSheet() {
         launch("-previewShareSheet", "-onlyALink")

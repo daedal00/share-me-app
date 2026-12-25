@@ -2,6 +2,13 @@ import Foundation
 import SwiftData
 import ShareMeKit
 
+extension [ItemCollection] {
+    /// The ones used last first, else the newest.
+    func usedLastFirst(_ used: [String: Date]) -> [ItemCollection] {
+        sorted { used[$0.id.uuidString] ?? $0.createdAt > used[$1.id.uuidString] ?? $1.createdAt }
+    }
+}
+
 extension CollectionChoice {
     /// The ones a share may be filed in.
     @MainActor
@@ -15,9 +22,7 @@ extension CollectionChoice {
     @MainActor
     static func write(to inbox: SharedInbox, from context: ModelContext, shared: [SharedDisplay], deleting: UUID?) {
         guard let all = try? context.fetch(FetchDescriptor<ItemCollection>()) else { return }
-        let used = CollectionUse.last
-        let offered = mayBeChosen(all, shared: shared, deleting: deleting)
-            .sorted { used[$0.id.uuidString] ?? $0.createdAt > used[$1.id.uuidString] ?? $1.createdAt }
+        let offered = mayBeChosen(all, shared: shared, deleting: deleting).usedLastFirst(CollectionUse.last)
         inbox.saveCollectionChoices(offered.prefix(most).map { CollectionChoice(id: $0.id, name: $0.name) })
     }
 }
