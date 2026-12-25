@@ -33,6 +33,13 @@ final class LibrarySearch {
         return (found.ids.compactMap { byID[$0] }, found.isWeak)
     }
 
+    /// What fits a collection with this name, best first. None until the library has been read.
+    func belonging(to name: String, in items: [Item]) -> [Item] {
+        guard let index else { return [] }
+        let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return index.belonging(to: name, among: Set(byID.keys)).compactMap { byID[$0] }
+    }
+
     /// Saves a search can't know, because they have no name. With a date in the search, those from around then.
     func unnamed(in items: [Item], around query: String) -> [Item] {
         let all = nameless.value(for: items.map { ObjectIdentifier($0) }) { items.filter(\.needsName) }

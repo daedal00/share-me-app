@@ -2202,6 +2202,43 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertEqual(app.buttons["searchCollection"].label, "Search Highway 1")
     }
 
+    /// A new collection is offered what was saved before it that fits its name, with nothing ticked.
+    func testANewCollectionOffersWhatWasAlreadySaved() {
+        photographOffer("light")
+    }
+
+    func testDesignOfferedSavesDark() { photographOffer("dark", "-forceDarkMode") }
+
+    func testDesignOfferedSavesLargestText() {
+        photographOffer("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL")
+    }
+
+    private func photographOffer(_ look: String, _ arguments: String...) {
+        app.launchArguments = ["-uiTesting", "-seedSampleData"] + arguments
+        app.launch()
+        let start = app.buttons["startCollection"]
+        reveal(start)
+        start.tap()
+        let name = app.textFields["collectionNameField"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
+        name.typeText("Nail ideas")
+        app.buttons["startThisCollection"].tap()
+
+        XCTAssertTrue(app.staticTexts["You also saved these"].waitForExistence(timeout: 10))
+        let add = app.buttons["addChosenSaves"]
+        XCTAssertFalse(add.isEnabled)
+        let nails = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'french tips'")).firstMatch
+        XCTAssertTrue(nails.exists)
+        XCTAssertFalse(nails.isSelected)
+        sleep(1)
+        snapshot("109-also-saved-\(look)")
+        nails.tap()
+        XCTAssertEqual(add.label, "Add 1 Save")
+        add.tap()
+        XCTAssertTrue(app.buttons["skipDate"].waitForExistence(timeout: 10))
+    }
+
     func testAddingWhatIsAlreadySaved() {
         launch("-seedSampleData")
         let start = app.buttons["startCollection"]
@@ -2210,7 +2247,8 @@ final class ShareMeUITests: XCTestCase {
         let name = app.textFields["collectionNameField"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
-        name.typeText("Dinner ideas")
+        // Nothing saved fits this name, so they aren't offered by themselves.
+        name.typeText("Rainy days")
         app.buttons["startThisCollection"].tap()
         let choose = app.buttons["chooseSaves"]
         XCTAssertTrue(choose.waitForExistence(timeout: 5))

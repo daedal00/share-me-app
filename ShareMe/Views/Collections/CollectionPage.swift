@@ -66,6 +66,7 @@ struct CollectionPage: View {
     @State private var sheet: CollectionSheet?
     @State private var look: LookStart?
     @State private var hasShownLooks = false
+    @State private var hasOffered = false
     @State private var renaming = false
     @State private var draft = ""
 
@@ -117,6 +118,7 @@ struct CollectionPage: View {
                 }
             }
             .onDisappear { imports.forget(collection.id) }
+            .task { await offerSaves() }
             .modifier(CollectionPresentations(collection: collection, library: library, sheet: $sheet, look: $look, addingLink: $addingLink, onAddSaves: add))
             .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: 30, selectionBehavior: .ordered, matching: .images)
             .sheet(item: $naming) { NameAFewView(only: $0.ids) }
@@ -409,6 +411,16 @@ struct CollectionPage: View {
         }
     }
 
+    /// Right after naming it: what was saved before and fits opens by itself.
+    private func offerSaves() async {
+        guard isStarting, !hasOffered else { return }
+        await LibrarySearch.shared.refresh(library)
+        // Not over something they opened meanwhile.
+        guard !Task.isCancelled, collection.modelContext != nil, isStarting, sheet == nil, !choosingPhotos, !isAdding else { return }
+        hasOffered = true
+        if !LibrarySearch.shared.belonging(to: collection.name, in: library).isEmpty { sheet = .saves }
+    }
+
     private func add(_ saves: [Item]) {
         withAnimation(reduceMotion ? Feel.calm : .snappy) { collection.add(saves) }
         Task { await finishStarting() }
@@ -478,7 +490,7 @@ private struct CollectionPresentations: ViewModifier {
                 case .place(let item): PlacePrompt(item: item)
                 case .map: StopsMapSheet(name: collection.name, stops: Stop.all(in: collection.saves(without: undoableDelete.pending?.id), of: collection).compactMap(\.placed))
                 case .order: StopOrderSheet(collection: collection)
-                case .saves: SavePicker(inside: Set((collection.items ?? []).map(\.id)), library: library, onAdd: onAddSaves)
+                case .saves: SavePicker(inside: Set((collection.items ?? []).map(\.id)), library: library, name: collection.name, onAdd: onAddSaves)
                 case .share: ShareCollectionSheet(collection: collection, saves: collection.saves(without: undoableDelete.pending?.id))
                 case .send:
                     let saves = SharedCopies.saves(collection.saves(without: undoableDelete.pending?.id))

@@ -11,6 +11,8 @@ struct SavePicker: View {
     var footnote: String?
     /// What the button says when something else comes before they're added.
     var next: String?
+    /// The collection's name. What fits it comes first.
+    var name: String?
     let onAdd: ([Item]) -> Void
     @State private var text = ""
     /// Kept while they search for more.
@@ -23,12 +25,17 @@ struct SavePicker: View {
     }
 
     var body: some View {
-        let saves = shown
+        let (offered, saves) = split(shown)
         NavigationStack {
             ScrollView {
-                if !saves.isEmpty {
+                if !saves.isEmpty || !offered.isEmpty {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if let footnote { Text(footnote).font(.subheadline).foregroundStyle(Color.inkSecondary).padding(.vertical, 8) }
+                        if !offered.isEmpty {
+                            SectionTitle("You also saved these").padding(.vertical, 8)
+                            ForEach(offered) { row($0) }
+                            if !saves.isEmpty { SectionTitle("Everything else").padding(.top, 28).padding(.bottom, 8) }
+                        }
                         ForEach(saves) { row($0) }
                     }
                     .padding(.horizontal, Metrics.margin)
@@ -57,6 +64,14 @@ struct SavePicker: View {
         }
         .sensoryFeedback(.selection, trigger: chosen)
         .task(id: library.map(\.id)) { await LibrarySearch.shared.refresh(library) }
+    }
+
+    /// What fits the collection's name, and the rest. All in the rest while they search.
+    private func split(_ saves: [Item]) -> (offered: [Item], rest: [Item]) {
+        guard query.isEmpty, let name else { return ([], saves) }
+        let offered = LibrarySearch.shared.belonging(to: name, in: saves)
+        let ids = Set(offered.map(\.id))
+        return (offered, saves.filter { !ids.contains($0.id) })
     }
 
     private func row(_ item: Item) -> some View {

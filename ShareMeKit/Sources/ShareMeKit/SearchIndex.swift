@@ -236,6 +236,15 @@ public struct SearchIndex: Sendable {
     /// The same, and whether it may have missed: something was typed and no save has all of it. One word alone also has to
     /// fit some save as more than a typo of another word or a piece of it: "fryer" isn't surely "dryer".
     public func find(_ typed: String, among: Set<UUID>? = nil, now: Date = Date(), calendar: Calendar = .current) -> (ids: [UUID], isWeak: Bool) {
+        let found = ranked(typed, among: among, now: now, calendar: calendar)
+        return (found.ids, found.isWeak)
+    }
+
+    /// A sure match has every word, none of them by a guess, and does nearly as well as the best.
+    private static let sure: Float = 0.75
+
+    /// What `find` gives, and which of those are sure, in the same order.
+    func ranked(_ typed: String, among: Set<UUID>?, now: Date, calendar: Calendar) -> (ids: [UUID], isWeak: Bool, sure: [UUID]) {
         let whole = SearchWords.folded(String(typed.prefix(200)))
         let limit = PriceLimit.find(in: whole)
         let text = limit?.rest ?? whole
@@ -247,7 +256,7 @@ public struct SearchIndex: Sendable {
         // Ages, for what fits equally well.
         let ages = slots.map { slot in Float(max(0, now.timeIntervalSince(slot.dates.max() ?? .distantPast)) / 86_400) }
 
-        guard !asked.isEmpty || TextTools.trimmed(typed).isEmpty || when != nil || limit != nil else { return ([], true) }
+        guard !asked.isEmpty || TextTools.trimmed(typed).isEmpty || when != nil || limit != nil else { return ([], true, []) }
         // 0 for a price that fits, 1 where none can be compared, 2 for one that doesn't.
         let cost = limit.map { limit in slots.map { slot in limit.fits(slot.price).map { $0 ? 0 : 2 } ?? 1 } }
         let isWanted = slots.map { slot in !slot.isGone && among?.contains(slot.id) != false }
@@ -257,14 +266,15 @@ public struct SearchIndex: Sendable {
             let ids = slots.indices.filter { isWanted[$0] && (dated == nil || dated![$0] >= 0.9) }
                 .sorted { (cost?[$0] ?? 1, -(dated?[$0] ?? 1), slots[$0].isUnnamed ? 1 : 0, ages[$0]) < (cost?[$1] ?? 1, -(dated?[$1] ?? 1), slots[$1].isUnnamed ? 1 : 0, ages[$1]) }
                 .map { slots[$0].id }
-            return (ids, when != nil && ids.isEmpty)
+            return (ids, when != nil && ids.isEmpty, [])
         }
 
         var scores = [Float](repeating: 0, count: slots.count), total: Float = 0
-        var hasAll = isWanted, isPlain = isWanted, telling = [Int](repeating: 0, count: slots.count)
+        var hasAll = isWanted, isPlain = isWanted, allPlain = isWanted, telling = [Int](repeating: 0, count: slots.count)
         let size = Float(isWanted.reduce(0) { $0 + ($1 ? 1 : 0) })
         for (best, isThere, source, plainly) in matches(for: Array(asked.prefix(12))) {
             if asked.count == 1 { isPlain = plainly }
+            for slot in allPlain.indices where !plainly[slot] { allPlain[slot] = false }
             for slot in telling.indices { telling[slot] += source[slot].rawValue }
             for slot in hasAll.indices where !isThere[slot] { hasAll[slot] = false }
             // How many it's in says how much it means. One nobody has can't tell saves apart.
@@ -274,7 +284,7 @@ public struct SearchIndex: Sendable {
             total += weight
             for slot in best.indices where best[slot] > 0 { scores[slot] += best[slot] * weight }
         }
-        guard total > 0 else { return ([], true) }
+        guard total > 0 else { return ([], true, []) }
         for slot in scores.indices where scores[slot] > 0 {
             if !isWanted[slot] { scores[slot] = 0; continue }
             if let dated {
@@ -294,7 +304,7 @@ public struct SearchIndex: Sendable {
             best = scores.max() ?? 0
             for slot in naming where scores[slot] >= best * Self.enough { isShown[slot] = true }
         }
-        guard best > 0 else { return ([], true) }
+        guard best > 0 else { return ([], true, []) }
         let shown = scores.indices.filter { isShown[$0] }
         var order = Dictionary(uniqueKeysWithValues: shown.map { ($0, scores[$0] / best + 0.06 / (1 + ages[$0] / 60)) })
         // One without a name that fits only by its kind, picture or month goes right after those that have a name and fit
@@ -318,7 +328,8 @@ public struct SearchIndex: Sendable {
             }.map(\.element)
         }
         let ids = ranked.map { slots[$0].id }
-        return (ids, !shown.contains { hasAll[$0] && isPlain[$0] })
+        let sure = ranked.filter { hasAll[$0] && allPlain[$0] && scores[$0] >= best * Self.sure }.map { slots[$0].id }
+        return (ids, !shown.contains { hasAll[$0] && isPlain[$0] }, sure)
     }
 
     /// Whether a save was saved around the date that was typed, going by when it was saved, first and last. Nil if none was.
