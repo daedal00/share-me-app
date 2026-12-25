@@ -459,6 +459,24 @@ final class ShareMeUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
     }
 
+    /// Opens a menu and waits for something in it. A busy Mac can lose the tap that opens it, so then it's tapped again.
+    @discardableResult
+    private func open(_ menu: XCUIElement, showing item: XCUIElement, by opening: (XCUIElement) -> Void = { $0.tap() },
+                      file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), file: file, line: line)
+        for _ in 0..<3 {
+            opening(menu)
+            if item.waitForExistence(timeout: 3) { return item }
+        }
+        XCTFail("the menu never showed \(item)", file: file, line: line)
+        return item
+    }
+
+    private func choose(_ item: XCUIElement, from menu: XCUIElement, file: StaticString = #filePath, line: UInt = #line,
+                        by opening: (XCUIElement) -> Void = { $0.tap() }) {
+        open(menu, showing: item, by: opening, file: file, line: line).tap()
+    }
+
     /// Scrolls until something is on screen, clear of the search field and the navigation bar, and has stopped moving.
     /// A touch while the list is still moving, or under either bar, does nothing.
     private func reveal(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
@@ -742,9 +760,7 @@ final class ShareMeUITests: XCTestCase {
         launch("-seedSampleData")
         let mug = button(beginning: "Shopping:")
         reveal(mug)
-        mug.press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 3), "no menu for the card at \(mug.frame)")
-        app.buttons["Delete"].tap()
+        choose(app.buttons["Delete"], from: mug) { $0.press(forDuration: 1.2) }
         let undo = app.buttons["undoDelete"]
         XCTAssertTrue(undo.waitForExistence(timeout: 3))
         XCTAssertFalse(mug.exists)
@@ -815,8 +831,7 @@ final class ShareMeUITests: XCTestCase {
         launch("-seedSampleData", "-features", "interests=off")
         let place = button(beginning: "Place: Café Quill")
         reveal(place)
-        place.press(forDuration: 1.2)
-        app.buttons["Collections"].tap()
+        choose(app.buttons["Collections"], from: place) { $0.press(forDuration: 1.2) }
         let field = app.textFields["newCollectionField"]
         XCTAssertTrue(field.waitForExistence(timeout: 3))
         field.tap()
@@ -838,8 +853,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertFalse(button(beginning: "Recipe:").exists)
         sleep(1)
         snapshot("64-collection")
-        app.buttons["Collection Options"].tap()
-        app.buttons["Delete Collection"].tap()
+        choose(app.buttons["Delete Collection"], from: app.buttons["Collection Options"])
         XCTAssertTrue(chip.waitForNonExistence(timeout: 5))
         reveal(button(beginning: "Recipe:")) // deleting a collection keeps what was in it
     }
@@ -915,8 +929,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertFalse(button(beginning: "Shared collection:").exists)
         nails.tap()
         XCTAssertTrue(app.buttons["Collection Options"].waitForExistence(timeout: 5))
-        app.buttons["Collection Options"].tap()
-        XCTAssertTrue(app.buttons["Delete Collection"].waitForExistence(timeout: 3))
+        open(app.buttons["Collection Options"], showing: app.buttons["Delete Collection"])
         XCTAssertFalse(app.buttons["Share With Others"].exists)
     }
 
@@ -943,8 +956,7 @@ final class ShareMeUITests: XCTestCase {
     func testNoReportWithoutAnAddress() {
         launch("-sampleCollections", "-sampleSharing", "-openShared", "-features", "sharedCollections=on")
         XCTAssertTrue(app.buttons["sharedPeople"].waitForExistence(timeout: 5))
-        app.buttons["Collection Options"].tap()
-        app.buttons["People"].tap()
+        choose(app.buttons["People"], from: app.buttons["Collection Options"])
         XCTAssertTrue(app.buttons["Remove Cara"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Report Cara"].exists)
     }
@@ -954,8 +966,7 @@ final class ShareMeUITests: XCTestCase {
         let nails = button(beginning: "Collection: Nails")
         reveal(nails)
         nails.tap()
-        app.buttons["Collection Options"].tap()
-        app.buttons["Share With Others"].tap()
+        choose(app.buttons["Share With Others"], from: app.buttons["Collection Options"])
         let name = app.textFields["sharedNameField"]
         XCTAssertTrue(app.buttons["shareAndInvite"].waitForExistence(timeout: 5))
         revealInItem(name)
@@ -966,8 +977,7 @@ final class ShareMeUITests: XCTestCase {
         app.buttons["inviteDone"].tap()
         XCTAssertTrue(app.buttons["sharedPeople"].waitForExistence(timeout: 5))
         // Stopping brings one's own back, as it was.
-        app.buttons["Collection Options"].tap()
-        app.buttons["Stop Sharing"].tap()
+        choose(app.buttons["Stop Sharing"], from: app.buttons["Collection Options"])
         let stop = app.buttons.matching(identifier: "Stop Sharing").firstMatch
         XCTAssertTrue(stop.waitForExistence(timeout: 5))
         stop.tap()
@@ -981,8 +991,7 @@ final class ShareMeUITests: XCTestCase {
         reveal(nails)
         nails.tap()
         XCTAssertTrue(app.buttons["Collection Options"].waitForExistence(timeout: 5))
-        app.buttons["Collection Options"].tap()
-        app.buttons["Share With Others"].tap()
+        choose(app.buttons["Share With Others"], from: app.buttons["Collection Options"])
         let share = app.buttons["shareAndInvite"], name = app.textFields["sharedNameField"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         XCTAssertFalse(share.isEnabled, "nobody is asked to go without a name")
@@ -1033,11 +1042,9 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["sharedPeople"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["sharedPeople"].label.contains("With Cara"))
 
-        app.buttons["Collection Options"].tap()
-        app.buttons["Save a Copy"].tap()
+        choose(app.buttons["Save a Copy"], from: app.buttons["Collection Options"])
         XCTAssertTrue(field("copySaved").waitForExistence(timeout: 5))
-        app.buttons["Collection Options"].tap()
-        app.buttons["Leave"].tap()
+        choose(app.buttons["Leave"], from: app.buttons["Collection Options"])
         let keep = app.buttons["Save a Copy and Leave"].firstMatch
         XCTAssertTrue(keep.waitForExistence(timeout: 5))
         keep.tap()
@@ -1187,8 +1194,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(yuna.waitForExistence(timeout: 5))
         app.buttons["Have It: Yuna"].tap()
         XCTAssertTrue(button(beginning: "Yuna, Have").waitForExistence(timeout: 3))
-        app.buttons["Collection Options"].tap()
-        app.buttons["Delete Collection"].tap()
+        choose(app.buttons["Delete Collection"], from: app.buttons["Collection Options"])
         XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
         XCTAssertTrue(card.waitForNonExistence(timeout: 5))
         app.buttons["undoDelete"].tap()
@@ -1208,8 +1214,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(yuna.waitForExistence(timeout: 5), "and isn't ticked by it")
 
         // Everything at once, and back again.
-        app.buttons["Collection Options"].tap()
-        button(beginning: "Mark All as").tap()
+        choose(button(beginning: "Mark All as"), from: app.buttons["Collection Options"])
         XCTAssertTrue(button(beginning: "Yuna, Have").waitForExistence(timeout: 3))
         app.buttons["undoDelete"].tap()
         XCTAssertTrue(yuna.waitForExistence(timeout: 3))
@@ -1230,8 +1235,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(plan.waitForExistence(timeout: 3))
         sleep(1)
         snapshot("70-catch-up")
-        plan.tap()
-        button(beginning: "Tomorrow Evening").tap()
+        choose(button(beginning: "Tomorrow Evening"), from: plan)
         XCTAssertTrue(app.navigationBars["2 of 4"].waitForExistence(timeout: 3))
         app.buttons["catchUpLetGo"].tap()
         XCTAssertTrue(app.navigationBars["3 of 4"].waitForExistence(timeout: 3))
@@ -1326,8 +1330,7 @@ final class ShareMeUITests: XCTestCase {
         openCard("Trip:")
         let plan = app.buttons["planItem"]
         revealInItem(plan)
-        plan.tap()
-        button(beginning: "Tomorrow Evening").tap()
+        choose(button(beginning: "Tomorrow Evening"), from: plan)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
         XCTAssertFalse(question.waitForExistence(timeout: 4), "asked once is enough")
@@ -1384,15 +1387,13 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Open Route"].exists)
         let plan = app.buttons["planItem"]
         revealInItem(plan)
-        plan.tap()
-        button(beginning: "Tomorrow Evening").tap()
+        choose(button(beginning: "Tomorrow Evening"), from: plan)
         let planned = expectation(for: NSPredicate(format: "label BEGINSWITH 'Planned for'"), evaluatedWith: plan)
         wait(for: [planned], timeout: 3)
         snapshot("72-planned")
 
         // Any other time, from the days side by side.
-        plan.tap()
-        button(beginning: "Pick a Time").tap()
+        choose(button(beginning: "Pick a Time"), from: plan)
         let day = app.buttons["planDay3"]
         XCTAssertTrue(day.waitForExistence(timeout: 3))
         day.tap()
@@ -1446,13 +1447,11 @@ final class ShareMeUITests: XCTestCase {
         snapshot("80-suggestion")
 
         let options = app.buttons["suggestionOptions"]
-        options.tap()
-        app.buttons["Why This Suggestion?"].tap()
+        choose(app.buttons["Why This Suggestion?"], from: options)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'mention orzo and parmesan'")).firstMatch.waitForExistence(timeout: 3))
         snapshot("81-why-this")
         app.buttons["OK"].tap()
-        options.tap()
-        app.buttons["Hide This"].tap()
+        choose(app.buttons["Hide This"], from: options)
         XCTAssertTrue(ad.waitForNonExistence(timeout: 3))
     }
 
@@ -1565,8 +1564,7 @@ final class ShareMeUITests: XCTestCase {
         snapshot("90-recipe-empty")
         // There's nothing to cook yet, so planning is out of the way, in the menu.
         XCTAssertFalse(app.buttons["planItem"].exists)
-        app.buttons["More"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Plan It"].waitForExistence(timeout: 3))
+        open(app.buttons["More"].firstMatch, showing: app.buttons["Plan It"])
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.95)).tap()
         XCTAssertTrue(app.buttons["Plan It"].waitForNonExistence(timeout: 3))
 
@@ -1594,14 +1592,12 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(chicken.waitForExistence(timeout: 5), "an ingredient needs no amount")
 
         // Reading the post again leaves it alone.
-        app.buttons["More"].firstMatch.tap()
-        app.buttons["Read Again"].tap()
+        choose(app.buttons["Read Again"], from: app.buttons["More"].firstMatch)
         sleep(3)
         XCTAssertTrue(chicken.exists)
 
         // Cancel asks first, and changes nothing.
-        app.buttons["More"].firstMatch.tap()
-        app.buttons["Edit Recipe"].tap()
+        choose(app.buttons["Edit Recipe"], from: app.buttons["More"].firstMatch)
         XCTAssertTrue(ingredients.waitForExistence(timeout: 5))
         ingredients.tap()
         ingredients.typeText("zz")
@@ -1620,8 +1616,7 @@ final class ShareMeUITests: XCTestCase {
         openRecipeWithNothingRead()
         XCTAssertTrue(app.staticTexts["Ingredients"].exists)
         for identifier in ["pasteRecipe", "chooseRecipeScreenshot", "typeRecipe"] { XCTAssertFalse(app.buttons[identifier].exists, identifier) }
-        app.buttons["More"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Read Again"].waitForExistence(timeout: 3))
+        open(app.buttons["More"].firstMatch, showing: app.buttons["Read Again"])
         XCTAssertFalse(app.buttons["Edit Recipe"].exists)
     }
 
@@ -1970,9 +1965,8 @@ final class ShareMeUITests: XCTestCase {
                 XCTAssertTrue(app.textFields["placeField"].waitForExistence(timeout: 5))
                 shoot("67-where-is-this-one")
                 app.buttons["Cancel"].tap()
-                app.buttons["Collection Options"].tap()
-                button(beginning: "Show As").tap()
-                app.buttons["List"].tap()
+                choose(button(beginning: "Show As"), from: app.buttons["Collection Options"])
+                choose(app.buttons["List"], from: button(beginning: "Show As"))
                 shoot("68-list")
             }
             app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -2010,9 +2004,8 @@ final class ShareMeUITests: XCTestCase {
         bridge.tap()
         XCTAssertTrue(app.switches["sharedDone"].waitForExistence(timeout: 5))
         shoot("73-shared-save")
-        app.buttons["More"].firstMatch.tap()
         let report = app.buttons["Report…"]
-        XCTAssertTrue(report.waitForExistence(timeout: 3))
+        open(app.buttons["More"].firstMatch, showing: report)
         report.tap()
         XCTAssertTrue(app.buttons["writeReport"].waitForExistence(timeout: 5))
         shoot("106-report-save")
@@ -2034,8 +2027,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["addToSharedNow"].waitForExistence(timeout: 5))
         shoot("107-look-before-adding")
         app.buttons["Cancel"].tap()
-        app.buttons["Collection Options"].tap()
-        app.buttons["People"].tap()
+        choose(app.buttons["People"], from: app.buttons["Collection Options"])
         XCTAssertTrue(app.buttons["leaveShared"].waitForExistence(timeout: 5))
         shoot("76-people")
         app.buttons["Report Cara"].tap()
@@ -2068,8 +2060,7 @@ final class ShareMeUITests: XCTestCase {
         reveal(mine)
         mine.tap()
         XCTAssertTrue(app.buttons["Collection Options"].waitForExistence(timeout: 5))
-        app.buttons["Collection Options"].tap()
-        app.buttons["Share With Others"].tap()
+        choose(app.buttons["Share With Others"], from: app.buttons["Collection Options"])
         XCTAssertTrue(app.buttons["shareAndInvite"].waitForExistence(timeout: 5))
         shoot("81-share")
         let all = app.buttons["seeAllOffered"]
@@ -2141,8 +2132,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["invite"].exists)
         XCTAssertTrue(app.buttons["saveCopy"].exists)
         shoot("104-paused")
-        app.buttons["Collection Options"].tap()
-        XCTAssertTrue(app.buttons["Stop Sharing"].waitForExistence(timeout: 3))
+        open(app.buttons["Collection Options"], showing: app.buttons["Stop Sharing"])
         app.buttons["People"].tap()
         XCTAssertTrue(app.buttons["leaveShared"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Remove Cara"].exists)
@@ -2157,8 +2147,7 @@ final class ShareMeUITests: XCTestCase {
             revealInItem(notice)
             shoot("\(87 + index)-state-\(state)")
             guard ["stranger", "lateStranger"].contains(state) else { continue }
-            app.buttons["Collection Options"].tap()
-            app.buttons["People"].tap()
+            choose(app.buttons["People"], from: app.buttons["Collection Options"])
             XCTAssertTrue(app.buttons["leaveShared"].waitForExistence(timeout: 5))
             // Whoever just joined gets a day to say who they are.
             XCTAssertEqual(app.buttons["Remove someone new"].exists, state == "lateStranger")
@@ -2200,12 +2189,10 @@ final class ShareMeUITests: XCTestCase {
         start("-seedSampleData", "-clock", "17:04")
         XCTAssertTrue(app.staticTexts["picksHeadline"].waitForExistence(timeout: 5))
         openCard("Trip:")
-        app.buttons["planItem"].tap()
-        button(beginning: "Tomorrow Evening").tap()
+        choose(button(beginning: "Tomorrow Evening"), from: app.buttons["planItem"])
         _ = revealDone()
         shoot("32-trip-planned")
-        app.buttons["planItem"].tap()
-        button(beginning: "Pick a Time").tap()
+        choose(button(beginning: "Pick a Time"), from: app.buttons["planItem"])
         XCTAssertTrue(app.buttons["confirmPlan"].waitForExistence(timeout: 3))
         shoot("33-pick-a-time")
         app.buttons["Cancel"].tap()
