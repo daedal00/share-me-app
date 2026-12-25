@@ -10,7 +10,36 @@ extension SearchIndex {
         let subject = Self.subject(of: name)
         guard !subject.isEmpty else { return [] }
         let found = ranked(subject, among: among, now: now, calendar: calendar)
-        return found.isWeak ? [] : Array(found.sure.prefix(Self.mostOffered))
+        guard !found.isWeak else { return [] }
+        let says = Self.saying(subject)
+        return Array(found.sure.lazy.filter { document($0).map { !Self.isPrivate($0) && says($0) } ?? false }.prefix(Self.mostOffered))
+    }
+
+    private static func isPrivate(_ save: SearchDocument) -> Bool {
+        PrivateSubjects.isIn(Words(([save.title, save.caption, save.note, save.picture.text] + save.collections).joined(separator: "\n")), category: save.category)
+    }
+
+    /// Whether a save has every word itself: the word, a form of it, or the same thing said otherwise. What search finds
+    /// by what's merely close, a kind of it or a piece of a word isn't enough to offer it.
+    private static func saying(_ subject: String) -> (SearchDocument) -> Bool {
+        let concepts = SearchConcepts.sameThing
+        let asked = SearchWords.split(subject).filter { !SearchWords.empty.contains($0) }.flatMap { concepts.halves(of: $0) ?? [$0] }
+        let stems = asked.map(SearchWords.stem)
+        let things = concepts.meanings(of: asked, stems: stems)
+        return { save in
+            var saidStems: Set<String> = [], saidThings: Set<Int> = []
+            for field in fields(of: save) where !field.text.isEmpty {
+                let words = SearchWords.split(String(field.text.prefix(8_000))), stemmed = words.map(SearchWords.stem)
+                // "Sun screen" for sunscreen.
+                saidStems.formUnion(stemmed + zip(words, words.dropFirst()).map { SearchWords.stem($0 + $1) })
+                saidThings.formUnion(concepts.meanings(of: words, stems: stemmed).joined())
+            }
+            return asked.indices.allSatisfy { index in
+                saidStems.contains(stems[index]) || !saidThings.isDisjoint(with: things[index])
+                    // And the other way around.
+                    || [index - 1, index + 1].contains { asked.indices.contains($0) && saidStems.contains(SearchWords.stem(asked[min($0, index)] + asked[max($0, index)])) }
+            }
+        }
     }
 
     /// The name without when it's for and what's meant to be done with it: "Lisbon in June" is about Lisbon.

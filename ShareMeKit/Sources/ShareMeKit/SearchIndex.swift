@@ -99,7 +99,7 @@ public struct SearchIndex: Sendable {
         var source = Source.words
     }
     /// How much a match says about one save among many. "Food" and "red" are in hundreds of pictures, but "red nails" isn't.
-    private enum Source: Int, Comparable {
+    enum Source: Int, Comparable {
         case kind, picture, words
         static func < (one: Source, other: Source) -> Bool { one.rawValue < other.rawValue }
     }
@@ -130,6 +130,8 @@ public struct SearchIndex: Sendable {
     public init(_ documents: [SearchDocument]) { update(documents) }
 
     public var count: Int { slotOf.count }
+
+    func document(_ id: UUID) -> SearchDocument? { known[id] }
 
     /// What search takes the save to cost.
     static func price(of document: SearchDocument) -> Price? { document.cost.flatMap(Price.init) }
@@ -201,7 +203,7 @@ public struct SearchIndex: Sendable {
         }
     }
 
-    private static func fields(of document: SearchDocument) -> [(text: String, weight: Float, source: Source)] {
+    static func fields(of document: SearchDocument) -> [(text: String, weight: Float, source: Source)] {
         [(document.title, document.isUnnamed ? 0.5 : 1, document.isUnnamed ? .kind : .words), (document.note, 0.95, .words), (document.author, 0.85, .words),
          (document.caption, 0.65, .words), (document.picture.things.joined(separator: " . ").replacingOccurrences(of: "_", with: " "), 0.65, .picture),
          (document.picture.colors.joined(separator: " . "), 0.6, .picture), (document.picture.text, 0.6, .words), (document.facts, 0.6, .words),
@@ -240,7 +242,7 @@ public struct SearchIndex: Sendable {
         return (found.ids, found.isWeak)
     }
 
-    /// A sure match has every word, none of them by a guess, and does nearly as well as the best.
+    /// A sure match has every word and does nearly as well as the best.
     private static let sure: Float = 0.75
 
     /// What `find` gives, and which of those are sure, in the same order.
@@ -270,11 +272,10 @@ public struct SearchIndex: Sendable {
         }
 
         var scores = [Float](repeating: 0, count: slots.count), total: Float = 0
-        var hasAll = isWanted, isPlain = isWanted, allPlain = isWanted, telling = [Int](repeating: 0, count: slots.count)
+        var hasAll = isWanted, isPlain = isWanted, telling = [Int](repeating: 0, count: slots.count)
         let size = Float(isWanted.reduce(0) { $0 + ($1 ? 1 : 0) })
         for (best, isThere, source, plainly) in matches(for: Array(asked.prefix(12))) {
             if asked.count == 1 { isPlain = plainly }
-            for slot in allPlain.indices where !plainly[slot] { allPlain[slot] = false }
             for slot in telling.indices { telling[slot] += source[slot].rawValue }
             for slot in hasAll.indices where !isThere[slot] { hasAll[slot] = false }
             // How many it's in says how much it means. One nobody has can't tell saves apart.
@@ -328,7 +329,7 @@ public struct SearchIndex: Sendable {
             }.map(\.element)
         }
         let ids = ranked.map { slots[$0].id }
-        let sure = ranked.filter { hasAll[$0] && allPlain[$0] && scores[$0] >= best * Self.sure }.map { slots[$0].id }
+        let sure = ranked.filter { hasAll[$0] && scores[$0] >= best * Self.sure }.map { slots[$0].id }
         return (ids, !shown.contains { hasAll[$0] && isPlain[$0] }, sure)
     }
 

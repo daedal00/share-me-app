@@ -4,6 +4,9 @@ import Foundation
 /// phone sees a couch in, and 카페 a café in Brooklyn. Nobody who speaks Spanish or Korean from birth has checked it.
 struct SearchConcepts {
     static let shared = SearchConcepts()
+    /// Only what's the same thing: a translation, a spelling or a form of one word. In a line, ";" ends one thing and
+    /// starts another that search takes for it, but that isn't it: ramen isn't every noodle.
+    static let sameThing = SearchConcepts(apart: true)
 
     /// By the stem of a term's first word.
     private var phrases: [String: [(stems: [String], id: Int)]] = [:]
@@ -15,10 +18,11 @@ struct SearchConcepts {
     /// "Clothes" for a dress.
     private var broader: [Int: [Int]] = [:]
 
-    private init() {
+    private init(apart: Bool = false) {
+        let same = apart ? Self.same.flatMap { $0.split(separator: ";").map(String.init) } : Self.same
         var numbers: [String: Int] = [:]
-        for (number, line) in (Self.same + Self.groups.map(\.names)).enumerated() {
-            for term in line.split(separator: ",").map({ TextTools.trimmed(String($0)) }) {
+        for (number, line) in (same + Self.groups.map(\.names)).enumerated() {
+            for term in line.split(whereSeparator: { $0 == "," || $0 == ";" }).map({ TextTools.trimmed(String($0)) }) {
                 if numbers[term] == nil { numbers[term] = number }
                 let words = SearchWords.split(term)
                 guard let first = words.first else { continue }
@@ -31,7 +35,7 @@ struct SearchConcepts {
                 phrases[stems[0], default: []].append((stems, number))
             }
         }
-        var next = Self.same.count + Self.groups.count
+        var next = same.count + Self.groups.count
         for (offset, group) in Self.groups.enumerated() {
             for member in group.members.split(separator: ",") {
                 for name in member.split(separator: "/").map({ TextTools.trimmed(String($0)) }) {
@@ -39,10 +43,11 @@ struct SearchConcepts {
                     let letters = SearchWords.letters(name)
                     spelled.append((letters, SearchWords.mask(letters), next))
                 }
-                broader[next] = [Self.same.count + offset]
+                broader[next] = [same.count + offset]
                 next += 1
             }
         }
+        guard !apart else { return }
         for (wide, narrow) in Self.kinds {
             guard let wide = numbers[wide] else { continue }
             for name in narrow.split(separator: ",").map({ TextTools.trimmed(String($0)) }) { if let id = numbers[name] { broader[id, default: []].append(wide) } }
@@ -117,25 +122,25 @@ struct SearchConcepts {
         return ids
     }
 
-    /// One line for each thing. The first word is its name.
+    /// One line for what search takes for one thing. The first word is its name.
     private static let same = """
-    green, verde, 초록, 초록색, 그린, 녹색, olive, sage, emerald
-    red, rojo, roja, 빨강, 빨간, 빨간색, 레드, crimson, burgundy, 버건디
-    blue, azul, turquoise, teal, turquesa, 청록색, 파랑, 파란, 파란색, 블루, navy, 남색
-    yellow, amarillo, amarilla, 노랑, 노란, 노란색, 옐로우, mustard
-    orange, naranja, 주황, 주황색, 오렌지, terracotta
-    purple, morado, morada, violeta, lila, violet, lilac, lavender, 보라, 보라색, 퍼플
-    pink, rosa, rosado, 분홍, 분홍색, 핑크, fuchsia
-    brown, marrón, castaño, 갈색, 브라운, chestnut, chocolate brown
+    green, verde, 초록, 초록색, 그린, 녹색; olive; sage; emerald
+    red, rojo, roja, 빨강, 빨간, 빨간색, 레드; crimson; burgundy, 버건디
+    blue, azul, 파랑, 파란, 파란색, 블루; turquoise, teal, turquesa, 청록색; navy, 남색
+    yellow, amarillo, amarilla, 노랑, 노란, 노란색, 옐로우; mustard
+    orange, naranja, 주황, 주황색, 오렌지; terracotta
+    purple, morado, morada, 보라, 보라색, 퍼플; violeta, violet; lila, lilac; lavender
+    pink, rosa, rosado, 분홍, 분홍색, 핑크; fuchsia
+    brown, marrón, castaño, 갈색, 브라운; chestnut; chocolate brown
     black, negro, negra, 검정, 검은, 검은색, 블랙
-    white, blanco, blanca, 하양, 흰색, 하얀, 화이트, ivory
+    white, blanco, blanca, 하양, 흰색, 하얀, 화이트; ivory
     gray, grey, gris, 회색, 그레이
-    beige, cream colored, nude, tan, 베이지, 누드톤
+    beige, 베이지; cream colored; nude, 누드톤; tan
     gold, golden, dorado, 골드, 금색
-    silver, chrome, plateado, 실버, 은색
+    silver, plateado, 실버, 은색; chrome
 
-    nail, fingernail, manicure, nail polish, uña, manicura, 네일, 손톱, 매니큐어
-    hair, haircut, hairstyle, pelo, cabello, peinado, 머리, 헤어, 헤어스타일
+    nail, fingernail, uña, 손톱, 네일, manicure, manicura; nail polish, 매니큐어
+    hair, pelo, cabello, 머리, 헤어; haircut; hairstyle, peinado, 헤어스타일
     bangs, fringe, flequillo, 앞머리
     braid, plait, trenza, 땋은머리
     makeup, maquillaje, 메이크업, 화장
@@ -143,136 +148,136 @@ struct SearchConcepts {
     sunscreen, sunblock, spf, protector solar, 선크림, 자외선차단제
     tattoo, tatuaje, 타투, 문신
 
-    clothes, clothing, outfit, fashion, ropa, moda, 옷, 코디, 패션, 데일리룩
-    dress, gown, vestido, 원피스, 드레스
+    clothes, clothing, ropa, 옷; outfit, 코디, 데일리룩; fashion, moda, 패션
+    dress, vestido, 원피스, 드레스; gown
     skirt, falda, 치마, 스커트
-    trousers, pants, pantalones, pantalón, 바지, 팬츠, 슬랙스
-    jeans, denim, vaqueros, 청바지, 데님
+    trousers, pants, pantalones, pantalón, 바지, 팬츠; 슬랙스
+    jeans, vaqueros, 청바지; denim, 데님
     coat, abrigo, 코트
-    jacket, blazer, chaqueta, 자켓, 재킷, 블레이저
-    sweater, jumper, cardigan, knitwear, jersey, suéter, 니트, 스웨터, 가디건
-    shirt, blouse, camisa, blusa, 셔츠, 블라우스
+    jacket, chaqueta, 자켓, 재킷; blazer, 블레이저
+    sweater, jumper, suéter, 스웨터; cardigan, 가디건; knitwear, 니트; jersey
+    shirt, camisa, 셔츠; blouse, blusa, 블라우스
     t-shirt, tee, tshirt, camiseta, 티셔츠
-    shoes, footwear, zapatos, calzado, 신발, 구두
+    shoes, zapatos, 신발; footwear, calzado; 구두
     sneakers, trainers, zapatillas, 운동화, 스니커즈
     boots, botas, 부츠
-    bag, handbag, purse, tote, bolso, 가방
-    suitcase, luggage, carry on, maleta, equipaje, 캐리어
-    hat, beanie, gorro, 모자, 비니
+    bag, bolso, 가방; handbag, purse; tote
+    suitcase, maleta, 캐리어; luggage, equipaje; carry on
+    hat, 모자; beanie, gorro, 비니
     jewelry, jewellery, joyas, 주얼리
     ring, anillo, 반지
     earrings, pendientes, aretes, 귀걸이
-    necklace, collar de perlas, 목걸이
+    necklace, 목걸이; collar de perlas
 
-    home, house, casa, hogar, 집
-    apartment, flat, piso, apartamento, departamento, 아파트, 원룸
+    home, hogar; house, casa; 집
+    apartment, flat, piso, apartamento, departamento, 아파트; 원룸
     room, habitación, cuarto, 방
     bedroom, dormitorio, 침실
     living room, lounge, salón, sala de estar, 거실
     kitchen, cocina, 주방, 부엌
     bathroom, baño, 욕실, 화장실
-    balcony, balcón, terrace, terraza, 발코니, 테라스
-    garden, yard, jardín, 정원
-    decor, interior design, decoración, 인테리어, 꾸미기
+    balcony, balcón, 발코니; terrace, terraza, 테라스
+    garden, jardín, 정원; yard
+    decor, decoración, 꾸미기; interior design, 인테리어
     furniture, muebles, 가구
     sofa, couch, sofá, 소파
     table, mesa, 테이블, 식탁
     desk, escritorio, 책상
     chair, silla, 의자
     bed, cama, 침대
-    lamp, light, lighting, lámpara, luz, 조명, 램프, 스탠드
-    rug, carpet, alfombra, 러그, 카펫
+    lamp, lámpara, 램프, 스탠드; light, lighting, luz, 조명
+    rug, 러그; carpet, alfombra, 카펫
     shelf, shelves, estante, estantería, 선반
     curtains, cortinas, 커튼
     mirror, espejo, 거울
 
-    food, comida, 음식, 먹을거
-    eat, eating, meal, lunch, comer, almuerzo, 점심
-    cook, cooking, cocinar, 요리, bake, baked, baking
+    food, comida, 음식; 먹을거
+    eat, eating, comer; meal; lunch, almuerzo, 점심
+    cook, cooking, cocinar, 요리; bake, baked, baking
     recipe, receta, 레시피, 만드는 법
     breakfast, desayuno, 아침식사
     dinner, cena, 저녁메뉴
     dessert, postre, 디저트
     cake, tarta, pastel, 케이크
     cookie, biscuit, galleta, 쿠키
-    bread, pan de molde, sourdough, 빵
+    bread, 빵; pan de molde; sourdough
     pasta, spaghetti, 파스타
-    noodles, ramen, fideos, 국수, 면요리, 라면
+    noodles, fideos, 국수, 면요리; ramen, 라면
     rice, arroz, 밥
     chicken, pollo, 닭고기, 치킨
     beef, carne de res, ternera, 소고기
-    fish, salmon, pescado, salmón, 생선, 연어
+    fish, pescado, 생선; salmon, salmón, 연어
     egg, huevo, 계란, 달걀
     potato, patata, papa, 감자
     lemon, limón, 레몬
     chocolate, 초콜릿
     cheese, queso, 치즈
-    soup, sopa, stew, guiso, 국물, 수프, 찌개
+    soup, sopa, 수프; stew, guiso, 찌개; 국물
     salad, ensalada, 샐러드
     kimchi, 김치
-    coffee, espresso, latte, 커피, 라떼, 원두
-    tea, matcha, 말차, 녹차
+    coffee, 커피; espresso; latte, 라떼; 원두
+    tea, 녹차; matcha, 말차
     wine, vino, 와인
     cocktail, cóctel, 칵테일
 
-    restaurant, eatery, bistro, restaurante, 식당, 레스토랑, 맛집
+    restaurant, restaurante, 식당, 레스토랑; eatery; bistro; 맛집
     cafe, café, coffee shop, coffee place, cafetería, 카페
-    bar, pub, cocktail bar, tapas, 술집
+    bar, pub, 술집; cocktail bar; tapas
     bakery, panadería, pastelería, 빵집, 베이커리
     pizza, pizzeria, pizzería, 피자
-    shop, store, boutique, tienda, 가게, 매장, 상점, 소품샵, 편집샵
-    buy, buying, comprar, 쇼핑, 구매
-    sale, on sale, discount, deal, clearance, add to cart, add to bag, rebaja, descuento, 세일, 할인
-    market, flea market, mercado, mercadillo, 시장
-    vintage, second hand, secondhand, thrift, thrifted, segunda mano, 빈티지, 중고
-    hotel, hostel, cabin, airbnb, cabaña, 호텔, 숙소, 펜션
-    museum, museo, gallery, 박물관, 미술관
+    shop, store, tienda, 가게, 매장, 상점; boutique, 편집샵; 소품샵
+    buy, buying, comprar, 구매; 쇼핑
+    sale, on sale, rebaja, 세일; discount, descuento, 할인; deal; clearance; add to cart, add to bag
+    market, mercado, 시장; flea market, mercadillo
+    vintage, 빈티지; second hand, secondhand, thrift, thrifted, segunda mano, 중고
+    hotel, 호텔; hostel; cabin, cabaña; airbnb; 숙소; 펜션
+    museum, museo, 박물관; gallery; 미술관
     park, parque, 공원
-    salon, hair salon, hair studio, barber, barbershop, peluquería, 미용실, 헤어샵
+    salon; hair salon, hair studio, peluquería, 미용실, 헤어샵; barber, barbershop
     gym, gimnasio, 헬스장
 
-    trip, travel, vacation, holiday, itinerary, viaje, ruta, vacaciones, 여행, 여행코스
-    road trip, roadtrip, driving, en coche, 드라이브, 렌터카
-    packing, pack, hacer la maleta, 짐싸기, 준비물
+    trip, travel, viaje, 여행; vacation, holiday, vacaciones; itinerary, ruta, 여행코스
+    road trip, roadtrip; driving, en coche, 드라이브; 렌터카
+    packing, pack, hacer la maleta, 짐싸기; 준비물
     beach, playa, 해변, 바닷가
-    sea, ocean, mar, 바다
-    mountain, montaña, 산, 등산
+    sea, mar, 바다; ocean
+    mountain, montaña, 산; 등산
     lake, lago, 호수
     river, río, 강
-    forest, woods, bosque, 숲
+    forest, bosque, 숲; woods
     snow, snowy, nieve, 눈
     city, ciudad, 도시
     temple, templo, 사찰, 절
 
-    book, novel, libro, novela, 책, 소설, 도서
+    book, libro, 책, 도서; novel, novela, 소설
     movie, film, película, 영화
-    series, tv show, k-drama, serie de televisión, 드라마
-    music, song, música, canción, 음악, 노래
+    series, tv show, serie de televisión; k-drama; 드라마
+    music, música, 음악; song, canción, 노래
     concert, concierto, 콘서트
-    photocard, photo card, photocards, fotocard, 포토카드, 포카, playing card
+    photocard, photo card, photocards, fotocard, 포토카드, 포카; playing card
     lightstick, light stick, 응원봉
     album, álbum, 앨범
     game, juego, 게임
-    photo, picture, photography, foto, 사진
+    photo, picture, foto, 사진; photography
 
-    plant, houseplant, planta, 식물, 화분, 다육이
-    succulent, cactus, suculenta, cactus, 다육이, 선인장
-    flower, flor, bouquet, ramo, 꽃, 꽃다발
+    plant, planta, 식물; houseplant; 화분; 다육이
+    succulent, suculenta, 다육이; cactus, cactus, 선인장
+    flower, flor, 꽃; bouquet, ramo, 꽃다발
     tomato, tomate, 토마토
-    dog, puppy, perro, cachorro, 강아지, 개
-    bug, insect, pest, gnat, mosquito, insecto, 벌레
-    cat, kitten, gato, gatito, 고양이
+    dog, perro, 강아지, 개; puppy, cachorro
+    bug, insect, insecto, 벌레; pest; gnat; mosquito
+    cat, gato, 고양이; kitten, gatito
     bird, pájaro, 새
 
-    workout, exercise, fitness, training, ejercicio, entrenamiento, rutina, 운동, 홈트
-    running, jogging, correr, 러닝, 달리기
-    yoga, stretch, stretching, estiramiento, 요가, 스트레칭
-    dumbbell, weights, mancuerna, 덤벨
-    legs, leg day, lower body, piernas, 하체
-    climbing, bouldering, escalada, 클라이밍, 볼더링
-    bike, bicycle, cycling, bici, bicicleta, 자전거
+    workout, exercise, ejercicio, 운동; fitness; training, entrenamiento; rutina; 홈트
+    running, correr, 러닝, 달리기; jogging
+    yoga, 요가; stretch, stretching, estiramiento, 스트레칭
+    dumbbell, mancuerna, 덤벨; weights
+    legs, piernas, 하체; leg day; lower body
+    climbing, escalada, 클라이밍; bouldering, 볼더링
+    bike, bicycle, bici, bicicleta, 자전거; cycling
 
-    wedding, bride, bridal, boda, novia, 웨딩, 결혼식
+    wedding, boda, 웨딩, 결혼식; bride, novia; bridal
     birthday, cumpleaños, 생일
     party, fiesta, 파티
     christmas, xmas, navidad, 크리스마스
@@ -281,19 +286,19 @@ struct SearchConcepts {
     summer, verano, 여름
     autumn, fall, otoño, 가을
     winter, invierno, 겨울
-    small, tiny, little, pequeño, pequeña, chico, 작은, 좁은
-    cheap, budget, affordable, barato, 저렴한, 가성비
-    easy, simple, quick, fácil, 쉬운, 간단한, 초간단
+    small, tiny, little, pequeño, pequeña, chico, 작은; 좁은
+    cheap, barato, 저렴한; budget; affordable; 가성비
+    easy, fácil, 쉬운; simple, 간단한, 초간단; quick
     beginner, beginners, principiante, 초보, 입문
     clean, cleaning, limpiar, limpieza, 청소
-    organize, organizing, storage, tidy, ordenar, organizar, 정리, 수납
+    organize, organizing, ordenar, organizar, 정리; storage, 수납; tidy
     trade, trading, swap, intercambio, 교환
-    kids, children, toddler, niños, 아이들, 육아
+    kids, children, niños, 아이들; toddler; 육아
     phone, móvil, celular, 휴대폰, 핸드폰
     computer, laptop, portátil, ordenador, 노트북, 컴퓨터
-    headphones, earphones, earbuds, auriculares, 헤드폰, 이어폰
-    bottle, botella, 물병, 텀블러
-    cup, mug, taza, 컵, 머그
+    headphones, auriculares, 헤드폰; earphones, earbuds, 이어폰
+    bottle, botella, 물병; 텀블러
+    cup, taza, 컵; mug, 머그
 
     seoul, seúl, 서울
     busan, 부산
@@ -305,7 +310,7 @@ struct SearchConcepts {
     italy, italia, 이탈리아
     france, francia, 프랑스
     london, londres, 런던
-    new york, nyc, nueva york, 뉴욕
+    new york, nueva york, 뉴욕, nyc
     paris, parís, 파리
     lisbon, lisboa, 리스본
     rome, roma, 로마
@@ -317,9 +322,9 @@ struct SearchConcepts {
 
     mom, mum, mother, mamá, madre, 엄마, 어머니
     dad, father, papá, padre, 아빠, 아버지
-    dance, dancing, choreography, choreo, baile, bailar, coreografía, 댄스, 춤, 안무
-    laundry, washer, dryer, washing machine, lavadora, lavandería, 세탁기, 빨래, 건조기
-    taco, taqueria, 타코
+    dance, dancing, baile, bailar, 댄스, 춤; choreography, choreo, coreografía, 안무
+    laundry, lavandería, 빨래; washer, washing machine, lavadora, 세탁기; dryer, 건조기
+    taco, 타코; taqueria
     hanbok, 한복
 
     january, jan, enero, 1월

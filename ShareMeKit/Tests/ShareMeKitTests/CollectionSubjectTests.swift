@@ -61,6 +61,30 @@ final class CollectionSubjectTests: XCTestCase {
         for name in ["Pregnancy", "My debt payoff", "교회"] { XCTAssertEqual(index.belonging(to: name), [], name) }
     }
 
+    /// The word list lets search find light for "lamp". That's not sure enough to offer it.
+    func testOnlyTheNamesOwnWordOrTheSameThingCounts() {
+        let cases: [(name: String, same: [String], other: [String])] = [
+            ("Lamps", ["Mushroom lamp", "Lámpara de noche", "램프 추천"], ["Light stick decor", "Low light plants"]),
+            ("Ramen places", ["Ramen Nagi", "라면 맛집"], ["Garlic shrimp pasta", "Gochujang butter noodles"]),
+            ("Noodles", ["Noodle bar", "국수"], ["Garlic shrimp pasta", "Ramen Nagi"]),
+            ("Budgeting", ["Our budget"], ["가성비 좋아요"]),
+            ("Baking", ["Baked feta", "Bake this"], ["How to cook steak"]),
+            ("Nails", ["네일 모음", "네일아트", "Manicura navideña"], []),
+            ("Sofa shopping", ["Linen couch shopping"], []),
+        ]
+        for (name, same, other) in cases {
+            let saves = (same + other).map { SearchDocument(id: UUID(), category: .idea, title: $0) }
+            let offered = Set(SearchIndex(saves).belonging(to: name))
+            for save in saves.prefix(same.count) { XCTAssertTrue(offered.contains(save.id), "\(name): \(save.title)") }
+            for save in saves.dropFirst(same.count) { XCTAssertFalse(offered.contains(save.id), "\(name): \(save.title)") }
+        }
+    }
+
+    func testASaveAboutAPrivateSubjectIsNeverOffered() {
+        let saves = ["Lisbon fertility clinic", "Lisbon tram"].map { SearchDocument(id: UUID(), category: .idea, title: $0) }
+        XCTAssertEqual(SearchIndex(saves).belonging(to: "Lisbon"), [saves[1].id])
+    }
+
     func testAtMostThirtyAndNoneThatAreThereAlready() {
         let saves = (0..<40).map { SearchDocument(id: UUID(), category: .idea, title: "Lisbon \($0)") }
         let index = SearchIndex(saves)
