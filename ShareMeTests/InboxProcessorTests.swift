@@ -561,6 +561,27 @@ final class InboxProcessorTests: XCTestCase {
         await ImageStore.shared.remove(item.id)
     }
 
+    /// Looking for a repeat must not take longer the more is saved.
+    func testLookingForARepeatFetchesOnlyWhatMatches() async throws {
+        let library = try TestLibrary()
+        let nails = ItemCollection(name: "Nails")
+        library.context.insert(nails)
+        let kept = [(640, 400), (400, 640)].map { Sample.photo(width: $0.0, height: $0.1) }
+        for photo in kept { XCTAssertNotNil(library.processor.add(photo, to: nil, into: library.context)) }
+        await library.settle()
+        let before = LibraryWork.soFar.savesFetched
+        let isNewOneKept = await library.processor.isKept(Sample.photo(width: 500, height: 510), in: library.context)
+        XCTAssertFalse(isNewOneKept)
+        XCTAssertEqual(LibraryWork.soFar.savesFetched - before, 0)
+        let isOldOneKept = await library.processor.isKept(kept[0], in: library.context)
+        XCTAssertTrue(isOldOneKept)
+        XCTAssertEqual(LibraryWork.soFar.savesFetched - before, 1, "only the one that matches")
+        // It's in the library, but not in this collection.
+        let isInNails = await library.processor.isKept(kept[0], in: nails)
+        XCTAssertFalse(isInNails)
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
     /// From "+" on Home there's no collection, so what was added before is looked for in the whole library.
     func testSeveralPicturesWithNoCollection() async throws {
         let library = try TestLibrary()

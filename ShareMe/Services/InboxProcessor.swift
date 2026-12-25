@@ -250,19 +250,21 @@ final class InboxProcessor {
 
     /// Whether this picture was added to the collection before. One that's being deleted may be wanted again.
     func isKept(_ picture: Data, in collection: ItemCollection) async -> Bool {
-        await isKept(picture, among: collection.items ?? [])
+        guard let context = collection.modelContext else { return false }
+        return await saves(showing: picture, in: context).contains { $0.collections?.contains { $0.id == collection.id } == true }
     }
 
     /// The same, anywhere in the library.
     func isKept(_ picture: Data, in context: ModelContext) async -> Bool {
-        let own = Item.ownPicture
-        return await isKept(picture, among: (try? context.saves(FetchDescriptor<Item>(predicate: #Predicate { $0.imageURLString == own }))) ?? [])
+        await !saves(showing: picture, in: context).isEmpty
     }
 
-    private func isKept(_ picture: Data, among items: [Item]) async -> Bool {
-        let ids = items.filter { $0.hasOwnPicture && $0.id != UndoableDelete.pendingID }.map(\.id)
+    /// The files are compared first, away from the main thread, and only what matches is fetched: usually nothing.
+    private func saves(showing picture: Data, in context: ModelContext) async -> [Item] {
         let pictures = pictures
-        return await Task.detached { pictures.isKept(picture, among: ids) }.value
+        let ids = await Task.detached { pictures.copies(of: picture) }.value.filter { $0 != UndoableDelete.pendingID }
+        guard !ids.isEmpty else { return [] }
+        return ((try? context.saves(FetchDescriptor<Item>(predicate: #Predicate { ids.contains($0.id) }))) ?? []).filter(\.hasOwnPicture)
     }
 
     private func add(_ entry: InboxEntry, picture: Data?, to collection: ItemCollection?, into context: ModelContext,
