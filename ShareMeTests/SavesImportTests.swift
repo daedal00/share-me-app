@@ -497,6 +497,7 @@ final class SavesImportTests: XCTestCase {
 
     func testCopiesAreRemovedAlsoThoseLeftFromBefore() async throws {
         let leftOver = try handedOver(), file = try handedOver()
+        imports = anHourLater()
         await imports.open([file], in: library.context)
         XCTAssertFalse(exists(file))
         XCTAssertFalse(exists(leftOver))
@@ -519,6 +520,108 @@ final class SavesImportTests: XCTestCase {
         XCTAssertFalse(exists(copy))
         XCTAssertFalse(off.isAsked)
         XCTAssertNil(off.problem)
+    }
+
+    // MARK: A second file
+
+    func testASecondFileHandedOverLaterIsNotDeletedUnread() async throws {
+        let first = try handedOver(postsFile), second = try handedOver(collectionsFile)
+        await imports.receive(first, in: library.context)
+        XCTAssertTrue(exists(second), "it hasn't been handed over yet")
+        await imports.receive(second, in: library.context)
+        assertBothWereRead([first, second])
+    }
+
+    func testASecondFileJoinsTheResultThatIsShowing() async throws {
+        let first = try handedOver(postsFile)
+        await imports.receive(first, in: library.context)
+        let second = try handedOver(collectionsFile)
+        await imports.receive(second, in: library.context)
+        assertBothWereRead([first, second])
+        // Put away, so the next one is on its own.
+        imports.forgetFound()
+        await imports.receive(try handedOver(postsFile), in: library.context)
+        XCTAssertEqual(imports.found?.export.saves.count, 1)
+    }
+
+    func testADamagedSecondFileIsSaidAndTheResultStays() async throws {
+        await imports.receive(try handedOver(postsFile), in: library.context)
+        await imports.receive(try handedOver(#"{"saved_saved_collections":[{"ti"#), in: library.context)
+        XCTAssertEqual(imports.found?.export.saves.count, 1)
+        XCTAssertEqual(imports.found?.export.unreadFiles, 1)
+        XCTAssertNil(imports.problem)
+    }
+
+    // MARK: Old copies and switching off
+
+    /// As if the files that are there now had waited a while.
+    private func anHourLater(isOn: @escaping @MainActor () -> Bool = { true }) -> SavesImport {
+        SavesImport(saver: library.saver, file: file, isOn: isOn, now: { Date.now.addingTimeInterval(3600) })
+    }
+
+    func testOldCopiesGoAtLaunch() throws {
+        for isOn in [true, false] {
+            let copy = try handedOver()
+            _ = SavesImport(saver: library.saver, file: file, isOn: { isOn })
+            XCTAssertTrue(exists(copy), "it may be what opened the app")
+            _ = anHourLater(isOn: { isOn })
+            XCTAssertFalse(exists(copy), "\(isOn)")
+        }
+    }
+
+    private final class Switch { var isOn = true }
+
+    private func switched(_ feature: Switch) -> SavesImport { SavesImport(saver: library.saver, file: file, isOn: { feature.isOn }) }
+
+    func testSwitchedOffWhileWaitingForMoreNothingIsRead() async throws {
+        let feature = Switch(), imports = switched(feature), copy = try handedOver(postsFile), context = library.context
+        let receiving = Task { await imports.receive(copy, in: context) }
+        while !imports.isAsked { await Task.yield() }
+        feature.isOn = false
+        await receiving.value
+        XCTAssertNil(imports.found)
+        XCTAssertFalse(imports.isAsked)
+        XCTAssertFalse(exists(copy))
+    }
+
+    func testSwitchedOffWhileReadingNothingIsOffered() async throws {
+        let feature = Switch(), imports = switched(feature), context = library.context
+        let copy = try handedOver(postsFile + String(repeating: " ", count: 5_000_000))
+        let reading = Task { await imports.open([copy], in: context) }
+        while !imports.isReading { await Task.yield() }
+        feature.isOn = false
+        await reading.value
+        XCTAssertNil(imports.found)
+        XCTAssertNil(imports.problem)
+        XCTAssertFalse(exists(copy))
+    }
+
+    func testSwitchedOffOnTheWayItStopsAndWhatCameInCanBeUndone() async throws {
+        let feature = Switch(), imports = switched(feature), context = library.context, count = SavesImport.step * 5
+        let running = Task { await imports.start(saves(count), in: context) }
+        while (imports.job?.done ?? 0) < SavesImport.step { try await Task.sleep(for: .milliseconds(2)) }
+        feature.isOn = false
+        await running.value
+        XCTAssertEqual(imports.job?.isFinished, true)
+        XCTAssertLessThan(try library.items().count, count)
+        XCTAssertEqual(try library.items().count, imports.job?.added)
+        XCTAssertFalse(isListed)
+        await imports.undo(in: context)
+        XCTAssertEqual(try library.items().count, 0)
+    }
+
+    func testSwitchedOffItDoesNotStartOrCarryOn() async throws {
+        let feature = Switch(), imports = switched(feature)
+        library.disk.isFull = true
+        await imports.start(saves(5), in: library.context)
+        library.disk.isFull = false
+        feature.isOn = false
+        await imports.resume(in: library.context)
+        XCTAssertEqual(imports.job?.isFinished, true)
+        XCTAssertFalse(isListed)
+        let before = imports.job
+        await imports.start(saves(3), in: library.context)
+        XCTAssertEqual(imports.job, before)
     }
 
     /// The file's times can be a little ahead.

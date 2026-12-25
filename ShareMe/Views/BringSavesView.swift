@@ -99,7 +99,9 @@ struct BringSavesView: View {
         #if DEBUG
         // A test can't get to the Files app.
         if AppConfig.hasArgument("-sampleExport") {
-            imports.show(SampleData.export, in: context)
+            var export = SampleData.export
+            if AppConfig.hasArgument("-sampleUnread") { (export.unreadFiles, export.unreadEntries) = (1, 2) }
+            imports.show(export, in: context)
             return
         }
         #endif
@@ -141,6 +143,7 @@ struct BringSavesView: View {
             }
             Button(action: choose) { OptionLabel(text: "Choose Another File", symbol: "doc") }
                 .buttonStyle(.option)
+                .busy(imports.isReading)
                 .accessibilityIdentifier("chooseExport")
             Button { confirmingUndo = true } label: {
                 OptionLabel(text: imports.isUndoing ? "Undoing…" : "Undo This Import", symbol: "arrow.uturn.backward", leadsOn: false)
@@ -188,6 +191,7 @@ private struct ChooseSaves: View {
                 PageTitle(Self.saves(found.export.saves.count), summary)
                 if hasCollections { choices }
                 VStack(alignment: .leading, spacing: 12) {
+                    ForEach(Self.unread(found.export), id: \.self) { note($0) }
                     if found.export.isCut { note("There’s more in the file than \(AppInfo.name) takes at once. This is the first part.") }
                     if imports.job != nil { note("Once you bring these, the import before can’t be undone any more.") }
                     NotInTheFile()
@@ -238,6 +242,14 @@ private struct ChooseSaves: View {
 
     private static func saves(_ count: Int) -> String { count == 1 ? "1 save" : "\(count) saves" }
 
+    /// What of the chosen files isn't here.
+    private static func unread(_ export: InstagramExport) -> [String] {
+        let files = export.unreadFiles, entries = export.unreadEntries
+        return [files == 0 ? nil : "\(files == 1 ? "1 file" : "\(files) files") couldn’t be read, so some saves or collections may be missing.",
+                entries == 0 ? nil : entries == 1 ? "1 entry couldn’t be read in full." : "\(entries) entries couldn’t be read in full.",
+                export.hasMoreFiles ? "Only the first \(InstagramExport.mostFiles) files were read." : nil].compactMap { $0 }
+    }
+
     private func note(_ text: String) -> some View {
         Text(text).font(.footnote).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
     }
@@ -246,7 +258,7 @@ private struct ChooseSaves: View {
 /// So nobody waits for pictures to appear.
 private struct NotInTheFile: View {
     var body: some View {
-        Text("Instagram’s file has links, dates, account names and captions, but no pictures. A save without a caption starts out as “Reel by @name”. \(AppInfo.name) looks for more when you open one. The file is read on your iPhone. If you let AI read posts, a save’s link and caption can be sent to our server.")
+        Text("Instagram’s file has links, dates, account names and captions, but no pictures. A save without a caption starts out as “Reel by @name”. \(AppInfo.name) looks for more when you open one. The file is read on your iPhone. If you let AI read posts, a save’s link and text can be sent to our server, or to your own if you set one up. Places are looked up with Apple Maps.")
             .font(.footnote)
             .foregroundStyle(Color.inkSecondary)
             .fixedSize(horizontal: false, vertical: true)

@@ -2247,6 +2247,17 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertFalse(text(containing: "without a name").exists)
     }
 
+    func testWhatCouldNotBeReadIsSaidOnThePage() {
+        openBringing("-sampleUnread")
+        scroll(to: app.buttons["chooseExport"])
+        app.buttons["chooseExport"].tap()
+        XCTAssertTrue(app.buttons["bringSaves"].waitForExistence(timeout: 5))
+        let files = text(containing: "1 file couldn’t be read")
+        scroll(to: files)
+        XCTAssertTrue(files.exists)
+        XCTAssertTrue(text(containing: "2 entries couldn’t be read in full").exists)
+    }
+
     func testBringingSavesCanBeHidden() {
         launch("-features", "instagramImport=off")
         XCTAssertTrue(app.staticTexts[Self.emptyTitle].waitForExistence(timeout: 5))
@@ -2265,7 +2276,7 @@ final class ShareMeUITests: XCTestCase {
             sleep(1)
             snapshot("design-\(mode)-\(name)")
         }
-        app.launchArguments = ["-uiTesting", "-showcase", "-sampleExport", "-features", "instagramImport=on"] + arguments
+        app.launchArguments = ["-uiTesting", "-showcase", "-sampleExport", "-sampleUnread", "-features", "instagramImport=on"] + arguments
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
         app.buttons["Settings"].tap()
@@ -2273,10 +2284,16 @@ final class ShareMeUITests: XCTestCase {
         app.buttons["bringSavesRow"].tap()
         XCTAssertTrue(app.staticTexts["notInTheFile"].waitForExistence(timeout: 5))
         shoot("70-bring")
+        scroll(to: app.staticTexts["notInTheFile"])
+        app.swipeUp()
+        shoot("70-bring-end")
         scroll(to: app.buttons["chooseExport"])
         app.buttons["chooseExport"].tap()
         XCTAssertTrue(app.buttons["bringSaves"].waitForExistence(timeout: 5))
         shoot("71-found")
+        scroll(to: text(containing: "1 file couldn’t be read"))
+        app.swipeUp()
+        shoot("71-found-end")
         app.buttons["bringSaves"].tap()
         XCTAssertTrue(app.buttons["nameAFew"].waitForExistence(timeout: 20))
         shoot("72-brought")

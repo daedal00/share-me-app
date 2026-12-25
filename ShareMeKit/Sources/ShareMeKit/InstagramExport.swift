@@ -84,6 +84,26 @@ public struct InstagramExport: Equatable, Sendable {
     public internal(set) var collections: [String] = []
     /// There was more than we take at once.
     public internal(set) var isCut = false
+    /// Files that couldn't be read, and entries that couldn't be read whole.
+    public var unreadFiles = 0, unreadEntries = 0
+    /// More files were chosen than are read at once.
+    public internal(set) var hasMoreFiles = false
+
+
+    /// This and another reading as one, as if their files had been chosen together.
+    public func joined(_ other: InstagramExport) -> InstagramExport {
+        var reader = Reader(self)
+        for name in other.collections { _ = reader.add(collection: name) }
+        for var save in other.saves {
+            save.collections = save.collections.compactMap { reader.add(collection: $0) }
+            reader.add(save)
+        }
+        reader.export.isCut = reader.export.isCut || other.isCut
+        reader.export.hasMoreFiles = hasMoreFiles || other.hasMoreFiles
+        reader.export.unreadFiles += other.unreadFiles
+        reader.export.unreadEntries += other.unreadEntries
+        return reader.export
+    }
 
     public init(saves: [Save] = [], collections: [String] = []) {
         (self.saves, self.collections) = (saves, collections)
@@ -94,6 +114,7 @@ public struct InstagramExport: Equatable, Sendable {
     static let mostHashtags = 30
     static let mostCollections = 500
     static let largestFile = 60_000_000
+    public static let mostFiles = 20
 
     /// Values in one entry of a list. A post with thirty hashtags has about two hundred.
     static let mostValues = 500_000
@@ -101,26 +122,45 @@ public struct InstagramExport: Equatable, Sendable {
 
     // MARK: Files
 
+    /// Some of what was chosen: the files about saves, how many of them couldn't be opened, and whether there were too many.
+    private struct Opened {
+        var parts: [(name: String, data: Data)] = []
+        var unread = 0
+        var hasMore = false
+    }
+
     /// Reads the zip, or files from inside it, together. Throws a `Problem`.
     public static func read(_ files: [URL]) throws -> InstagramExport {
         var found: [(name: String, data: Data)] = [], problem: Problem?, left = largestFile
-        for file in files.prefix(20) {
+        var unread = 0, hasMore = files.count > mostFiles
+        for file in files.prefix(mostFiles) {
             do {
-                let parts = try contents(of: file, limit: left)
-                left -= parts.reduce(0) { $0 + $1.data.count }
-                found += parts
+                let opened = try contents(of: file, limit: left)
+                left -= opened.parts.reduce(0) { $0 + $1.data.count }
+                found += opened.parts
+                unread += opened.unread
+                hasMore = hasMore || opened.hasMore
             } catch Problem.tooLarge {
                 // Part of what was chosen isn't what was meant.
                 throw Problem.tooLarge
-            } catch { problem = problem ?? (error as? Problem ?? .damaged) }
+            } catch {
+                problem = problem ?? (error as? Problem ?? .damaged)
+                // One with no saves in it was read all right.
+                if error as? Problem != .noSaves { unread += 1 }
+            }
         }
-        do { return try read(found) } catch {
+        do {
+            var export = try read(found)
+            export.unreadFiles += unread
+            export.hasMoreFiles = hasMore
+            return export
+        } catch {
             // What's wrong with one file says more than that the others have nothing in them.
             throw problem ?? error
         }
     }
 
-    private static func contents(of file: URL, limit: Int) throws -> [(name: String, data: Data)] {
+    private static func contents(of file: URL, limit: Int) throws -> Opened {
         guard let handle = try? FileHandle(forReadingFrom: file) else { throw Problem.damaged }
         defer { try? handle.close() }
         let start = (try? handle.read(upToCount: 4)) ?? Data()
@@ -130,33 +170,46 @@ public struct InstagramExport: Equatable, Sendable {
         guard let size = try? handle.seekToEnd() else { throw Problem.damaged }
         guard size <= limit else { throw Problem.tooLarge }
         try handle.seek(toOffset: 0)
-        return [(file.lastPathComponent, try handle.readToEnd() ?? Data())]
+        return Opened(parts: [(file.lastPathComponent, try handle.readToEnd() ?? Data())])
     }
 
     /// Only the files about saves. An export can have everything someone ever did in it, and that's none of our business.
-    private static func contents(of zip: ZipReader, limit: Int) throws -> [(name: String, data: Data)] {
+    private static func contents(of zip: ZipReader, limit: Int) throws -> Opened {
         let about = zip.entries.filter { $0.size > 0 && $0.name.lowercased().contains("saved") }
-        let wanted = about.filter { $0.name.lowercased().hasSuffix(".json") }.prefix(20)
+        let wanted = about.filter { $0.name.lowercased().hasSuffix(".json") }
         if wanted.isEmpty {
             throw about.contains { $0.name.lowercased().hasSuffix(".html") } ? Problem.webPage : Problem.noSaves
         }
-        var left = limit
-        return try wanted.map { entry in
-            let data = try zip.contents(of: entry, limit: left)
-            left -= data.count
-            return (entry.name, data)
+        var opened = Opened(hasMore: wanted.count > mostFiles), left = limit, failure: Error?
+        for entry in wanted.prefix(mostFiles) {
+            do {
+                let data = try zip.contents(of: entry, limit: left)
+                left -= data.count
+                opened.parts.append((entry.name, data))
+            } catch ZipReader.Failure.tooLarge {
+                throw ZipReader.Failure.tooLarge
+            } catch {
+                failure = failure ?? error
+                opened.unread += 1
+            }
         }
+        if opened.parts.isEmpty, let failure { throw failure }
+        return opened
     }
 
     static func read(_ files: [(name: String, data: Data)]) throws -> InstagramExport {
-        var reader = Reader(), problem: Problem?
+        var reader = Reader(), problem: Problem?, unread = 0
+        func fail(_ why: Problem) {
+            problem = problem ?? why
+            unread += 1
+        }
         for file in files {
             switch file.data.first(where: { !($0 <= 0x20 || [0xEF, 0xBB, 0xBF].contains($0)) }) {
-            case UInt8(ascii: "<"): problem = problem ?? .webPage
+            case UInt8(ascii: "<"): fail(.webPage)
             case UInt8(ascii: "{"), UInt8(ascii: "["):
                 // Another encoding would look different to `JSONParts`.
                 guard !file.data.contains(0) else {
-                    problem = problem ?? .damaged
+                    fail(.damaged)
                     continue
                 }
                 let known = reader
@@ -164,12 +217,13 @@ public struct InstagramExport: Equatable, Sendable {
                     try reader.read(JSONParts(file.data), isAboutCollections: file.name.lowercased().contains("collection"))
                 } catch {
                     reader = known
-                    problem = problem ?? (error as? Problem ?? .damaged)
+                    fail(error as? Problem ?? .damaged)
                 }
-            default: problem = problem ?? .unknown
+            default: fail(.unknown)
             }
         }
-        guard !reader.export.saves.isEmpty else { throw problem ?? .noSaves }
+        guard !reader.export.saves.isEmpty else { throw problem ?? (reader.export.unreadEntries > 0 ? .damaged : .noSaves) }
+        reader.export.unreadFiles = unread
         return reader.export
     }
 
@@ -225,9 +279,15 @@ public struct InstagramExport: Equatable, Sendable {
 // MARK: - By shape
 
 private struct Reader {
-    var export = InstagramExport()
-    private var places: [String: Int] = [:]
-    private var names: [String: String] = [:]
+    var export: InstagramExport
+    private var places: [String: Int]
+    private var names: [String: String]
+
+    init(_ export: InstagramExport = InstagramExport()) {
+        self.export = export
+        places = Dictionary(export.saves.enumerated().map { ($1.key, $0) }, uniquingKeysWith: { first, _ in first })
+        names = Dictionary(export.collections.map { ($0.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+    }
 
     private static let deepest = 12
     /// Instagram began in October 2010.
@@ -263,22 +323,29 @@ private struct Reader {
             }
             return
         }
-        let entries = try parts.map { part -> (json: JSONParts, entry: Entry) in
-            var entry = Entry()
-            try Self.releasing { Self.look(at: try part.value.object(), key: "", into: &entry, depth: 0) }
-            return (part.value, entry)
+        let entries = try parts.map { part -> (json: JSONParts, entry: Entry, isWhole: Bool) in
+            var entry = Entry(), isWhole = true
+            try Self.releasing {
+                let object = try part.value.object()
+                isWhole = object.isWhole
+                if let json = object.json { Self.look(at: json, key: "", into: &entry, depth: 0) }
+            }
+            return (part.value, entry, isWhole)
         }
         // "Collection" with a name starts one, and what follows is in it. A post that's gone also has a name and no link, but
         // not that title.
         let starts = entries.map(\.entry).filter { !$0.hasLink && $0.words.contains { !$0.isBesideLink } }
         let haveTitle = starts.contains { $0.title != nil }
         var current = collection
-        for (json, entry) in entries {
+        for (json, entry, isWhole) in entries {
             let name = entry.words.filter { !$0.isBesideLink }.min { $0.depth < $1.depth }
+            let holdsPosts = entry.posts.count > 1 || (isAboutCollections && !entry.posts.isEmpty && name.map { $0.depth + 1 < entry.postDepth } == true)
+            // What's in one with posts inside is counted as they're read.
+            if !isWhole, !holdsPosts { export.unreadEntries += 1 }
             if entry.posts.isEmpty {
                 // Inside a collection, other words only describe it.
                 if collection == nil, !entry.hasLink, let name, entry.title != nil || !haveTitle { current = add(collection: name.text) }
-            } else if entry.posts.count > 1 || (isAboutCollections && name.map { $0.depth + 1 < entry.postDepth } == true) {
+            } else if holdsPosts {
                 // A collection with its posts inside.
                 let name = name.flatMap { $0.depth < entry.postDepth ? $0.text : nil } ?? entry.title
                 let inside = collection ?? name.flatMap { add(collection: $0) } ?? current
@@ -404,7 +471,7 @@ private struct Reader {
     }
 
     /// Two that differ only in large and small letters are one, as they are in the library.
-    private mutating func add(collection name: String) -> String? {
+    mutating func add(collection name: String) -> String? {
         if let known = names[name.lowercased()] { return known }
         guard export.collections.count < InstagramExport.mostCollections else {
             export.isCut = true
@@ -421,8 +488,12 @@ private struct Reader {
         let beside = entry.words.first { $0.isBesideLink && Self.handle.matches($0.text) }?.text
         let author = (entry.username ?? entry.account ?? entry.title.flatMap { collection == nil || Self.handle.matches($0) ? $0 : nil } ?? beside)
             .map { $0.hasPrefix("@") ? String($0.dropFirst()) : $0 }.flatMap { $0.isEmpty ? nil : $0 }
-        let save = InstagramExport.Save(url: url, savedAt: entry.date, author: author, collections: collection.map { [$0] } ?? [],
-                                        caption: entry.caption, hashtags: entry.hashtags)
+        add(InstagramExport.Save(url: url, savedAt: entry.date, author: author, collections: collection.map { [$0] } ?? [],
+                                 caption: entry.caption, hashtags: entry.hashtags))
+    }
+
+    /// One that's there already gets what this one knows and it doesn't.
+    mutating func add(_ save: InstagramExport.Save) {
         guard let place = places[save.key] else {
             guard export.saves.count < InstagramExport.mostSaves else {
                 export.isCut = true
@@ -438,7 +509,7 @@ private struct Reader {
         known.author = known.author ?? save.author
         known.caption = known.caption ?? save.caption
         if known.hashtags.isEmpty { known.hashtags = save.hashtags }
-        if let collection, !known.collections.contains(collection) { known.collections.append(collection) }
+        known.collections += save.collections.filter { !known.collections.contains($0) }
         export.saves[place] = known
     }
 }
@@ -560,13 +631,29 @@ private struct JSONParts {
         return end
     }
 
-    /// All of it, with long lists cut short.
-    func object() throws -> Any {
+    /// All of it, with long lists cut short. Not whole when something in it can't be read: a bad byte becomes "\u{FFFD}",
+    /// and anything else is left out, as little of it as can be. Nil if that's everything.
+    func object() throws -> (json: Any?, isWhole: Bool) {
         let text = try brief()
+        if let json = Self.json(text) { return (json, true) }
+        return (salvaged(depth: 0), false)
+    }
+
+    private static func json(_ text: Data) -> Any? {
         // Refuses anything nested hundreds deep, so going through it can't go too far down.
-        guard let json = (try? JSONSerialization.jsonObject(with: text, options: .fragmentsAllowed))
-            ?? (try? JSONSerialization.jsonObject(with: InstagramExport.withoutBrokenCodes(text), options: .fragmentsAllowed)) else { throw InstagramExport.Problem.damaged }
-        return json
+        (try? JSONSerialization.jsonObject(with: text, options: .fragmentsAllowed))
+            ?? (try? JSONSerialization.jsonObject(with: InstagramExport.withoutBrokenCodes(text), options: .fragmentsAllowed))
+    }
+
+    private func salvaged(depth: Int) -> Any? {
+        if let text = try? brief(), let json = Self.json(text) ?? Self.json(Data(String(decoding: text, as: UTF8.self).utf8)) { return json }
+        // No further than an entry is looked at.
+        guard depth < 12, let parts = try? parts(most: Self.longestInside).parts, !parts.isEmpty else { return nil }
+        guard isObject else { return parts.compactMap { $0.value.salvaged(depth: depth + 1) } }
+        return Dictionary(parts.compactMap { part -> (String, Any)? in
+            guard let key = Self.json(Data(part.key.utf8)) as? String, let value = part.value.salvaged(depth: depth + 1) else { return nil }
+            return (key, value)
+        }, uniquingKeysWith: { _, last in last })
     }
 
     private func brief() throws -> Data {

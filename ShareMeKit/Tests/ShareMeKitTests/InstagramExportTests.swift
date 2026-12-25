@@ -327,6 +327,86 @@ final class InstagramExportTests: XCTestCase {
         }
     }
 
+    // MARK: What couldn't be read
+
+    func testADamagedFileBesideAGoodOneIsCounted() throws {
+        let files = [try write(Data(posts(post("C1a")).utf8), "saved_posts.json"), try write(Data(#"{"saved_saved_collections":[{"ti"#.utf8), "saved_collections.json")]
+        XCTAssertEqual(try InstagramExport.read(files).unreadFiles, 1)
+        XCTAssertEqual(try InstagramExport.read(files + [folder.appendingPathComponent("missing.json")]).unreadFiles, 2)
+        XCTAssertEqual(try InstagramExport.read([files[0]]).unreadFiles, 0)
+        // One that was read and has no saves in it is no trouble.
+        XCTAssertEqual(try InstagramExport.read([files[0], write(Data("{}".utf8), "saved_music.json")]).unreadFiles, 0)
+    }
+
+    func testADamagedFileInAZipDoesNotSpoilTheOthers() throws {
+        var data = zip([("saved/saved_posts.json", posts(post("C1a"))), ("saved/saved_collections.json", "{}")])
+        // The second one's place in the directory now points nowhere.
+        data[try XCTUnwrap(data.range(of: Data([0x50, 0x4B, 1, 2]), options: .backwards)).lowerBound + 42] = 1
+        let export = try InstagramExport.read([write(data, "a.zip")])
+        XCTAssertEqual([export.saves.count, export.unreadFiles], [1, 1])
+    }
+
+    func testMoreThanTwentyFilesAreSaid() throws {
+        let files = try (0..<25).map { try write(Data(posts(post("C\($0)x")).utf8), "saved_\($0).json") }
+        XCTAssertTrue(try InstagramExport.read(files).hasMoreFiles)
+        XCTAssertFalse(try InstagramExport.read(Array(files.prefix(20))).hasMoreFiles)
+        let many = zip((0..<21).map { ("saved/saved_\($0).json", posts(post("C\($0)x"))) })
+        XCTAssertTrue(try InstagramExport.read([write(many, "a.zip")]).hasMoreFiles)
+    }
+
+    /// The one with `HERE` in it is spoiled.
+    private func spoiled(_ json: String, with bytes: [UInt8], _ name: String = "saved_posts.json") throws -> InstagramExport {
+        var data = Data(json.utf8)
+        data.replaceSubrange(try XCTUnwrap(data.range(of: Data("HERE".utf8))), with: bytes)
+        return try InstagramExport.read([(name, data)])
+    }
+
+    func testOneBadByteOrNumberSpoilsNoMoreThanItsOwnEntry() throws {
+        let caption = try savedPosts(record("C1a", caption: "aHEREb"), record("C2b", caption: "two"))
+        let byte = try spoiled(caption, with: [0xFF])
+        XCTAssertEqual(byte.saves.map(\.url.lastPathComponent), ["C1a", "C2b"])
+        XCTAssertEqual(byte.saves.map(\.caption), ["a\u{FFFD}b", "two"])
+        XCTAssertEqual(byte.unreadEntries, 1)
+
+        let entry = #"{"title":"x","string_map_data":{"Saved on":{"href":"https://www.instagram.com/reel/C9z/","timestamp":HERE}}}"#
+        let number = try spoiled(posts(post("C1a"), entry, post("C2b")), with: Array("1e400".utf8))
+        XCTAssertEqual(Set(number.saves.map(\.url.lastPathComponent)).subtracting(["C9z"]), ["C1a", "C2b"])
+        XCTAssertNil(number.saves.first { $0.url.lastPathComponent == "C9z" }?.savedAt)
+
+        let nothing = try spoiled(posts(post("C1a"), "HERE", post("C2b")), with: Array("{oops}".utf8))
+        XCTAssertEqual(nothing.saves.map(\.url.lastPathComponent), ["C1a", "C2b"])
+        XCTAssertEqual(nothing.unreadEntries, 1)
+    }
+
+    func testABadEntryInACollectionSpoilsNeitherTheOthersNorTheCollection() throws {
+        let nested = try savedCollections([("Nails", [record("C1a", caption: "HERE"), record("C2b")]), ("Lisbon", [record("D1x")])])
+        for bytes: [UInt8] in [[0xFF], Array(#"","x":1e400,"y":""#.utf8)] {
+            let export = try spoiled(nested, with: bytes, "saved_collections.json")
+            XCTAssertEqual(export.counts, ["Nails": 2, "Lisbon": 1])
+            XCTAssertLessThanOrEqual(export.unreadEntries, 1)
+        }
+        let flat = collections(start("Nails"), filed("C1a"), start("Road HERE"), filed("C2b"))
+        XCTAssertEqual(try spoiled(flat, with: [0xFF], "saved_collections.json").counts, ["Nails": 1, "Road \u{FFFD}": 1])
+    }
+
+    func testNothingButBadEntriesIsDamaged() {
+        XCTAssertEqual(problem { try read(posts("{oops}")) }, .damaged)
+    }
+
+    // MARK: One after the other
+
+    func testTwoReadingsJoinAsTwoFilesReadTogether() throws {
+        let saved = posts(post("C1a", kind: "p"), post("C9z"))
+        let filed = collections(start("Nails"), filed("C1a"), filed("C2b"))
+        let together = try InstagramExport.read([("saved_posts.json", Data(saved.utf8)), ("saved_collections.json", Data(filed.utf8))])
+        let joined = try read(saved).joined(read(filed, "saved_collections.json"))
+        XCTAssertEqual(joined, together)
+        XCTAssertEqual(joined.joined(try read(saved)), together, "again changes nothing")
+        let other = try read(collections(start("NAILS"), self.filed("C3c")), "saved_collections.json")
+        XCTAssertEqual(joined.joined(other).collections, ["Nails"])
+        XCTAssertEqual(joined.joined(other).counts, ["Nails": 3])
+    }
+
     // MARK: Limits
 
     func testACollectionWithThousandsInItIsReadQuickly() throws {
