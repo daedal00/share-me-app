@@ -1,4 +1,3 @@
-import os
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -20,10 +19,27 @@ final class LibrarySearch {
 
     /// The items that fit, best first, compared only with each other. All of them for nothing.
     func results(for query: String, in items: [Item]) -> [Item] {
-        guard !query.isEmpty else { return items }
-        guard let index else { return items.filter { $0.searchableText.localizedCaseInsensitiveContains(query) } }
+        find(query, in: items).items
+    }
+
+    /// The same, and whether it may have missed. Not known until the library has been read.
+    func find(_ query: String, in items: [Item]) -> (items: [Item], isWeak: Bool) {
+        guard !query.isEmpty else { return (items, false) }
+        guard let index else { return (items.filter { $0.searchableText.localizedCaseInsensitiveContains(query) }, false) }
         let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return index.search(query, among: Set(byID.keys)).compactMap { byID[$0] }
+        let found = index.find(query, among: Set(byID.keys))
+        return (found.ids.compactMap { byID[$0] }, found.isWeak)
+    }
+
+    /// Saves a search can't know, because they have no name. With a date in the search, those from around then.
+    static func unnamed(in items: [Item], around query: String) -> [Item] {
+        let isAround = SearchIndex.savedAround(query)
+        return items.filter { $0.needsName && isAround?([$0.createdAt, $0.firstSavedAt].compactMap { $0 }) != false }
+    }
+
+    /// Changes when what’s listed does, or a name someone gave.
+    static func changes(in items: [Item]) -> [AnyHashable] {
+        items.map(\.id) + items.filter(\.titleIsEdited).map(\.title)
     }
 
     /// Takes in what changed. Called whenever the search page appears, and when what it lists changes.
@@ -132,19 +148,17 @@ enum PictureReader {
     private static let mostThings = 15
 
     private typealias Reading = (words: PictureWords, isComplete: Bool)
-    /// How often Vision never answered since launch. Each time leaves a thread behind, so after a few it's left alone.
-    private static let stalls = OSAllocatedUnfairLock(initialState: 0)
-    private static let mostStalls = 3
+    static let stalls = Stalls()
 
     /// `isComplete` is false if Vision couldn't run, which happens in the simulator, or didn't answer within `limit` seconds,
     /// which can happen the first time the system loads it. Then it's worth another try later.
     static func read(_ image: CGImage, limit: TimeInterval = 30) async -> (words: PictureWords, isComplete: Bool) {
-        guard stalls.withLock({ $0 < mostStalls }) else { return (PictureWords(), false) }
+        guard stalls.mayTry else { return (PictureWords(), false) }
         let things = VNClassifyImageRequest(), text = VNRecognizeTextRequest()
         text.recognitionLevel = .accurate
         text.automaticallyDetectsLanguage = true
         let reading = await FirstAnswer<Reading>.within(limit, qos: .utility, orElse: {
-            stalls.withLock { $0 += 1 }
+            stalls.stalled()
             things.cancel()
             text.cancel()
         }) {
@@ -157,6 +171,7 @@ enum PictureReader {
             let lines = (text.results ?? []).compactMap { $0.topCandidates(1).first }.filter { $0.confidence >= 0.4 }.map(\.string)
             return (PictureWords(things: labels, colors: colors(of: image), text: lines.joined(separator: "\n")), sawThings && sawText)
         }
+        if reading?.isComplete == true { stalls.startOver() }
         return reading ?? (PictureWords(), false)
     }
 

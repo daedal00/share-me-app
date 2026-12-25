@@ -141,7 +141,8 @@ public enum TextTools {
 
     /// The same, bullets included. "1️⃣ Boil" becomes "1. Boil".
     static func rawLines(_ text: String) -> [String] {
-        let numbered = text.contains("\u{20E3}") ? keycapEnd.replacing(in: keycap.replacing(in: text, with: "$1"), with: "$1. ") : text
+        // Not `text.contains`: on Apple systems the keycap mark is part of the character before it, and isn't found.
+        let numbered = text.unicodeScalars.contains("\u{20E3}") ? keycapEnd.replacing(in: keycap.replacing(in: text, with: "$1"), with: "$1. ") : text
         return calmed(numbered).components(separatedBy: .newlines).map(trimmed).filter { !$0.isEmpty }
     }
 

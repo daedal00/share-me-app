@@ -14,6 +14,8 @@ public enum LibraryLayout {
         public let title: String?
         public let count: Int
         public let rows: [Row<T>]
+        /// Not one of the dates.
+        public var isAside = false
     }
 
     public static let smallestSection = 4
@@ -47,6 +49,11 @@ public enum LibraryLayout {
             return Section(title: index == 0 && group.sections.count > 1 ? "Recent" : name, count: group.items.count,
                            rows: rows(group.items, columns: columns, leads: leads))
         }
+    }
+
+    /// What's kept apart from the rest, below it.
+    public static func aside<T>(_ items: [T], titled title: String, columns: Int) -> Section<T> {
+        Section(title: title, count: items.count, rows: rows(items, columns: columns, leads: { _ in false }), isAside: true)
     }
 
     static func rows<T>(_ items: [T], columns: Int, leads: (T) -> Bool) -> [Row<T>] {

@@ -52,6 +52,82 @@ enum SampleData {
         }
         try? context.save()
     }
+
+    /// The 800 messy saves search is measured on (`-messyLibrary`), some with a drawing for a picture. What the phone
+    /// would have seen in each is made up too, and kept where search looks for it. Only into an empty library.
+    @MainActor
+    static func insertMessyLibrary(into context: ModelContext) {
+        guard (try? context.fetchCount(FetchDescriptor<Item>())) == 0 else { return }
+        var collections: [String: ItemCollection] = [:]
+        for save in MessyLibrary.saves {
+            let item = Item(createdAt: AppConfig.now.addingTimeInterval(-Double(save.daysAgo) * 86_400), title: save.item.title, note: save.note)
+            item.apply(save.item)
+            // A picture that was saved has a picture, even when there's no drawing like it.
+            if let drawing = save.drawing ?? (save.item.title == InboxEntry.pictureTitle ? "motel" : nil) { item.imageURLString = "sample:\(drawing)" }
+            context.insert(item)
+            for name in save.collections {
+                let collection = collections[name] ?? ItemCollection(name: name)
+                if collections[name] == nil { context.insert(collection) }
+                collections[name] = collection
+                item.file(in: collection)
+            }
+            if save.picture != PictureWords() { ImageStore.shared.keep(save.picture, for: item.id) }
+        }
+        try? context.save()
+    }
+
+    /// Thirty links that came by themselves, three days apart, so nothing says what any of them is (`-sampleLinks`).
+    @MainActor
+    static func insertLinks(into context: ModelContext) {
+        for number in 0..<30 {
+            let parsed = ExtractionPipeline.parse(input: ShareInput(url: URL(string: "https://www.instagram.com/reel/L\(number)x/")), metadata: nil)
+            let item = Item(createdAt: AppConfig.now.addingTimeInterval(Double(-number * 3) * 86_400 - 3600), title: parsed.title)
+            item.apply(parsed)
+            context.insert(item)
+        }
+        try? context.save()
+    }
+
+    /// What Instagram's file has in it (`-sampleExport`), written as Instagram writes it and read by the same reader. The first
+    /// is in the showcase already, and three have no caption.
+    static var export: InstagramExport {
+        let names = ["mina.makes", "jo_travels", "studio.petal", "haru.eats"], collections = ["Nails", "Lisbon in May", "Ramen places"]
+        let captions = [
+            "Aura nails in soft pink 💅 #nails", "", "Tonkotsu at Menya Sora 🍜 go before noon #ramen",
+            "Chrome French tips on short almond #nails #nailart", "", "Spicy miso ramen worth the queue 🌶️",
+            "Cat eye gel in deep green ✨", "Miradouro at golden hour, bring a jacket #lisbon", "Tsukemen with a thick dipping broth #ramen",
+            "Chunky knit cardigan, free pattern in bio 🧶 #knitting", "Pastel de nata crawl in Lisbon 🇵🇹", "Shio ramen with yuzu, so light",
+            "Tortoise shell tips, step by step", "", "Three moves for a stronger back 🏋️ #gym",
+            "Milky white with tiny daisies 🌼", "Tram 28 without the crowds: go early", "Late night ramen near the station",
+            "Cherry nails on a nude base 🍒", "Monstera cuttings in water, week by week 🌿 #plants", "Vegan sesame ramen that fooled me",
+            "Jelly nails in peach", "Alfama walking route with the best stairs", "Ramen kit you can make at home #ramen",
+            "Five paperbacks for a long flight 📚 #books", "Day trip from Lisbon to Sintra", "Black garlic oil is the whole point #ramen",
+            "Matte navy with a gold line", "Where to hear fado on a weeknight 🎶", "A tidy desk with one good lamp 💡 #desksetup",
+        ]
+        func record(_ number: Int) -> [[String: Any]] {
+            let link = "https://www.instagram.com/\(number % 4 == 3 ? "p" : "reel")/\(number == 0 ? "C5two" : "D\(number)x")/", name = names[number % names.count]
+            func field(_ label: String, _ value: String) -> [String: Any] { ["label": label, "value": value] }
+            func group(_ title: String, _ inside: [[[String: Any]]]) -> [String: Any] { ["title": title, "dict": inside.map { ["title": "", "dict": $0] }] }
+            return [["label": "URL", "value": link, "href": link], field("Caption", captions[number]), field("Title", ""),
+                    group("Hashtags", captions[number].split(separator: " ").filter { $0.hasPrefix("#") }.map { [field("Name", String($0.dropFirst()))] }),
+                    group("Owner", [[field("URL", ""), field("Name", name.capitalized), field("Username", name)]])]
+        }
+        let posts: [[String: Any]] = captions.indices.map { number in
+            ["timestamp": Int(AppConfig.now.timeIntervalSince1970) - (number * 9 + 20) * 86_400, "media": [Any](), "label_values": record(number)]
+        }
+        let filed: [[String: Any]] = collections.indices.map { place in
+            let inside = captions.indices.filter { $0 % 5 != 4 && $0 % 3 == place }.map { ["title": "", "dict": record($0)] as [String: Any] }
+            return ["timestamp": Int(AppConfig.now.timeIntervalSince1970), "media": [Any](),
+                    "label_values": [["label": "Name", "value": collections[place]], ["title": "Media", "dict": inside]]]
+        }
+        let folder = FileManager.default.temporaryDirectory
+        let files = [("saved_posts.json", posts), ("saved_collections.json", filed)].map { name, json in
+            let file = folder.appendingPathComponent(name)
+            try? JSONSerialization.data(withJSONObject: json).write(to: file)
+            return file
+        }
+        return (try? InstagramExport.read(files)) ?? InstagramExport()
+    }
     #endif
 
     /// Draws a phone-like screenshot of a recipe post and runs it through the real text recognition.
@@ -128,7 +204,26 @@ enum SampleData {
         ])
         trip.setDate(Calendar.current.date(byAdding: .day, value: 40, to: now))
         trip.companion = "Sam"
+        if AppConfig.hasArgument("-sharedLinks") { insertOrdinaryLinks(into: context) }
         try? context.save()
+    }
+
+    /// Saves of ordinary links, and one whose link may be only for this person (`-sharedLinks`).
+    @MainActor
+    private static func insertOrdinaryLinks(into context: ModelContext) {
+        let collection = ItemCollection(name: "Weekend", style: CollectionStyle(.list, .done))
+        context.insert(collection)
+        let links: [(url: String, title: String, summary: String?)] = [
+            ("https://www.instagram.com/reel/C4orzo/", "One-pan lemon orzo", "Dinner in 25 minutes."),
+            ("https://www.fern.example/linen-jacket", "Cropped Linen Jacket", "Washed linen, cut short."),
+            ("https://stay.example/booking/88231", "Your stay in Big Sur", "Room 12, check in after 3."),
+        ]
+        for (index, link) in links.enumerated() {
+            let item = Item(createdAt: AppConfig.now.addingTimeInterval(Double(index - links.count) * 60), title: link.title)
+            item.apply(ParsedItem(category: .idea, title: link.title, summary: link.summary, platform: .web, sourceURL: URL(string: link.url), origin: .page))
+            context.insert(item)
+            item.file(in: collection)
+        }
     }
 
     /// Stands in for what someone chooses from their photos (`-samplePhotos`).

@@ -30,21 +30,17 @@ private struct OfferedRow: View {
     let saves: [SharedOffer.Save]
     @Binding var whole: Set<UUID>
 
-    private var hint: String {
-        if part.hasDoubtfulLink { return "Check the link" }
-        if part.isWhole { return "See what goes" }
-        return part.hasLink ? "Without the text" : "Only the name goes"
-    }
+    private var hasOwnPicture: Bool { saves.first { $0.id == part.id }?.hasOwnPicture == true }
 
     var body: some View {
         NavigationLink {
             if let save = saves.first(where: { $0.id == part.id }) { OfferedSave(save: save, whole: $whole) }
         } label: {
             HStack(spacing: 14) {
-                OfferedPicture(part: part)
+                OfferedPicture(part: part, isOwn: hasOwnPicture)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(part.content.title).font(.headline).foregroundStyle(Color.ink).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
-                    Text(hint).font(.subheadline).foregroundStyle(Color.inkSecondary)
+                    Text(SharedWords.hint(part, hasOwnPicture: hasOwnPicture)).font(.subheadline).foregroundStyle(Color.inkSecondary)
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
@@ -59,9 +55,12 @@ private struct OfferedRow: View {
 
 private struct OfferedPicture: View {
     let part: SharedOffer.Part
+    /// Shown from the library, so they know which one it is. It doesn't go.
+    let isOwn: Bool
 
     var body: some View {
-        SharedThumb(post: SharedDisplay.Post(ids: [SharedID(uuid: part.id)], content: part.content, addedBy: [], picture: part.content.imageURL, source: part.id))
+        SharedThumb(post: SharedDisplay.Post(ids: [SharedID(uuid: part.id)], content: part.content, addedBy: [],
+                                             picture: isOwn ? URL(string: Item.ownPicture) : part.content.imageURL, source: part.id))
     }
 }
 
@@ -94,7 +93,11 @@ private struct OfferedSave: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if part.hasMore { choice(part) }
                     if part.hasDoubtfulLink { LinkCheck().padding(.top, part.hasMore ? 16 : 0) }
-                    if part.content.imageURL != nil { OfferedPicture(part: part).padding(.top, 16) }
+                    if part.content.imageURL != nil || save.hasOwnPicture {
+                        OfferedPicture(part: part, isOwn: save.hasOwnPicture).padding(.top, 16)
+                        // Above "everything below", it would look as if it goes too.
+                        if save.hasOwnPicture { Text("The picture stays with you.").font(.footnote).foregroundStyle(Color.inkSecondary).padding(.top, 6) }
+                    }
                     ForEach(Array(part.content.shown.enumerated()), id: \.offset) { _, shown in
                         PageSection(shown.title) {
                             VStack(alignment: .leading, spacing: 8) { ForEach(Array(shown.lines.enumerated()), id: \.offset) { Text($0.element) } }
@@ -133,6 +136,7 @@ private struct LinkCheck: View {
 
 private func about(_ part: SharedOffer.Part) -> String {
     if part.isWhole { return "They get everything below. Some of it may be your own words, so read it first." }
+    if part.hasDoubtfulLink { return "This page may be only for you, so only a name and the link go. Turn it on to see what else could." }
     let what = part.hasLink ? "Some of the text may be your own, so only the name, link and picture go." : "This comes from your own picture or text, so only the name goes."
     return what + " Turn it on to see what else could."
 }

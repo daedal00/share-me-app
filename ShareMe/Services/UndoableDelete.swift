@@ -102,7 +102,11 @@ final class UndoableDelete {
     private func erase(_ collection: ItemCollection, in context: ModelContext) {
         guard !collection.isDeleted, collection.modelContext != nil else { return }
         let id = collection.id
-        for item in collection.items ?? [] { item.forgetTicks(in: collection) }
+        // Deleting it takes them out, all at once. One at a time takes seconds when there are thousands.
+        for item in collection.items ?? [] {
+            item.forgetTicks(in: collection)
+            if item.importID != nil { item.noteHandFiled(collection) }
+        }
         context.delete(collection)
         if saver.save(context) { CollectionAlerts.forget(id, in: context) }
     }

@@ -47,14 +47,17 @@ private struct NameAlert: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: item?.id) { _, _ in draft = item.map { $0.isUnnamed || $0.needsName ? "" : $0.nameToEdit } ?? "" }
-            .alert("Name", isPresented: Binding { item != nil } set: { if !$0 { item = nil } }, presenting: item) { item in
+            .onChange(of: item?.id) { _, _ in draft = item.map { $0.isUnnamed || $0.needsName ? "" : $0.nameToEdit() } ?? "" }
+            .alert(item.map { $0.needsName || $0.isUnnamed } ?? true ? "Name It" : "Rename", isPresented: Binding { item != nil } set: { if !$0 { item = nil } }, presenting: item) { item in
                 TextField("Name", text: $draft, prompt: Text(item.isUnnamed ? "Name" : item.title))
                 Button("Cancel", role: .cancel) {}
                 Button("Save") {
                     let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !name.isEmpty { item.rename(to: name) }
                 }
+            } message: { item in
+                // Two without a name look the same, so say which this is.
+                Text(item.note?.nonEmpty ?? "\(item.platform.displayName), saved \(SavedDate.phrase(item.createdAt, now: AppConfig.now))")
             }
     }
 }
@@ -194,7 +197,7 @@ struct HaveWantGrid: View {
     @ViewBuilder
     private func words(for item: Item, number: Int) -> some View {
         if item.isUnnamed {
-            Button { naming = item } label: { words("Name it", "Photo \(number)", color: .accentText) }
+            Button { naming = item } label: { words("Name It", "Photo \(number)", color: .accentText) }
                 .buttonStyle(FadeStyle())
         } else {
             NavigationLink(value: Route.item(item)) { words(item.title, item.note, color: .ink) }

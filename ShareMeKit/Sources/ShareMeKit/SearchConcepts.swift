@@ -140,6 +140,7 @@ struct SearchConcepts {
     braid, plait, trenza, 땋은머리
     makeup, maquillaje, 메이크업, 화장
     skincare, skin care, cuidado de la piel, 스킨케어
+    sunscreen, sunblock, spf, protector solar, 선크림, 자외선차단제
     tattoo, tatuaje, 타투, 문신
 
     clothes, clothing, outfit, fashion, ropa, moda, 옷, 코디, 패션, 데일리룩
@@ -157,6 +158,7 @@ struct SearchConcepts {
     boots, botas, 부츠
     bag, handbag, purse, tote, bolso, 가방
     suitcase, luggage, carry on, maleta, equipaje, 캐리어
+    hat, beanie, gorro, 모자, 비니
     jewelry, jewellery, joyas, 주얼리
     ring, anillo, 반지
     earrings, pendientes, aretes, 귀걸이
@@ -186,7 +188,7 @@ struct SearchConcepts {
 
     food, comida, 음식, 먹을거
     eat, eating, meal, lunch, comer, almuerzo, 점심
-    cook, cooking, cocinar, 요리
+    cook, cooking, cocinar, 요리, bake, baked, baking
     recipe, receta, 레시피, 만드는 법
     breakfast, desayuno, 아침식사
     dinner, cena, 저녁메뉴
@@ -220,12 +222,13 @@ struct SearchConcepts {
     pizza, pizzeria, pizzería, 피자
     shop, store, boutique, tienda, 가게, 매장, 상점, 소품샵, 편집샵
     buy, buying, comprar, 쇼핑, 구매
+    sale, on sale, discount, deal, clearance, add to cart, add to bag, rebaja, descuento, 세일, 할인
     market, flea market, mercado, mercadillo, 시장
     vintage, second hand, secondhand, thrift, thrifted, segunda mano, 빈티지, 중고
     hotel, hostel, cabin, airbnb, cabaña, 호텔, 숙소, 펜션
     museum, museo, gallery, 박물관, 미술관
     park, parque, 공원
-    salon, peluquería, 미용실, 헤어샵
+    salon, hair salon, hair studio, barber, barbershop, peluquería, 미용실, 헤어샵
     gym, gimnasio, 헬스장
 
     trip, travel, vacation, holiday, itinerary, viaje, ruta, vacaciones, 여행, 여행코스
@@ -257,6 +260,7 @@ struct SearchConcepts {
     flower, flor, bouquet, ramo, 꽃, 꽃다발
     tomato, tomate, 토마토
     dog, puppy, perro, cachorro, 강아지, 개
+    bug, insect, pest, gnat, mosquito, insecto, 벌레
     cat, kitten, gato, gatito, 고양이
     bird, pájaro, 새
 
@@ -336,6 +340,7 @@ struct SearchConcepts {
 
     /// Asking for the first finds the others too, but not the other way around.
     private static let kinds: [(String, String)] = [
+        ("coat", "jacket"), ("jacket", "coat"), ("recipe", "cook"),
         ("clothes", "dress, skirt, trousers, jeans, coat, jacket, sweater, shirt, t-shirt, shoes, sneakers, boots"),
         ("shoes", "sneakers, boots"),
         ("jewelry", "ring, earrings, necklace"),

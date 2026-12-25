@@ -62,6 +62,12 @@ final class Item {
     var originRaw: String?
     /// What the page alone would call it.
     var pageTitle: String?
+    /// The person pasted or pictured words for it. A save can come with words, which says nothing about what they did.
+    var wordsAreAdded: Bool = false
+    /// The import from Instagram it came in with. Nil for everything saved here.
+    var importID: UUID?
+    /// The ids of collections the person put it in, or took it out of. An import's Undo leaves those as they are.
+    var handFiled: [String] = []
 
     init(id: UUID = UUID(), createdAt: Date = .now, category: ItemCategory = .idea, platform: SourcePlatform = .web,
          title: String, sourceURL: URL? = nil, status: ItemStatus = .pending, note: String? = nil) {
@@ -196,13 +202,19 @@ final class Item {
     }
 
     func rename(to name: String) {
+        // A name goes to others, and an invite can be pasted into any field.
+        let name = SharedInvite.withoutSecrets(name)
         guard name != title else { return }
         title = name
         titleIsEdited = true
     }
 
-    /// What to begin with when renaming it. The words of a picture may be private, so nobody makes them its name by accident.
-    var nameToEdit: String { !titleIsEdited && (hasOwnPicture || origin == .picture) ? "" : title }
+    /// What to begin with when renaming it. Words that aren't the page's, or are from a page opened with a private
+    /// link, may be private, so nobody makes them its name by accident.
+    @MainActor func nameToEdit(sharingOn: Bool? = nil) -> String {
+        let isSharing = sharingOn ?? Features.isOn(.sharedCollections)
+        return !titleIsEdited && (hasOwnPicture || origin == .picture || isSharing && (origin != .page || sourceURL.map(SharedOffer.isOwnLink) == true)) ? "" : title
+    }
 
     /// A picture that came without words, and hasn't been given a name.
     var isUnnamed: Bool { imageURLString != nil && !titleIsEdited && title == InboxEntry.pictureTitle }
@@ -211,12 +223,20 @@ final class Item {
     @MainActor
     var needsName: Bool { needsName(digest) }
 
-    func file(in collection: ItemCollection) {
+    func noteHandFiled(_ collection: ItemCollection) {
+        let id = collection.id.uuidString
+        if !handFiled.contains(id) { handFiled.append(id) }
+    }
+
+    /// - Parameter byHand: false for what an import or its Undo does, which says nothing about the person.
+    func file(in collection: ItemCollection, byHand: Bool = true) {
+        if byHand { noteHandFiled(collection) }
         guard collections?.contains(where: { $0.id == collection.id }) != true else { return }
         collections = (collections ?? []) + [collection]
     }
 
-    func takeOut(of collection: ItemCollection) {
+    func takeOut(of collection: ItemCollection, byHand: Bool = true) {
+        if byHand { noteHandFiled(collection) }
         forgetTicks(in: collection)
         collections?.removeAll { $0.id == collection.id }
     }

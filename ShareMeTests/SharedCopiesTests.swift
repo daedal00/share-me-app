@@ -176,10 +176,74 @@ final class SharedCopiesTests: XCTestCase {
     func testRenamingStartsEmptyForWordsFromAPicture() {
         let picture = Item(title: "The door code is 4471"), post = Item(title: "Soup"), link = Item(title: "Booking")
         picture.imageURLString = Item.ownPicture
+        post.origin = .page
         link.origin = .picture
-        XCTAssertEqual([picture, post, link].map(\.nameToEdit), ["", "Soup", ""])
+        XCTAssertEqual([picture, post, link].map { $0.nameToEdit(sharingOn: true) }, ["", "Soup", ""])
         picture.rename(to: "Door")
-        XCTAssertEqual(picture.nameToEdit, "Door")
+        XCTAssertEqual(picture.nameToEdit(sharingOn: true), "Door")
+    }
+
+    /// Changing one letter would make them a name, which others get.
+    func testRenamingStartsEmptyForWordsThatMayBeTheirOwn() {
+        let message = Item(title: "The gate code is 4471", sourceURL: URL(string: "https://a.example/x"))
+        XCTAssertEqual(message.nameToEdit(sharingOn: true), "", "words beside a link")
+        let booking = Item(title: "Room 412 for Dana", sourceURL: URL(string: "https://hotel.example/stay?token=KEY1"))
+        let soup = Item(title: "Soup", sourceURL: URL(string: "https://a.example/soup?utm_source=x"))
+        (booking.origin, soup.origin) = (.page, .page)
+        XCTAssertEqual([booking, soup].map { $0.nameToEdit(sharingOn: true) }, ["", "Soup"])
+        message.rename(to: "Gate")
+        XCTAssertEqual(message.nameToEdit(sharingOn: true), "Gate")
+    }
+
+    /// Nothing can be sent, and fixing a typo is an everyday thing.
+    func testWithSharingOffRenamingStartsWithTheName() {
+        let message = Item(title: "The gate code is 4471", sourceURL: URL(string: "https://a.example/x"))
+        let booking = Item(title: "Room 412", sourceURL: URL(string: "https://hotel.example/stay?token=KEY1"))
+        let picture = Item(title: "The door code is 4471"), words = Item(title: "Booking")
+        booking.origin = .page
+        picture.imageURLString = Item.ownPicture
+        words.origin = .picture
+        XCTAssertEqual([message, booking, picture, words].map { $0.nameToEdit(sharingOn: false) }, ["The gate code is 4471", "Room 412", "", ""])
+    }
+
+    func testACollectionsNameKeepsNoInviteSecret() throws {
+        let link = try XCTUnwrap(SharedInvite().link(on: XCTUnwrap(URL(string: "https://share.example")))), secret = try XCTUnwrap(link.fragment)
+        let made = ItemCollection(name: "Ours \(link.absoluteString)"), renamed = ItemCollection(name: "Nails")
+        renamed.rename(to: "Ours \(link.absoluteString)")
+        for collection in [made, renamed] {
+            XCTAssertTrue(collection.name.hasPrefix("Ours "), collection.name)
+            XCTAssertFalse(collection.name.contains(secret), collection.name)
+        }
+    }
+
+    func testRenamingWithAnInviteKeepsNoSecret() throws {
+        let link = try XCTUnwrap(SharedInvite().link(on: XCTUnwrap(URL(string: "https://share.example")))), secret = try XCTUnwrap(link.fragment)
+        let item = Item(title: "Soup")
+        item.rename(to: "Ours \(link.absoluteString)")
+        XCTAssertTrue(item.title.hasPrefix("Ours "), item.title)
+        XCTAssertFalse(item.title.contains(secret), item.title)
+    }
+
+    /// A post or a message with an invite in it is still something they wanted to keep.
+    func testAShareWithAnInviteAndMoreInItIsSaved() throws {
+        let library = try TestLibrary()
+        let link = try XCTUnwrap(SharedInvite().link(on: XCTUnwrap(URL(string: "https://share.example")))), secret = try XCTUnwrap(link.fragment)
+        let another = try XCTUnwrap(SharedInvite().link(on: XCTUnwrap(URL(string: "https://share.example"))))
+        let ours = SharedWords.message(name: "Highway 1 with friends and everyone we know", link: link, opensApp: true)
+        for input in [ShareInput(text: ours), ShareInput(url: link, text: "Join us! \(link.absoluteString)"),
+                      ShareInput(text: "\(ours)\nThe motel is booked from Friday, and check in is after three in the afternoon."),
+                      ShareInput(url: URL(string: "https://a.example/big-sur"), text: "Join us too: \(link.absoluteString)"),
+                      ShareInput(text: "\(another.absoluteString) https://a.example/motel")] {
+            try library.inbox.save(InboxEntry(input: input.normalized()))
+        }
+        var taken = 0
+        library.processor.takesInvite = { _ in taken += 1; return true }
+        library.processor.drain(into: library.context)
+        let kept = try library.items().map { [$0.title, $0.rawText, $0.sourceURLString ?? ""].joined(separator: "\n") }
+        XCTAssertEqual(taken, 5, "each is still offered as an invite")
+        XCTAssertEqual(kept.count, 3, "\(kept)")
+        XCTAssertFalse(kept.contains { $0.contains(secret) }, "\(kept)")
+        XCTAssertTrue(library.inbox.entries().isEmpty)
     }
 
     #if DEBUG

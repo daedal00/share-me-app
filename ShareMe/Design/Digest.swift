@@ -15,6 +15,8 @@ final class Digest {
     private(set) lazy var subtitle = whole.subtitle
     /// Nothing says what it is.
     private(set) lazy var isUnnamed = SaveName.isMissing(in: outline)
+    /// "Reel by @mina", which nobody could tell from others.
+    private(set) lazy var saysOnlyWho = SaveName.saysOnlyWho(outline)
     private(set) lazy var isLinkOnly = Glance.looksLinkOnly(outline) && glance.isLinkOnly
     private lazy var fit = DinnerFit(title: outline.title, ingredientCount: details.recipe?.ingredients.count ?? 0)
     private lazy var fitByTitle = DinnerFit(title: outline.title, ingredientCount: 2)
@@ -70,7 +72,7 @@ extension Item {
     /// Only a link came, and there's nothing else to show yet.
     var isLinkOnly: Bool { status != .pending && digest.isLinkOnly }
 
-    func needsName(_ digest: Digest) -> Bool { status != .pending && !titleIsEdited && digest.isUnnamed }
+    func needsName(_ digest: Digest) -> Bool { status != .pending && !titleIsEdited && (digest.isUnnamed || (importID != nil && digest.saysOnlyWho)) }
 
     var missingPart: String { category.missingPart }
 

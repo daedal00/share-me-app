@@ -191,6 +191,14 @@ actor ImageStore {
 
     // MARK: Words for search
 
+    #if DEBUG
+    /// Says what is in a picture without looking at one, for made-up libraries.
+    nonisolated func keep(_ words: PictureWords, for id: UUID) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(words).write(to: file(id, "words"), options: Self.writing)
+    }
+    #endif
+
     /// Items with a picture here that hasn't been read yet.
     nonisolated func unread() -> [UUID] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []

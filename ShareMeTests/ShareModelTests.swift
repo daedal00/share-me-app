@@ -105,6 +105,45 @@ final class ShareModelTests: XCTestCase {
         XCTAssertEqual(inbox.entries().first?.parsed?.details.recipe?.ingredients.count, 2)
     }
 
+    func testMissingAppGroupNeverSaysSaved() async {
+        let inbox = SharedInbox.forAppGroup(nil)
+        let model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web))
+        await model.save(input)
+        XCTAssertEqual(model.phase, .unsaved(.noInbox))
+        inbox.entries().forEach { inbox.remove($0.id) }
+    }
+
+    // MARK: A save that fails
+
+    /// The inbox's folder is a file here, so nothing can be written to it until that's gone.
+    func testTryAgainReallyTriesAgain() async throws {
+        for provider in [NSItemProvider(item: "Lemon bars" as NSString, typeIdentifier: "public.plain-text"), photoProvider()] {
+            try Data().write(to: inbox.directory)
+            let model = model
+            await model.start(with: [item(provider)])
+            XCTAssertEqual(model.phase, .unsaved(.other))
+            await model.tryAgain()
+            XCTAssertEqual(model.phase, .unsaved(.other), "it still can’t be written")
+            try FileManager.default.removeItem(at: inbox.directory)
+            await model.tryAgain()
+            XCTAssertEqual(model.phase, .saved)
+            XCTAssertEqual(inbox.entries().count, 1)
+            try FileManager.default.removeItem(at: inbox.directory)
+        }
+    }
+
+    /// The system copies a picture before handing it over, which a full phone can't do. There was something to save.
+    func testPictureThatCannotBeHandedOverIsNotNothing() async {
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: "public.jpeg", visibility: .all) { done in
+            done(nil, CocoaError(.fileWriteOutOfSpace))
+            return nil
+        }
+        let model = model
+        await model.start(with: [item(provider)])
+        XCTAssertEqual(model.phase, .unsaved(.full))
+    }
+
     // MARK: Pictures
 
     func testPictureWithoutWordsIsSaved() async throws {
@@ -148,6 +187,66 @@ final class ShareModelTests: XCTestCase {
         return provider
     }
 
+    /// Told apart by their width.
+    private func photoProvider(width: Int) -> NSItemProvider {
+        NSItemProvider(item: Sample.photo(width: width, height: 600) as NSData, typeIdentifier: "public.jpeg")
+    }
+
+    private func brokenProvider() -> NSItemProvider {
+        NSItemProvider(item: Data("not a picture".utf8) as NSData, typeIdentifier: "public.jpeg")
+    }
+
+    private var pictureFiles: Int {
+        let all = (try? FileManager.default.contentsOfDirectory(atPath: inbox.directory.path)) ?? []
+        return all.filter { $0.hasSuffix(".jpg") }.count
+    }
+
+    // MARK: Several pictures
+
+    func testEveryPictureIsASaveOfItsOwn() async throws {
+        let model = model
+        await model.start(with: [item(photoProvider(width: 700), photoProvider(width: 800), photoProvider(width: 900))])
+        XCTAssertEqual(model.phase, .saved)
+        XCTAssertEqual(model.savedPictures, 3)
+        XCTAssertEqual(inbox.entries().count, 3)
+        XCTAssertEqual(Set(try inbox.entries().map { try XCTUnwrap(inbox.picture(for: $0)) }).count, 3)
+        model.note = "for spring"
+        model.select(.product)
+        model.done()
+        XCTAssertEqual(inbox.entries().map(\.note), Array(repeating: "for spring", count: 3))
+        XCTAssertEqual(inbox.entries().map(\.categoryOverride), Array(repeating: .product, count: 3))
+    }
+
+    func testCancelLeavesNoneOfSeveralPictures() async {
+        let model = model
+        await model.start(with: [item(photoProvider(width: 700), photoProvider(width: 800), photoProvider(width: 900))])
+        model.cancel()
+        XCTAssertTrue(inbox.isEmpty)
+        XCTAssertEqual(pictureFiles, 0)
+    }
+
+    func testOnePictureFailingKeepsTheOthers() async {
+        let model = model
+        await model.start(with: [item(brokenProvider(), photoProvider(width: 800), photoProvider(width: 900))])
+        XCTAssertEqual(model.phase, .saved)
+        XCTAssertEqual(inbox.entries().count, 2)
+        XCTAssertEqual(pictureFiles, 2)
+        XCTAssertEqual(model.savedPictures, 2)
+        XCTAssertEqual(model.missedPictures, 1)
+    }
+
+    func testEveryPictureGetsItsOwnText() async {
+        var read = 0
+        let model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web)) { _ in
+            read += 1
+            return "Screenshot \(read)"
+        }
+        await model.start(with: [item(photoProvider(width: 700), photoProvider(width: 800))])
+        XCTAssertEqual(inbox.entries().compactMap(\.input.text), ["Screenshot 1", "Screenshot 2"])
+        // Words in a picture are as private as the picture, in every one of them.
+        XCTAssertEqual(inbox.entries().map(\.input.origin), [.picture, .picture])
+    }
+
     private func item(_ providers: NSItemProvider...) -> NSExtensionItem {
         let item = NSExtensionItem()
         item.attachments = providers
@@ -170,6 +269,69 @@ final class ShareModelTests: XCTestCase {
 
         let quick = await FirstAnswer<String>.within(30, orElse: { XCTFail("it answered") }) { "Lemon bars" }
         XCTAssertEqual(quick, "Lemon bars")
+    }
+
+    func testDoneWorksWhileThePictureIsStillBeingRead() async {
+        var done: () -> Void = {}
+        var phase: ShareModel.Phase?
+        var model: ShareModel!
+        model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web)) { _ in
+            phase = model.phase
+            model.note = "for Ana"
+            done()
+            return "Almond, milky pink"
+        }
+        done = { model.done() }
+        await model.start(with: [item(photoProvider(width: 700), photoProvider(width: 800))])
+        XCTAssertEqual(phase, .saved, "stored, so Done is on")
+        XCTAssertEqual(inbox.entries().map(\.note), ["for Ana", "for Ana"])
+        XCTAssertEqual(pictureFiles, 2)
+    }
+
+    // MARK: Readings that take too long
+
+    /// An app that's suspended runs nothing, its timer included. That time isn't the reading's fault.
+    func testTimeSpentSuspendedDoesNotCount() async {
+        ReadingClock.queue.suspend()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1) { ReadingClock.queue.resume() }
+        let answer = await FirstAnswer<String>.within(0.5, orElse: {}) {
+            Thread.sleep(forTimeInterval: 1.2)
+            return "read"
+        }
+        XCTAssertEqual(answer, "read")
+    }
+
+    /// Every stuck reading holds a thread. The limit still has to work when they're all held.
+    func testLimitHoldsWhenManyReadingsAreStuck() async {
+        let hold = DispatchSemaphore(value: 0)
+        let all = expectation(description: "every one gave up")
+        all.expectedFulfillmentCount = 90
+        for _ in 0..<90 {
+            Task.detached {
+                _ = await FirstAnswer<String>.within(0.2, orElse: {}) {
+                    hold.wait()
+                    return nil
+                }
+                all.fulfill()
+            }
+        }
+        await fulfillment(of: [all], timeout: 15)
+        for _ in 0..<90 { hold.signal() }
+    }
+
+    /// A few stuck readings stop new ones, until one is good or the app comes back.
+    func testStalledReadingsAreCountedAfresh() async {
+        let stalls = Stalls()
+        for _ in 0..<3 { stalls.stalled() }
+        XCTAssertFalse(stalls.mayTry)
+        stalls.startOver()
+        XCTAssertTrue(stalls.mayTry)
+    }
+
+    func testScreenshotsAreLeftAloneAfterSeveralStalls() async {
+        for _ in 0..<3 { _ = await ScreenshotReader.reading(in: Sample.photo(), limit: 0) }
+        XCTAssertFalse(ScreenshotReader.stalls.mayTry)
+        ScreenshotReader.stalls.startOver()
     }
 
     /// Much the way Photos hands one over.
@@ -199,11 +361,12 @@ final class ShareModelTests: XCTestCase {
             return "Almond, milky pink"
         }
         await model.start(with: [item(photoProvider(), photoProvider())])
-        let first = try XCTUnwrap(waiting.first)
-        XCTAssertTrue(first.isOnlyPicture)
+        let before = waiting.prefix(2)
+        XCTAssertEqual(before.count, 2, "both were there when the first was read")
+        XCTAssertTrue(before.allSatisfy(\.isOnlyPicture))
         let entry = try XCTUnwrap(inbox.entries().first)
-        XCTAssertEqual(inbox.entries().count, 1)
-        XCTAssertEqual(entry.id, first.id)
+        XCTAssertEqual(inbox.entries().count, 2)
+        XCTAssertEqual(entry.id, before.first?.id)
         XCTAssertEqual(entry.input.text, "Almond, milky pink")
         XCTAssertNotNil(try inbox.picture(for: entry))
     }

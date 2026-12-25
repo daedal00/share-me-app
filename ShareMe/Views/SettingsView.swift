@@ -13,6 +13,8 @@ struct SettingsView: View {
     @State private var weeklyFailed = false
     @State private var managing = false
     @State private var connecting = false
+    @State private var bringing = false
+    @Environment(SavesImport.self) private var saves
 
     var body: some View {
         NavigationStack {
@@ -55,6 +57,13 @@ struct SettingsView: View {
                 }
 
                 InviteSetting()
+                if Features.isOn(.instagramImport) {
+                    Section {
+                        Button { bringing = true } label: { BringSavesRow(job: saves.job) }.accessibilityIdentifier("bringSavesRow")
+                    } footer: {
+                        Text("From the file Instagram gives you when you ask for it.")
+                    }
+                }
 
                 if Features.isOn(.dailyPick) { DailyPickSettings(hasWeekly: weekly && Features.isOn(.weeklyReminder)) }
 
@@ -87,6 +96,7 @@ struct SettingsView: View {
             }
             .paywallSheet($paywall)
             .sheet(isPresented: $connecting) { ConnectInstagramView() }
+            .sheet(isPresented: $bringing) { BringSavesView() }
             .manageSubscriptionsSheet(isPresented: $managing)
             .alert("\(AppInfo.name) Pro", isPresented: Binding(get: { paywall == nil && store.message != nil }, set: { if !$0 { store.message = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -229,6 +239,20 @@ extension ReadingSettings {
             parts.append("Our server keeps what it finds on a public page for up to 30 days, so the next person to save that post gets it instantly. When it has to use the text your iPhone sent, it keeps the result for up to 7 days and gives it only to someone who sends the same link and the same text.")
         }
         return parts.joined(separator: "\n\n")
+    }
+}
+
+private struct BringSavesRow: View {
+    let job: SavesImport.Job?
+
+    var body: some View {
+        HStack {
+            Text("Bring Your Instagram Saves").foregroundStyle(Color.ink)
+            Spacer()
+            if let job, !job.isFinished { Text("\(job.done) of \(job.total)").monospacedDigit().foregroundStyle(Color.inkSecondary) }
+            Chevron()
+        }
+        .contentShape(.rect)
     }
 }
 

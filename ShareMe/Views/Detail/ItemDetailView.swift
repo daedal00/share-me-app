@@ -81,6 +81,7 @@ struct ItemDetailView: View {
         .onChange(of: barLook, initial: true) { _, look in backTint = look.map { BarIcon.ink($0) } ?? .ink }
         .onAppear {
             item.markOpened()
+            processor.readImported(item, in: context)
             backTint = barLook.map { BarIcon.ink($0) } ?? .ink
             UIApplication.shared.isIdleTimerDisabled = isCooking
         }
@@ -90,8 +91,8 @@ struct ItemDetailView: View {
         // Here and not in RecipeSection, which goes away if reading the post changes its category.
         .sheet(isPresented: $pickingTime) { PlanSheet(item: item, onChoose: plan) }
         .sheet(item: $recipeStart) { RecipeEditor(item: item, start: $0) }
-        .alert("Rename", isPresented: $editingTitle) {
-            TextField("Title", text: $draftTitle, prompt: Text(item.title))
+        .alert(item.needsName ? "Name It" : "Rename", isPresented: $editingTitle) {
+            TextField(item.needsName ? "Name" : "Title", text: $draftTitle, prompt: Text(item.needsName ? "Name" : item.title))
             Button("Cancel", role: .cancel) {}
             Button("Save") {
                 let trimmed = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -219,7 +220,7 @@ struct ItemDetailView: View {
     }
 
     private func rename() {
-        draftTitle = item.needsName ? "" : item.nameToEdit
+        draftTitle = item.needsName ? "" : item.nameToEdit()
         editingTitle = true
     }
 

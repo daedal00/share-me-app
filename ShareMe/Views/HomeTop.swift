@@ -22,10 +22,11 @@ extension Item {
 }
 
 extension [Item] {
+    /// Without what's set aside.
     @MainActor
     var candidates: [Rediscovery.Candidate] {
         let cooks = AppConfig.cooks
-        return map { $0.candidate($0.digest, cooks: cooks) }
+        return filter { !$0.isSetAside }.map { $0.candidate($0.digest, cooks: cooks) }
     }
 }
 
@@ -51,7 +52,7 @@ struct Today {
     var isEmpty: Bool { hero.isEmpty && others.isEmpty && unfinished.isEmpty && forgotten.isEmpty }
 
     init(items: [Item], now: Date) {
-        let read = items.filter { $0.status != .pending }
+        let read = items.filter { $0.status != .pending && !$0.isSetAside }
         let cooks = AppConfig.cooks
         var candidates: [Rediscovery.Candidate] = []
         candidates.reserveCapacity(read.count)
