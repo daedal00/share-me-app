@@ -472,6 +472,7 @@ final class SearchTests: XCTestCase {
         let start = Date()
         let index = SearchIndex([save(String(repeating: "네일", count: 50_000), String(repeating: "nail ", count: 200_000))])
         _ = index.search(String(repeating: "네일 nail ", count: 50_000))
-        XCTAssertLessThan(Date().timeIntervalSince(start), 10)
+        // Seconds on a fast Mac, half a minute on GitHub's. Getting stuck would take far longer.
+        XCTAssertLessThan(Date().timeIntervalSince(start), 60)
     }
 }
