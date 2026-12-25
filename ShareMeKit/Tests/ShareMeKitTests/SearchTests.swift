@@ -390,7 +390,8 @@ final class SearchTests: XCTestCase {
             (["last month", "el mes pasado", "지난달", "저번 달에", "from november", "noviembre", "11월"], day(2026, 11, 1), day(2026, 12, 1)),
             (["last year", "el año pasado", "작년"], day(2025, 1, 1), day(2026, 1, 1)),
             (["last summer", "verano pasado", "지난 여름"], day(2026, 6, 1), day(2026, 9, 1)),
-            (["last winter"], day(2026, 12, 1), day(2027, 3, 1)),
+            // Typed in December, so this winter has only just begun.
+            (["last winter"], day(2025, 12, 1), day(2026, 3, 1)),
             (["in may", "last may", "5월"], day(2026, 5, 1), day(2026, 6, 1)),
             (["march 2024", "marzo de 2024", "2024년 3월"], day(2024, 3, 1), day(2024, 4, 1)),
         ] {
@@ -401,6 +402,44 @@ final class SearchTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(find("2주 전")).interval.contains(day(2026, 12, 1)))
         XCTAssertEqual(find("that cafe from last month")?.rest.split(separator: " "), ["that", "cafe", "from"])
         for text in ["may be good", "march playlist", "mayo", "summer dress", "winter coat", "week night dinner", "10 minute core", "2025", "today", "오늘의집"].filter({ $0 != "today" }) { XCTAssertNil(find(text), text) }
+    }
+
+    /// "Last" is the one that's over, also while another of its kind is going on.
+    func testLastSeasonIsTheOneThatEnded() {
+        let calendar = SearchLibrary.calendar
+        func day(_ year: Int, _ month: Int, _ day: Int) -> Date { calendar.date(from: DateComponents(year: year, month: month, day: day))! }
+        for (now, text, start, end) in [
+            (day(2026, 12, 15), "last winter", day(2025, 12, 1), day(2026, 3, 1)),
+            (day(2027, 1, 10), "지난 겨울", day(2025, 12, 1), day(2026, 3, 1)),
+            (day(2026, 7, 10), "last summer", day(2025, 6, 1), day(2025, 9, 1)),
+            (day(2026, 7, 10), "verano pasado", day(2025, 6, 1), day(2025, 9, 1)),
+            (day(2026, 7, 10), "last spring", day(2026, 3, 1), day(2026, 6, 1)),
+            // Last year's, even once this year's is over.
+            (day(2026, 12, 15), "작년 여름", day(2025, 6, 1), day(2025, 9, 1)),
+        ] {
+            let found = SearchDates(now: now, calendar: calendar).find(in: SearchWords.folded(text))
+            XCTAssertEqual(found?.interval, DateInterval(start: start, end: end), text)
+        }
+    }
+
+    func testSeasonsWithTheirYearAndHolidays() {
+        let calendar = SearchLibrary.calendar
+        func day(_ year: Int, _ month: Int, _ day: Int) -> Date { calendar.date(from: DateComponents(year: year, month: month, day: day))! }
+        func find(_ text: String, on now: Date) -> SearchDates.Found? { SearchDates(now: now, calendar: calendar).find(in: SearchWords.folded(text)) }
+        let now = day(2026, 12, 15)
+        for (texts, start, end) in [
+            (["summer 2025", "in summer 2025", "summer of 2025", "verano de 2025", "2025년 여름"], day(2025, 6, 1), day(2025, 9, 1)),
+            (["before christmas last year", "last year before christmas", "antes de navidad del año pasado", "작년 크리스마스 전"], day(2025, 11, 1), day(2025, 12, 25)),
+            // Easter was 5 April 2026 and 20 April 2025: two weeks either side.
+            (["around easter", "por semana santa", "부활절 무렵"], day(2026, 3, 22), day(2026, 4, 20)),
+            (["around easter last year", "around easter 2025"], day(2025, 4, 6), day(2025, 5, 5)),
+        ] {
+            for text in texts { XCTAssertEqual(find(text, on: now)?.interval, DateInterval(start: start, end: end), text) }
+        }
+        XCTAssertEqual(find("that sofa from summer 2025", on: now)?.rest.split(separator: " "), ["that", "sofa"])
+        // Before this year's Easter has come, it was last year's.
+        XCTAssertEqual(find("around easter", on: day(2026, 2, 1))?.interval.start, day(2025, 4, 6))
+        for text in ["easter eggs", "christmas cookies", "gifts before christmas", "summer 2025x"] { XCTAssertNil(find(text, on: now)?.interval, text) }
     }
 
     func testOnlyADateListsWhatWasSavedThen() {

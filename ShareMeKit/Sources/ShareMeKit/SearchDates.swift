@@ -60,11 +60,19 @@ struct SearchDates {
             rule("(?:last|past) week|(?:la )?semana pasada") { dates, _ in dates.whole(.weekOfYear, back: 1) }, korean("(?:지난|저번) ?주") { dates, _ in dates.whole(.weekOfYear, back: 1) },
             rule("this month|este mes") { dates, _ in dates.whole(.month, back: 0) }, korean("이번 ?달") { dates, _ in dates.whole(.month, back: 0) },
             rule("(?:last|past) month|(?:el )?mes pasado") { dates, _ in dates.whole(.month, back: 1) }, korean("(?:지난|저번) ?달") { dates, _ in dates.whole(.month, back: 1) },
+            rule("before (?:christmas|xmas) last year|last year before (?:christmas|xmas)|antes de (?:la )?navidad del ano pasado") { dates, _ in dates.beforeChristmas() },
+            korean("작년 (?:크리스마스|성탄절) ?전") { dates, _ in dates.beforeChristmas() },
+            rule("(?:around|near) easter(?: (last year|20\\d\\d))?|(?:por|en) semana santa(?: (del ano pasado|de 20\\d\\d))?") { dates, found in dates.easter(found.first) },
+            korean("부활절 ?(?:무렵|즈음|쯤)") { dates, _ in dates.easter(nil) },
+            rule("(?:(?:in|from|en|de|last|back in|early|late) )?(spring|summer|fall|autumn|winter|primavera|verano|otono|invierno) (?:of |de |del )?(20\\d\\d)",
+                 isNamed: true) { dates, found in dates.season(found[0], year: Int(found[1])) },
+            korean("(20\\d\\d)년 ?(봄|여름|가을|겨울)", isNamed: true) { dates, found in dates.season(found[1], year: Int(found[0])) },
+            rule("(?:last|this past) (spring|summer|fall|autumn|winter)") { dates, found in dates.lastSeason(found[0]) },
+            rule("(primavera|verano|otono|invierno) pasad[oa]") { dates, found in dates.lastSeason(found[0]) },
+            korean("지난 ?(봄|여름|가을|겨울)") { dates, found in dates.lastSeason(found[0]) },
+            korean("작년 ?(봄|여름|가을|겨울)") { dates, found in dates.season(found[0], year: dates.thisYear - 1) },
             rule("this year|este ano") { dates, _ in dates.whole(.year, back: 0) }, korean("올해") { dates, _ in dates.whole(.year, back: 0) },
             rule("(?:last|past) year|(?:el )?ano pasado") { dates, _ in dates.whole(.year, back: 1) }, korean("작년") { dates, _ in dates.whole(.year, back: 1) },
-            rule("(?:last|this past) (spring|summer|fall|autumn|winter)") { dates, found in dates.season(found[0]) },
-            rule("(primavera|verano|otono|invierno) pasad[oa]") { dates, found in dates.season(found[0]) },
-            korean("(?:지난|작년) ?(봄|여름|가을|겨울)") { dates, found in dates.season(found[0]) },
             rule("(?:(?:in|from|en|de|last|since|back in|early|late) )?(\(anyMonth)) (?:de |del )?(20\\d\\d)", isNamed: true) { dates, found in dates.month(found[0], year: Int(found[1])) },
             rule("(?:in|from|en|last|back in) (\(anyMonth))", isNamed: true) { dates, found in dates.month(found[0], year: nil) },
             rule("(?:de )?(\(clearMonths))", isNamed: true) { dates, found in dates.month(found[0], year: nil) },
@@ -97,7 +105,7 @@ struct SearchDates {
         return months(from: number + 1, count: 1, year: year)
     }
 
-    private func season(_ name: String) -> DateInterval? {
+    private func season(_ name: String, year: Int?) -> DateInterval? {
         let start: Int
         switch name {
         case "spring", "primavera", "봄": start = 3
@@ -105,12 +113,43 @@ struct SearchDates {
         case "fall", "autumn", "otono", "가을": start = 9
         default: start = 12
         }
-        return months(from: start, count: 3, year: nil)
+        return months(from: start, count: 3, year: year)
     }
+
+    /// The last one that's over: in July, "last summer" isn't the one going on.
+    private func lastSeason(_ name: String) -> DateInterval? {
+        guard let latest = season(name, year: nil), latest.end > now else { return season(name, year: nil) }
+        return season(name, year: calendar.component(.year, from: latest.start) - 1)
+    }
+
+    /// The weeks of shopping and planning, in the year before this one.
+    private func beforeChristmas() -> DateInterval? {
+        guard let start = calendar.date(from: DateComponents(year: thisYear - 1, month: 11)),
+              let end = calendar.date(from: DateComponents(year: thisYear - 1, month: 12, day: 25)) else { return nil }
+        return DateInterval(start: start, end: end)
+    }
+
+    /// Two weeks either side of Easter Sunday: of the year that was said, or else the last one that has begun.
+    private func easter(_ said: String?) -> DateInterval? {
+        func around(_ year: Int) -> DateInterval? {
+            // The usual way of counting it (Meeus).
+            let a = year % 19, b = year / 100, c = year % 100
+            let h = (19 * a + b - b / 4 - (b - (b + 8) / 25 + 1) / 3 + 15) % 30
+            let l = (32 + 2 * (b % 4) + 2 * (c / 4) - h - c % 4) % 7
+            let n = h + l - 7 * ((a + 11 * h + 22 * l) / 451) + 114
+            guard let sunday = calendar.date(from: DateComponents(year: year, month: n / 31, day: n % 31 + 1)),
+                  let start = calendar.date(byAdding: .day, value: -14, to: sunday),
+                  let end = calendar.date(byAdding: .day, value: 15, to: sunday) else { return nil }
+            return DateInterval(start: start, end: end)
+        }
+        if let said { return around(Int(said.suffix(4)) ?? thisYear - 1) }
+        return around(thisYear).flatMap { $0.start <= now ? $0 : around(thisYear - 1) }
+    }
+
+    private var thisYear: Int { calendar.component(.year, from: now) }
 
     /// Without a year, the last time it was that month.
     private func months(from month: Int, count: Int, year: Int?) -> DateInterval? {
-        let thisYear = calendar.component(.year, from: now)
         func interval(_ year: Int) -> DateInterval? {
             guard let start = calendar.date(from: DateComponents(year: year, month: month)), let end = calendar.date(byAdding: .month, value: count, to: start) else { return nil }
             return DateInterval(start: start, end: end)
