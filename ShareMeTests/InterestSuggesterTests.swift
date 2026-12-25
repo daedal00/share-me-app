@@ -43,6 +43,21 @@ final class InterestSuggesterTests: XCTestCase {
         try library.context.fetch(FetchDescriptor<ItemCollection>()).filter { !$0.isDeleted }
     }
 
+    /// What's asked about shows the saves' pictures, so every field counts, also what was seen in the picture.
+    func testASaveThatIsPrivateInAnyFieldIsLeftOutOfTheOffer() async throws {
+        let store = ImageStore(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let items = try save(10)
+        items[0].author = "@ivf.diaries"
+        items[1].details = ItemDetails(place: PlaceDetails(name: "Fertility clinic"))
+        let suggester = InterestSuggester(defaults: defaults, pictures: store)
+        var offer = try await refreshed(suggester)
+        XCTAssertEqual(offer?.saves.map(\.id), items.dropFirst(2).map(\.id))
+        // Read after it was first offered.
+        store.keep(PictureWords(text: "Your HIV test result"), for: items[2].id)
+        offer = try await refreshed(suggester)
+        XCTAssertEqual(offer?.saves.map(\.id), items.dropFirst(3).map(\.id))
+    }
+
     /// Words brought in with an import count, though the save has no name of its own.
     func testImportedCaptionsAreSuggested() async throws {
         let items = try save(9)

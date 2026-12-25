@@ -83,7 +83,8 @@ struct CollectionTile: View {
     }
 
     private func cell(_ picture: UIImage) -> some View {
-        Color.clear.overlay { fill(picture) }.clipped()
+        // From the top: nail tips and faces are there.
+        Color.clear.overlay(alignment: .top) { fill(picture) }.clipped()
     }
 
     @ViewBuilder

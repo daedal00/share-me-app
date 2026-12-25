@@ -38,11 +38,16 @@ final class LibrarySearch {
     /// "over $100", when that was asked for and none of these costs that.
     func priceNothingFits(_ query: String, in items: [Item]) -> String? { index?.priceNothingFits(query, among: items.map(\.id)) }
 
-    /// What fits a collection with this name, best first. None until the library has been read.
-    func belonging(to name: String, in items: [Item]) -> [Item] {
+    /// What fits a collection with this name, best first. None until the library has been read. It goes over the whole
+    /// library, so it's done away from the main thread, and whoever asks keeps the answer.
+    func belonging(to name: String, in items: [Item]) async -> [Item] {
         guard let index else { return [] }
-        let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return index.belonging(to: name, among: Set(byID.keys)).compactMap { byID[$0] }
+        LibraryWork.count(\.fitsWorkedOut)
+        let among = Set(items.map(\.id))
+        let found = await Task.detached(priority: .userInitiated) { index.belonging(to: name, among: among) }.value
+        // Some may have gone in the meantime.
+        let byID = Dictionary(items.filter { !$0.isDeleted && $0.modelContext != nil }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return found.compactMap { byID[$0] }
     }
 
     /// Saves a search can't know, because they have no name. With a date in the search, those from around then.
@@ -130,7 +135,7 @@ extension [Item] {
 }
 
 /// What search needs of an item, free of the library, so it can be worked on away from the main thread.
-private struct SearchableItem: Sendable {
+struct SearchableItem: Hashable, Sendable {
     let id: UUID
     private let category: ItemCategory
     private let platform: SourcePlatform

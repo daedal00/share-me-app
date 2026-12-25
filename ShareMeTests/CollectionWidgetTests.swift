@@ -181,9 +181,15 @@ final class CollectionWidgetTests: XCTestCase {
         let byNote = save("Card", in: album)
         byNote.note = "before therapy on Monday"
         let unread = save("Not looked at yet", in: album, text: nil)
+        let byAuthor = save("Card two", in: album)
+        byAuthor.author = "@ivf.diaries"
+        let byPlace = save("Card three", in: album)
+        byPlace.details = ItemDetails(place: PlaceDetails(name: "Fertility clinic"))
+        let byThing = save("Card four", in: album)
+        words[byThing.id] = PictureWords(things: ["church"])
         let fine = save("Cherries", in: album)
         widget.choose(album, in: library.context)
-        for item in [byName, byPicture, byNote, unread] { XCTAssertFalse(hasCopy(of: item), item.title) }
+        for item in [byName, byPicture, byNote, unread, byAuthor, byPlace, byThing] { XCTAssertFalse(hasCopy(of: item), item.title) }
         XCTAssertTrue(hasCopy(of: fine))
         // Once it's known to be about something private, a copy goes.
         fine.note = "after my diagnosis"
@@ -255,6 +261,31 @@ final class CollectionTileDrawings: XCTestCase {
         try draw(.collection(name: "Nails", pictures: pictures), as: "hidden-on-a-locked-phone", .light, .large, redaction: .privacy)
         // What's drawn when the Home Screen is tinted. The tint itself is the system's.
         for (name, state) in states { try draw(state, as: "\(name)-tinted", .dark, .large, mode: .accented) }
+    }
+
+    /// Nail tips and faces are at the top of a tall picture.
+    func testATallPictureShowsItsTop() throws {
+        let size = CGSize(width: 300, height: 900), format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let tall = UIGraphicsImageRenderer(size: size, format: format).pngData { context in
+            UIColor.blue.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIColor.green.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 300, height: 120))
+        }
+        for count in 1...4 {
+            let tile = CollectionTile(state: .collection(name: "Nails", pictures: Array(repeating: tall, count: count)), appName: "Olmi")
+                .padding(16).frame(width: 158, height: 158)
+            let renderer = ImageRenderer(content: tile)
+            let image = try XCTUnwrap(renderer.cgImage)
+            // Inside the top of the first picture, past its rounded corner.
+            var pixel = [UInt8](repeating: 0, count: 4)
+            let context = try XCTUnwrap(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(try XCTUnwrap(image.cropping(to: CGRect(x: 40, y: 20, width: 1, height: 1))), in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            XCTAssertGreaterThan(pixel[1], 150, "\(count) pictures")
+            XCTAssertLessThan(pixel[2], 100, "\(count) pictures")
+        }
     }
 
     private func draw(_ state: WidgetShelf.State, as name: String, _ scheme: ColorScheme, _ size: DynamicTypeSize, redaction: RedactionReasons = [],
