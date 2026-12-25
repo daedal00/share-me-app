@@ -15,12 +15,16 @@ enum AppConfig {
         // Tests take in what's in their inbox into a throwaway library, so theirs isn't one a real share can be in.
         // `-noAppGroup` shows what a real build does without one.
         if isUITesting {
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("inbox-in-tests", isDirectory: true)
-            return hasArgument("-noAppGroup") ? .forAppGroup(nil, own: folder) : SharedInbox(directory: folder)
+            return hasArgument("-noAppGroup") ? .forAppGroup(nil, own: testInbox) : SharedInbox(directory: testInbox)
         }
         #endif
         return .forAppGroup(appGroupIdentifier)
     }
+
+    #if DEBUG
+    /// Another for each launch, so what one test shares isn't in the next one's library.
+    private static let testInbox = FileManager.default.temporaryDirectory.appendingPathComponent("inbox-\(UUID().uuidString)", isDirectory: true)
+    #endif
 
     /// Nothing is kept between launches, and nobody is asked anything.
     static var isUITesting: Bool { hasArgument("-uiTesting") || isHostingUnitTests }
