@@ -405,6 +405,26 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    /// With no mail app the button can't do its work, and what says so comes into view, however large the text.
+    func testTellUsWithoutAMailAppSaysSoInView() {
+        app.launchArguments = ["-uiTesting", "-seedSampleData", "-supportEmail", "help@example.com"] + Self.largestText
+        app.launch()
+        app.buttons["Settings"].firstMatch.tap()
+        let row = app.buttons["tellUsRow"]
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        for _ in 0..<15 where !row.exists || row.frame.maxY > app.frame.height * 0.85 { app.swipeUp() }
+        row.tap()
+        let write = app.buttons["writeToUs"]
+        XCTAssertTrue(write.waitForExistence(timeout: 5))
+        write.tap()
+        let problem = app.descendants(matching: .any)["tellUsProblem"].firstMatch
+        XCTAssertTrue(problem.waitForExistence(timeout: 5))
+        sleep(2)
+        snapshot("128-tell-us-no-mail")
+        XCTAssertLessThan(problem.frame.minY, write.frame.minY, "\(problem.frame) under the button or further down")
+        XCTAssertGreaterThan(problem.frame.maxY, 0, "\(problem.frame) scrolled past")
+    }
+
     func testDesignWalkLight() { photographWalk("light") }
     func testDesignWalkDark() { photographWalk("dark", "-forceDarkMode") }
     func testDesignWalkLargestText() { photographWalk("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
