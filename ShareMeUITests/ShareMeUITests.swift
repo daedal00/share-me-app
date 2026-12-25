@@ -481,6 +481,85 @@ final class ShareMeUITests: XCTestCase {
         shoot("6-tell-us-end")
     }
 
+    func testDesignAgainLight() { photographAgain("light") }
+    func testDesignAgainDark() { photographAgain("dark", "-forceDarkMode") }
+    func testDesignAgainLargestText() { photographAgain("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    /// The states the walks above don't reach: an existing collection, everything left out, a picture without a name,
+    /// the last page of naming, a very long name, and Tell Us without a mail app.
+    private func photographAgain(_ mode: String, _ arguments: String...) {
+        func start(_ more: String...) {
+            app.launchArguments = ["-uiTesting"] + more + arguments
+            app.launch()
+        }
+        func shoot(_ name: String) {
+            sleep(1)
+            snapshot("again-\(mode)-\(name)")
+        }
+        func scrollTo(_ element: XCUIElement) {
+            for _ in 0..<15 where !element.exists || element.frame.maxY > app.frame.height * 0.85 { app.swipeUp(velocity: .slow) }
+        }
+
+        start("-sampleNails", "-sampleCollections")
+        let row = app.buttons["interestSuggestion"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        scrollTo(row)
+        XCTAssertTrue(row.label.contains("Add them?"), row.label)
+        shoot("1-existing-row")
+        row.tap()
+        XCTAssertTrue(app.buttons["interestSave"].firstMatch.waitForExistence(timeout: 5))
+        shoot("2-existing-saves")
+        let yes = app.buttons["interestYes"]
+        for _ in 0..<12 where !(yes.exists && !yes.isEnabled) {
+            for save in app.buttons.matching(identifier: "interestSave").allElementsBoundByIndex where save.isHittable && save.isSelected && (!yes.exists || save.frame.maxY < yes.frame.minY) { save.tap() }
+            // A swipe right after a tap is sometimes lost, or taken for something else.
+            sleep(1)
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertFalse(yes.isEnabled)
+        shoot("3-all-left-out")
+
+        start("-sampleCollections")
+        let tab = button(beginning: "No name yet")
+        reveal(tab)
+        tab.tap()
+        let few = app.buttons["nameAFewUnnamed"]
+        reveal(few)
+        few.tap()
+        let field = app.textFields["nameField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        shoot("4-picture")
+        scrollTo(field)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        field.typeText("Redwoods")
+        shoot("5-picture-typing")
+        field.typeText("\n")
+        XCTAssertTrue(app.staticTexts["1 has a name"].waitForExistence(timeout: 5))
+        shoot("6-last-page")
+
+        start("-seedSampleData")
+        app.buttons["addButton"].tap()
+        let link = app.textFields["addLinkField"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
+        link.typeText("The striped crossing poster from the little print shop behind the station, the second one from the left")
+        app.buttons["confirmAddButton"].tap()
+        XCTAssertTrue(app.buttons["openAdded"].waitForExistence(timeout: 5))
+        shoot("7-long-name")
+
+        start("-seedSampleData", "-supportEmail", "help@example.com")
+        app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        let tell = app.buttons["tellUsRow"]
+        scrollTo(tell)
+        tell.tap()
+        XCTAssertTrue(app.buttons["writeToUs"].waitForExistence(timeout: 5))
+        app.buttons["writeToUs"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["tellUsProblem"].firstMatch.waitForExistence(timeout: 5))
+        shoot("8-no-mail")
+    }
+
     /// The library search is measured on (`-messyLibrary`): captions, screenshot text and what's in pictures are all found.
     func testTheMessyLibrary() {
         launch("-messyLibrary", "-features", "instagramImport=off")
