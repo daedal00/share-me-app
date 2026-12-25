@@ -1371,4 +1371,18 @@ final class InboxProcessorTests: XCTestCase {
         await library.settle()
         XCTAssertEqual(try library.items().count, 2)
     }
+
+    /// Drawing one asks Apple Maps about the place.
+    func testAHeldSaveHasNoMapForItsCover() throws {
+        let library = try TestLibrary()
+        let item = Item(category: .place, title: "Pier", status: .parsed)
+        library.context.insert(item)
+        var parsed = item.parsed
+        parsed.details.place = PlaceDetails(name: "Pier", latitude: 38.25, longitude: -9.5)
+        item.apply(parsed)
+        item.isHeld = true
+        XCTAssertEqual(item.digest.glance.cover, .place)
+        item.isHeld = false
+        XCTAssertEqual(item.digest.glance.cover, .map(latitude: 38.25, longitude: -9.5))
+    }
 }
