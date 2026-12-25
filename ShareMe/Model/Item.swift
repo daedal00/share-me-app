@@ -266,7 +266,10 @@ final class Item {
 
     /// - Parameter byHand: false for what an import or its Undo does, which says nothing about the person.
     func file(in collection: ItemCollection, byHand: Bool = true) {
-        if byHand { noteHandFiled(collection) }
+        if byHand {
+            noteHandFiled(collection)
+            CollectionUse.used(collection.id)
+        }
         guard collections?.contains(where: { $0.id == collection.id }) != true else { return }
         collections = (collections ?? []) + [collection]
     }

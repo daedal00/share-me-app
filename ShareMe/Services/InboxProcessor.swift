@@ -86,7 +86,9 @@ final class InboxProcessor {
             let entry = arrival.withoutInviteSecret
             // A short link the extension has already followed is known by the post it led to.
             let post = PostIdentity.key(for: entry.parsed?.sourceURL ?? entry.input.url)
+            let filed: Item
             if let item = byID[entry.id] {
+                filed = item
                 // The app got here before the share sheet was done.
                 Self.addNote(entry.note, to: item)
                 if let name = entry.name, !item.titleIsEdited { item.rename(to: name) }
@@ -102,6 +104,7 @@ final class InboxProcessor {
                 if let category = entry.categoryOverride, !item.categoryIsChosen { move(item, to: category, in: context) }
             // A picture nobody has seen is a save of its own, whatever post its link is of.
             } else if !entry.isUnseen, let item = post.flatMap({ byPost[$0] }) ?? entry.reelID.flatMap({ byReel[$0] }) {
+                filed = item
                 item.reelID = item.reelID ?? entry.reelID
                 saveAgain(item, input: entry.input, note: entry.note, name: entry.name, category: entry.categoryOverride, at: entry.createdAt, in: context)
             } else {
@@ -114,11 +117,16 @@ final class InboxProcessor {
                 let made = Self.item(from: entry)
                 if hasPicture { made.item.imageURLString = Item.ownPicture }
                 context.insert(made.item)
-                if let id = entry.collectionID, let collection = collections.first(where: { $0.id == id }) { made.item.file(in: collection) }
+                filed = made.item
                 new.append(made)
                 byID[entry.id] = made.item
                 if let post, !entry.isUnseen { byPost[post] = made.item }
                 if let reel = entry.reelID { byReel[reel] = made.item }
+            }
+            // Deleted in the meantime: the save just stays in the library.
+            if let id = entry.collectionID, let collection = collections.first(where: { $0.id == id }) {
+                filed.file(in: collection)
+                if filed.id == entry.id { CollectionUse.arrived(filed.id, in: id) }
             }
             unsaved[arrival.id] = arrival
         }
@@ -390,13 +398,14 @@ final class InboxProcessor {
 
     /// The item already here for the post a short link turned out to lead to. Nil if the new one has been
     /// opened or changed in the meantime: then it stays, rather than vanish from under someone. A name is no such
-    /// change, since the share sheet asks for one, and it goes along. An item with a picture of its own stays too,
-    /// or the picture would be lost. Also nil if either is being deleted, since nobody asked for that one back.
+    /// change, since the share sheet asks for one, and it goes along, as does a collection chosen there.
+    /// An item with a picture of its own stays too, or the picture would be lost. Also nil if either is being
+    /// deleted, since nobody asked for that one back.
     private static func earlier(than item: Item, at url: URL?, in context: ModelContext) -> Item? {
         guard !PostIdentity.namesPost(item.sourceURL), PostIdentity.namesPost(url),
               !item.hasOwnPicture, item.lastOpenedAt == nil, item.plannedFor == nil, !item.isFavorite, !item.isDone,
               !item.recipeIsEdited,
-              item.collections?.isEmpty != false, UndoableDelete.pendingID != item.id else { return nil }
+              (item.collections ?? []).allSatisfy({ CollectionUse.didArrive(item.id, in: $0.id) }), UndoableDelete.pendingID != item.id else { return nil }
         let id = item.id
         return existing(url, in: context) { $0.id != id && $0.id != UndoableDelete.pendingID }
     }
@@ -498,6 +507,7 @@ final class InboxProcessor {
                 let (words, origin) = ReadQuality.needsCaption(earlier.parsed) ? (reading.item.rawText, reading.item.origin) : (text, input.origin)
                 saveAgain(earlier, input: ShareInput(text: words.isEmpty ? nil : words, origin: origin), note: item.note,
                           name: item.titleIsEdited ? item.title : nil, category: item.categoryIsChosen ? item.category : nil, at: item.createdAt, in: context)
+                for collection in item.collections ?? [] { earlier.file(in: collection) }
                 // The short link may have waited offline while the post was saved another way.
                 earlier.firstSavedAt = [earlier.firstSavedAt, item.firstSavedAt].compactMap { $0 }.min()
                 // Goes last: its note, text and category are with the earlier one by now.

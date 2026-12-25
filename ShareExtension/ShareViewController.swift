@@ -86,6 +86,10 @@ final class ShareModel {
     private(set) var missedPictures = 0
     var userChangedCategory = false
 
+    /// The collections offered, and the one chosen, if any.
+    let collections: [CollectionChoice]
+    private(set) var collectionID: UUID?
+
     var onFinish: () -> Void = {}
     var onCancel: () -> Void = {}
 
@@ -112,6 +116,7 @@ final class ShareModel {
          pipeline: ExtractionPipeline = ExtractionPipeline(fetcher: MetadataFetcher(timeout: 6)),
          readText: @escaping @MainActor (Data) async -> String? = { await ScreenshotReader.text(in: $0) }) {
         self.inbox = inbox
+        collections = inbox.collectionChoices()
         self.pipeline = pipeline
         self.readText = readText
     }
@@ -247,6 +252,16 @@ final class ShareModel {
         userChangedCategory = true
         self.category = category
         sort()
+    }
+
+    /// Chooses a collection, or takes the choice back. Stored at once, so it stays when the sheet is swiped away.
+    func choose(_ id: UUID) {
+        guard !isFinished else { return }
+        collectionID = collectionID == id ? nil : id
+        entry?.collectionID = collectionID
+        for index in others.indices { others[index].collectionID = collectionID }
+        // If one can't be written now, Done tries again.
+        for entry in all { try? inbox.save(entry) }
     }
 
     func done() {

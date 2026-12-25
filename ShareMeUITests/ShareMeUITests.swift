@@ -181,6 +181,50 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    /// One tap chooses a collection, a second takes it back, and neither the name nor Done moves away for it.
+    func testSharingIntoACollection() {
+        for (mode, extra) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("large", Self.largestText)] {
+            for (argument, shot) in [("", "126-share-collection-link"), ("-sharePictures", "127-share-collection-pictures"), ("-onlyALink", "128-share-collection-name")] {
+                app.launchArguments = ["-uiTesting", "-sampleCollections", "-previewShareSheet"] + (argument.isEmpty ? [] : [argument]) + extra
+                app.launch()
+                XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 10))
+                let done = app.buttons["Done"].firstMatch, nails = app.buttons["Nails"]
+                XCTAssertTrue(done.isHittable)
+                if argument == "-onlyALink", mode != "large" { XCTAssertTrue(app.textFields["whatIsIt"].isHittable) }
+                let heading = app.staticTexts[argument == "-sharePictures" ? "Add all to a collection" : "Add to a collection"]
+                sleep(1)
+                snapshot("\(shot)-\(mode)-top")
+                for _ in 0..<6 where !nails.exists || !nails.isHittable || nails.frame.maxY > done.frame.minY { app.swipeUp() }
+                XCTAssertTrue(heading.exists)
+                XCTAssertFalse(nails.isSelected)
+                nails.tap()
+                wait(for: [expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: nails)], timeout: 3)
+                sleep(1)
+                snapshot("\(shot)-\(mode)")
+                XCTAssertTrue(done.isHittable)
+                guard argument == "-onlyALink", mode == "light" else { continue }
+                nails.tap()
+                wait(for: [expectation(for: NSPredicate(format: "isSelected == false"), evaluatedWith: nails)], timeout: 3)
+                nails.tap()
+                done.tap()
+                let collection = button(beginning: "Nails")
+                reveal(collection)
+                collection.tap()
+                XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
+                sleep(1)
+                snapshot("129-share-collection-arrived")
+                XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Instagram' OR label CONTAINS 'instagram'")).firstMatch.waitForExistence(timeout: 5))
+            }
+        }
+    }
+
+    /// Without a collection there's no row.
+    func testNoCollectionNoRowInTheShareSheet() {
+        launch("-previewShareSheet", "-onlyALink")
+        XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Add to a collection"].exists)
+    }
+
     private func shareOnlyALink(_ arguments: String...) -> XCUIElement {
         app.launchArguments = ["-uiTesting", "-previewShareSheet", "-onlyALink"] + arguments
         app.launch()

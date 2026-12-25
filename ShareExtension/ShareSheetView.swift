@@ -159,6 +159,7 @@ struct ShareSheetView: View {
                 Text(several == nil ? "Save as" : "Save all as").font(.headline).accessibilityAddTraits(.isHeader)
                 CategoryPicker(selection: model.category) { model.select($0) }
             }
+            if !model.collections.isEmpty { collectionChoices }
             VStack(alignment: .leading, spacing: 10) {
                 Text(several == nil ? "Note" : "Note for all").font(.headline).accessibilityAddTraits(.isHeader)
                 TextField("Note", text: $model.note, prompt: Text("Why did you save it?").foregroundStyle(Color.inkSecondary), axis: .vertical)
@@ -170,6 +171,19 @@ struct ShareSheetView: View {
         .padding(.horizontal, Metrics.margin)
         .padding(.top, 20)
         .animation(.snappy, value: model.asksName)
+    }
+
+    /// Optional too. A second tap takes the choice back.
+    private var collectionChoices: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(several == nil ? "Add to a collection" : "Add all to a collection").font(.headline).accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) {
+                ForEach(model.collections) { collection in
+                    ChoiceRow(title: collection.name, isSelected: model.collectionID == collection.id) { model.choose(collection.id) }
+                }
+            }
+        }
+        .sensoryFeedback(.selection, trigger: model.collectionID)
     }
 
     /// Optional, like the note.
