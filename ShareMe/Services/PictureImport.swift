@@ -118,10 +118,20 @@ final class PictureImport {
     private func run<Source>(_ sources: [Source], to collection: ItemCollection?, id: UUID, with processor: InboxProcessor, in context: ModelContext,
                              isPaced: Bool, load: (Source) async -> Data?) async {
         let time = BackgroundTime("Adding pictures")
-        var new: [Item] = []
+        var new: [Item] = [], readEarly = 0
+        func wasRead(_ picture: UUID) {
+            statuses[id]?.unreadYet.remove(picture)
+            unreadPictures.remove(picture)
+        }
         // If the collection was deleted in the meantime, they're still pictures someone chose to keep.
         func home() -> ItemCollection? { collection.flatMap { $0.isDeleted || $0.modelContext == nil ? nil : $0 } }
-        for source in sources {
+        for (index, source) in sources.enumerated() {
+            // Hundreds take a while to copy, so the first dozen are read before the rest, and there's soon something to
+            // search. Not if reading has to wait: getting them all in comes first.
+            while isPaced, index >= 12, readEarly < min(new.count, 12), conditions(true) == nil {
+                await readText(of: [new[readEarly]], with: processor, in: context, after: wasRead)
+                readEarly += 1
+            }
             if isPaced { await waitForGoodMoment(id, isReading: false) }
             var result: Result
             repeat {
@@ -164,10 +174,8 @@ final class PictureImport {
         }
         // Reading takes longest, and every picture is safe by now.
         Task {
-            await readText(of: new, with: processor, in: context, before: { if isPaced { await waitForGoodMoment(id, isReading: true) } }) {
-                statuses[id]?.unreadYet.remove($0)
-                unreadPictures.remove($0)
-            }
+            await readText(of: Array(new.dropFirst(readEarly)), with: processor, in: context,
+                           before: { if isPaced { await waitForGoodMoment(id, isReading: true) } }, after: wasRead)
             time.end()
         }
     }

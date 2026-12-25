@@ -551,6 +551,44 @@ final class InboxProcessorTests: XCTestCase {
         for item in try library.items() { await ImageStore.shared.remove(item.id) }
     }
 
+    /// Hundreds take a while to copy, and nothing can be found until something is read.
+    func testTheFirstDozenScreenshotsAreReadBeforeTheRestAreCopied() async throws {
+        let library = try TestLibrary()
+        var reads = 0, readsBeforeLoad: [Int] = []
+        let adding = PictureImport(defaults: try emptyDefaults(), conditions: { _ in nil }) { _ in
+            reads += 1
+            return ""
+        }
+        let photos = (0..<14).map { Sample.photo(width: 300 + $0 * 20, height: 310) }
+        await adding.add(photos, to: nil, with: library.processor, in: library.context, isPaced: true) { photo -> Data? in
+            readsBeforeLoad.append(reads)
+            return photo
+        }
+        XCTAssertEqual(readsBeforeLoad, Array(repeating: 0, count: 12) + [12, 12])
+        for _ in 0..<500 where adding.status(of: nil)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(reads, 14, "each once")
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
+    /// Low on power it's the reading that waits, and the pictures still have to get in.
+    func testReadingThatHasToWaitDoesNotKeepTheRestFromBeingCopied() async throws {
+        let library = try TestLibrary()
+        var reads = 0
+        let adding = PictureImport(defaults: try emptyDefaults(), conditions: { $0 ? .lowBattery : nil }, pauseStep: .milliseconds(10)) { _ in
+            reads += 1
+            return ""
+        }
+        let photos = (0..<14).map { Sample.photo(width: 310 + $0 * 20, height: 320) }
+        let task = Task { await adding.add(photos, to: nil, with: library.processor, in: library.context, isPaced: true) { $0 } }
+        for _ in 0..<500 where adding.status(of: nil)?.outcome.added != 14 { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(adding.status(of: nil)?.outcome.added, 14)
+        XCTAssertEqual(reads, 0)
+        task.cancel()
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
     func testAPictureChosenBesideALinkBecomesItsCoverIfItHasNone() async throws {
         let library = try TestLibrary()
         let first = Sample.photo(width: 670, height: 300), second = Sample.photo(width: 570, height: 300)
