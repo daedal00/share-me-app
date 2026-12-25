@@ -766,9 +766,13 @@ final class ShareMeUITests: XCTestCase {
         let row = app.buttons["nameIt"].firstMatch
         revealInItem(row)
         row.tap()
-        XCTAssertTrue(app.alerts["Name It"].waitForExistence(timeout: 3))
-        shoot("128-library-name-box")
-        app.alerts.buttons["Cancel"].tap()
+        let isLargest = arguments.contains("UICTContentSizeCategoryAccessibilityXXXL")
+        func leaveNaming(_ name: String) {
+            XCTAssertTrue((isLargest ? app.textFields["nameField"] : app.alerts["Name It"]).waitForExistence(timeout: 3))
+            shoot(name)
+            (isLargest ? app.navigationBars["1 of 1"].buttons["Done"] : app.alerts.buttons["Cancel"]).tap()
+        }
+        leaveNaming("128-library-name-box")
         for _ in 0..<3 where !few.isHittable { app.swipeDown(velocity: .slow) }
         few.tap()
         XCTAssertTrue(app.textFields["nameField"].waitForExistence(timeout: 5))
@@ -781,8 +785,7 @@ final class ShareMeUITests: XCTestCase {
         revealInItem(name)
         shoot("124-link-page")
         name.tap()
-        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 3))
-        shoot("125-name-box")
+        leaveNaming("125-name-box")
 
         start("-sampleLinks")
         _ = search("chrome nails")
@@ -1946,6 +1949,43 @@ final class ShareMeUITests: XCTestCase {
         snapshot("121-search-offers-largest")
         XCTAssertLessThanOrEqual(look.frame.maxY, keyboard.frame.minY, "under the keyboard: \(look.frame)")
         XCTAssertTrue(look.isHittable)
+    }
+
+    /// With the largest text a box for a name is squeezed, so the page for naming asks, about that one save.
+    func testTheLargestTextNamesOnAPage() {
+        for fromItsPage in [false, true] {
+            app.launchArguments = ["-uiTesting", "-sampleLinks"] + Self.largestText
+            app.launch()
+            let tab = button(beginning: "No name yet")
+            reveal(tab)
+            tab.tap()
+            if fromItsPage {
+                let card = button(beginning: "Idea: Reel")
+                reveal(card)
+                card.tap()
+                let name = app.buttons["nameThis"]
+                revealInItem(name)
+                name.tap()
+            } else {
+                let row = app.buttons["nameIt"].firstMatch
+                revealInItem(row)
+                row.tap()
+            }
+            let field = app.textFields["nameField"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5), "from its page: \(fromItsPage)")
+            XCTAssertFalse(app.alerts.firstMatch.exists)
+            XCTAssertTrue(app.navigationBars["1 of 1"].exists, "only that one")
+            revealInItem(field)
+            field.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+            field.typeText("Zebra nails")
+            sleep(1)
+            snapshot("128-naming-one-\(fromItsPage ? "from-page" : "from-card")")
+            app.buttons["nextToName"].tap()
+            // Back where they were, as from the box.
+            XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+            if !fromItsPage { XCTAssertTrue(app.buttons["No name yet, 29"].waitForExistence(timeout: 5)) }
+        }
     }
 
     // MARK: Finishing a recipe

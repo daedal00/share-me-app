@@ -44,11 +44,23 @@ extension View {
 private struct NameAlert: ViewModifier {
     @Binding var item: Item?
     @State private var draft = ""
+    /// With the largest text the box is squeezed, so a save without a name is asked about on a page.
+    @State private var onPage: Item?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var asksOnPage: Bool { typeSize.isAccessibilitySize && item?.needsName == true }
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: item?.id) { _, _ in draft = item.map { $0.isUnnamed || $0.needsName ? "" : $0.nameToEdit() } ?? "" }
-            .alert(item.map { $0.needsName || $0.isUnnamed } ?? true ? "Name It" : "Rename", isPresented: Binding { item != nil } set: { if !$0 { item = nil } }, presenting: item) { item in
+            .onChange(of: item?.id) { _, _ in
+                if asksOnPage { (onPage, item) = (item, nil) }
+                draft = item.map { $0.isUnnamed || $0.needsName ? "" : $0.nameToEdit() } ?? ""
+            }
+            .sheet(item: $onPage) { NameAFewView(only: [$0.id]) }
+            .onChange(of: onPage?.needsName) { _, needsName in
+                if needsName == false { onPage = nil }
+            }
+            .alert(item.map { $0.needsName || $0.isUnnamed } ?? true ? "Name It" : "Rename", isPresented: Binding { item != nil && !asksOnPage } set: { if !$0 { item = nil } }, presenting: item) { item in
                 TextField("Name", text: $draft, prompt: Text(item.isUnnamed ? "Name" : item.title))
                 Button("Cancel", role: .cancel) {}
                 Button("Save") {
