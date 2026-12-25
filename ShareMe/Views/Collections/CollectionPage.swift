@@ -410,7 +410,7 @@ struct CollectionPage: View {
     }
 
     private func add(_ saves: [Item]) {
-        withAnimation(reduceMotion ? Feel.calm : .snappy) { for save in saves where !save.isDeleted { save.file(in: collection) } }
+        withAnimation(reduceMotion ? Feel.calm : .snappy) { collection.add(saves) }
         Task { await finishStarting() }
     }
 

@@ -11,7 +11,7 @@ enum SampleData {
             let item = Item(createdAt: AppConfig.now.addingTimeInterval(Double(-offset * offset) * 3600 * 20), title: parsed.title)
             item.apply(parsed)
             if offset == 0 { item.isFavorite = true }
-            if offset == 2 { item.markDone(true) }
+            if offset == 2 { item.setDone(true) }
             context.insert(item)
         }
         try? context.save()
@@ -29,7 +29,7 @@ enum SampleData {
             }
             // Old enough to come before the newer dinners.
             if item.title.contains("orzo") { item.createdAt = AppConfig.now.addingTimeInterval(-3 * day) }
-            if item.title.contains("cookies") { item.markDone(true) }
+            if item.title.contains("cookies") { item.setDone(true) }
         }
         func reel(_ id: String) -> URL? { URL(string: "https://www.instagram.com/reel/\(id)/") }
         let noodles = RecipeDetails(servings: "2 servings", totalTime: "15 min",
@@ -191,7 +191,7 @@ enum SampleData {
                 }
                 context.insert(item)
                 item.file(in: collection)
-                if save.isDone { item.markDone(true, in: collection) }
+                if save.isDone { item.setDone(true, in: collection) }
             }
             return collection
         }

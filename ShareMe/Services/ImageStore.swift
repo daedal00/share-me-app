@@ -210,6 +210,7 @@ actor ImageStore {
     nonisolated func words(for ids: [UUID]) -> [UUID: PictureWords] {
         var words: [UUID: PictureWords] = [:]
         for id in ids {
+            LibraryWork.count(\.wordFilesRead)
             guard let data = try? Data(contentsOf: file(id, "words")) else { continue }
             words[id] = try? JSONDecoder().decode(PictureWords.self, from: data)
         }

@@ -23,11 +23,18 @@ public struct InterestSuggestion: Equatable, Sendable {
 
     /// The interest with the most saves. `declined` are `Interest.id`s the person said no to. Nil if the task was cancelled.
     public static func best(in saves: [InterestSave], declined: Set<String> = []) -> InterestSuggestion? {
-        var found: [Interest: [UUID]] = [:]
+        var sorted: [(save: UUID, interest: Interest)] = []
         for save in saves {
             if Task.isCancelled { return nil }
-            if let interest = sure(of: save), !declined.contains(interest.id) { found[interest, default: []].append(save.id) }
+            if let interest = sure(of: save) { sorted.append((save.id, interest)) }
         }
+        return best(of: sorted, declined: declined)
+    }
+
+    /// The same, for saves that are sorted already.
+    public static func best(of sorted: [(save: UUID, interest: Interest)], declined: Set<String> = []) -> InterestSuggestion? {
+        var found: [Interest: [UUID]] = [:]
+        for (save, interest) in sorted where !declined.contains(interest.id) { found[interest, default: []].append(save) }
         let best = found.max { ($0.value.count, $1.key.id) < ($1.value.count, $0.key.id) }
         guard let best, best.value.count >= minimum else { return nil }
         return InterestSuggestion(interest: best.key, saves: best.value)

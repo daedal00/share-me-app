@@ -30,7 +30,7 @@ struct CollectionItemMenu: View {
             Label(collection.style.doneWord.action, systemImage: isDone ? "checkmark.circle.fill" : "circle")
         }
         Button(action: onRename) { Label("Rename", systemImage: "pencil") }
-        Button { withAnimation(.snappy) { item.takeOut(of: collection) } } label: { Label("Not in This Collection", systemImage: "rectangle.stack.badge.minus") }
+        Button { withAnimation(.snappy) { item.choose(collection, isIn: false) } } label: { Label("Not in This Collection", systemImage: "rectangle.stack.badge.minus") }
         Divider()
         Button(role: .destructive) { undoableDelete.delete(item, in: context) } label: { Label("Delete", systemImage: "trash") }
     }

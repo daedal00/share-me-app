@@ -154,7 +154,13 @@ final class Item {
         if reachedLink { readAt = .now }
     }
 
+    /// For a tap, so it's on disk at once. `setDone` is for many at a time, and whoever uses it stores them.
     func markDone(_ done: Bool) {
+        setDone(done)
+        modelContext?.storeNow()
+    }
+
+    func setDone(_ done: Bool) {
         isDone = done
         doneAt = done ? .now : nil
     }
@@ -182,11 +188,16 @@ final class Item {
 
     /// Ticks it off in a collection. Whether that says something about it elsewhere depends on the collection: see `ticksAreItsOwn`.
     func markDone(_ done: Bool, in collection: ItemCollection) {
+        setDone(done, in: collection)
+        modelContext?.storeNow()
+    }
+
+    func setDone(_ done: Bool, in collection: ItemCollection) {
         // Ticked while the collection was shown another way. Taking that back says nothing about the save elsewhere either.
         let hasItsTick = doneIn.contains(collection.id.uuidString)
         forgetTicks(in: collection)
         if !collection.ticksAreItsOwn, done || !hasItsTick {
-            markDone(done)
+            setDone(done)
         } else if done {
             doneIn.append(collection.id.uuidString)
         } else if isDone {
@@ -245,6 +256,12 @@ final class Item {
     func noteHandFiled(_ collection: ItemCollection) {
         let id = collection.id.uuidString
         if !handFiled.contains(id) { handFiled.append(id) }
+    }
+
+    /// The person put it in a collection, or took it out, with a tap.
+    func choose(_ collection: ItemCollection, isIn: Bool) {
+        if isIn { file(in: collection) } else { takeOut(of: collection) }
+        modelContext?.storeNow()
     }
 
     /// - Parameter byHand: false for what an import or its Undo does, which says nothing about the person.

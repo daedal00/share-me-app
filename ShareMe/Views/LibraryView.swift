@@ -270,6 +270,7 @@ struct LibraryView: View {
             .onChange(of: home.tabs.contains { $0.filter == .unnamed }) { _, any in if !any, filter == .unnamed { filter = .all } }
             .padding(.bottom, 24)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { [movement] _ in movement.last = .now }
+            .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY > -1 } action: { [movement] in movement.isAtTop = $0 }
         }
         .refreshable { processor.drain(into: context) }
     }
@@ -297,7 +298,8 @@ struct LibraryView: View {
         guard !Task.isCancelled else { return }
         // Filing into a shared collection would send the save to the others.
         let shared = collections.filter { sharing.isOn && sharing.shared(from: $0.id) != nil }.map(\.name)
-        await suggester.refresh(items, without: shared)
+        // The row comes and changes only while Home is at the very top and untouched, so no card moves from under a finger.
+        await suggester.refresh(items, without: shared) { movement.isStillAtTop(since: shownAt) }
     }
 
     private func saves(_ home: HomeContents) -> some View {

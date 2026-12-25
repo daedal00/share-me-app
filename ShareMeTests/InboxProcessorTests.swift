@@ -840,6 +840,58 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertNil(wordless.origin, "nothing was read in it")
     }
 
+    private func bareSaves(_ count: Int, in library: TestLibrary) -> [Item] {
+        (0..<count).map { _ in
+            let item = Item(title: InboxEntry.pictureTitle, status: .parsed)
+            item.imageURLString = Item.ownPicture
+            library.context.insert(item)
+            return item
+        }
+    }
+
+    /// Thousands of pictures may have no text. They aren't gone through again each time Olmi comes to the front.
+    func testAPictureWithNothingInItIsLookedAtOncePerLaunch() async throws {
+        let store = ImageStore(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let library = try TestLibrary(pictures: store)
+        let items = bareSaves(3, in: library)
+        store.keep(PictureWords(colors: ["green"]), for: items[0].id)
+        store.keep(PictureWords(text: "9:41"), for: items[1].id)
+        func looked() async -> Int {
+            let before = LibraryWork.soFar.wordFilesRead
+            await library.processor.useWordsAlreadyRead(in: library.context)
+            return LibraryWork.soFar.wordFilesRead - before
+        }
+        var count = await looked()
+        XCTAssertEqual(count, 3)
+        count = await looked()
+        XCTAssertEqual(count, 1, "only the one that isn't read yet")
+        store.keep(PictureWords(text: "Lemon bars\nIngredients\n1 cup flour\n2 lemons"), for: items[2].id)
+        count = await looked()
+        XCTAssertEqual(count, 1)
+        XCTAssertTrue(items[2].rawText.hasPrefix("Lemon bars"), "read since")
+    }
+
+    /// Hundreds of texts may be waiting. Home stays usable while they're taken in.
+    func testWaitingWordsAreTakenInGroups() async throws {
+        let store = ImageStore(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let library = try TestLibrary(pictures: store)
+        let items = bareSaves(60, in: library)
+        for item in items { store.keep(PictureWords(text: "Lemon bars\nIngredients\n1 cup flour\n2 lemons"), for: item.id) }
+        var seen: Set<Int> = [], isDone = false
+        let other = Task { @MainActor in
+            while !isDone {
+                seen.insert(items.count { !$0.rawText.isEmpty })
+                try? await Task.sleep(for: .milliseconds(1))
+            }
+        }
+        await library.processor.useWordsAlreadyRead(in: library.context)
+        isDone = true
+        await other.value
+        await library.settle(seconds: 60)
+        XCTAssertTrue(items.allSatisfy { !$0.rawText.isEmpty })
+        XCTAssertTrue(seen.contains { $0 > 0 && $0 < 60 }, "something else got a turn in between: \(seen.sorted())")
+    }
+
     // MARK: Words read in a picture open nothing by themselves
 
     private let signIn = "Lemon bars\nIngredients\n1 cup flour\n2 lemons\nhttps://example.com/sign-in?token=once"
