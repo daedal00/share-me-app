@@ -13,6 +13,8 @@ struct SavePicker: View {
     var next: String?
     /// The collection's name. What fits it comes first.
     var name: String?
+    /// A tap picks that save and closes, with nothing else to press.
+    var picksOne = false
     let onAdd: ([Item]) -> Void
     @State private var text = ""
     /// Kept while they search for more.
@@ -48,11 +50,13 @@ struct SavePicker: View {
             .scrollDismissesKeyboard(.immediately)
             .background(Color.page)
             .floatingAtBottom {
-                ActionBar {
-                    Button(next ?? (chosen.isEmpty ? "Add" : chosen.count == 1 ? "Add 1 Save" : "Add \(chosen.count) Saves"), action: add)
-                        .buttonStyle(.main)
-                        .disabled(chosen.isEmpty)
-                        .accessibilityIdentifier("addChosenSaves")
+                if !picksOne {
+                    ActionBar {
+                        Button(next ?? (chosen.isEmpty ? "Add" : chosen.count == 1 ? "Add 1 Save" : "Add \(chosen.count) Saves"), action: add)
+                            .buttonStyle(.main)
+                            .disabled(chosen.isEmpty)
+                            .accessibilityIdentifier("addChosenSaves")
+                    }
                 }
             }
             .navigationTitle("Your Saves")
@@ -76,7 +80,10 @@ struct SavePicker: View {
 
     private func row(_ item: Item) -> some View {
         let isChosen = chosen.contains(item.id)
-        return Button { chosen.formSymmetricDifference([item.id]) } label: {
+        return Button {
+            chosen.formSymmetricDifference([item.id])
+            if picksOne { add() }
+        } label: {
             HStack(spacing: 14) {
                 FilledCoverThumb(item: item)
                 VStack(alignment: .leading, spacing: 1) {
@@ -85,7 +92,7 @@ struct SavePicker: View {
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                CheckCircle(isOn: isChosen)
+                if !picksOne { CheckCircle(isOn: isChosen) }
             }
             .padding(.vertical, 10)
             .contentShape(.rect)

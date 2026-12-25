@@ -262,11 +262,13 @@ public struct SearchIndex: Sendable {
         // 0 for a price that fits, 1 where none can be compared, 2 for one that doesn't.
         let cost = limit.map { limit in slots.map { slot in limit.fits(slot.price).map { $0 ? 0 : 2 } ?? 1 } }
         let isWanted = slots.map { slot in !slot.isGone && among?.contains(slot.id) != false }
+        // How far a price that doesn't fit is from the limit.
+        let distance = { (slot: Int) in cost?[slot] == 2 ? abs(slots[slot].price!.amount - limit!.price.amount) : 0 }
         let dated = when.map(fit)
         guard !asked.isEmpty else {
             // With only a date: what's about that month, then what was saved in it.
             let ids = slots.indices.filter { isWanted[$0] && (dated == nil || dated![$0] >= 0.9) }
-                .sorted { (cost?[$0] ?? 1, -(dated?[$0] ?? 1), slots[$0].isUnnamed ? 1 : 0, ages[$0]) < (cost?[$1] ?? 1, -(dated?[$1] ?? 1), slots[$1].isUnnamed ? 1 : 0, ages[$1]) }
+                .sorted { (cost?[$0] ?? 1, distance($0), -(dated?[$0] ?? 1), slots[$0].isUnnamed ? 1 : 0, ages[$0]) < (cost?[$1] ?? 1, distance($1), -(dated?[$1] ?? 1), slots[$1].isUnnamed ? 1 : 0, ages[$1]) }
                 .map { slots[$0].id }
             return (ids, when != nil && ids.isEmpty, [])
         }
@@ -321,16 +323,33 @@ public struct SearchIndex: Sendable {
         }
         var ranked = shown.sorted { (order[$0]!, slots[$0].id.uuidString) > (order[$1]!, slots[$1].id.uuidString) }
         if let cost {
-            // What costs too much goes last. Before that, those with all the words stay ahead, and a price that fits leads.
-            let place = { (slot: Int) in (cost[slot] == 2 ? 1 : 0, hasAll[slot] ? 0 : 1, cost[slot]) }
+            // What costs too much goes last, the nearest price first. Before that, those with all the words stay ahead, and a
+            // price that fits leads.
+            let place = { (slot: Int) in (cost[slot] == 2 ? 1 : 0, hasAll[slot] ? 0 : 1, cost[slot], distance(slot)) }
             ranked = ranked.enumerated().sorted { one, other in
                 let (a, b) = (place(one.element), place(other.element))
-                return (a.0, a.1, a.2, one.offset) < (b.0, b.1, b.2, other.offset)
+                return (a.0, a.1, a.2, a.3, one.offset) < (b.0, b.1, b.2, b.3, other.offset)
             }.map(\.element)
         }
         let ids = ranked.map { slots[$0].id }
         let sure = ranked.filter { hasAll[$0] && scores[$0] >= best * Self.sure }.map { slots[$0].id }
         return (ids, !shown.contains { hasAll[$0] && isPlain[$0] }, sure)
+    }
+
+    /// "over $100", when that was typed and none of these costs that. Nil when one does, or none has a price to go by.
+    public func priceNothingFits(_ typed: String, among ids: [UUID]) -> String? {
+        guard let limit = PriceLimit.find(in: SearchWords.folded(String(typed.prefix(200)))) else { return nil }
+        let fits = ids.compactMap { id in slotOf[id].flatMap { limit.fits(slots[$0].price) } }
+        return fits.isEmpty || fits.contains(true) ? nil : limit.words
+    }
+
+    /// Whether what was typed asks only when or how much, and has no words of its own.
+    public static func isOnlyDateOrPrice(_ typed: String, now: Date = Date(), calendar: Calendar = .current) -> Bool {
+        let whole = SearchWords.folded(String(typed.prefix(200)))
+        let limit = PriceLimit.find(in: whole)
+        let text = limit?.rest ?? whole
+        let when = SearchDates(now: now, calendar: calendar).find(in: text)
+        return (limit != nil || when != nil) && SearchWords.split(when?.rest ?? text).allSatisfy(SearchWords.empty.contains)
     }
 
     /// Whether a save was saved around the date that was typed, going by when it was saved, first and last. Nil if none was.

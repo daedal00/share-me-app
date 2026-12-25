@@ -3626,3 +3626,103 @@ final class ShareMeUITests: XCTestCase {
         shoot("42-large-text-recipe")
     }
 }
+
+/// A search that misses can be kept, and "Found It" later makes its words find a save.
+final class LookElsewhereUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+    }
+
+    private func search(_ words: String, _ arguments: [String] = []) -> XCUIElement {
+        app.launchArguments = ["-uiTesting", "-seedSampleData"] + arguments
+        app.launch()
+        app.buttons["searchButton"].tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(words)
+        return field
+    }
+
+    private func clear(_ field: XCUIElement) {
+        field.buttons["Clear text"].tap()
+    }
+
+    private func shoot(_ name: String) {
+        sleep(1)
+        let screenshot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testAKeptSearchIsFoundByItsWordsAfterFoundIt() {
+        let field = search("zebra sofa")
+        let keep = app.buttons["keepLooking"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        keep.tap()
+        XCTAssertTrue(app.staticTexts["Still looking for “zebra sofa”"].waitForExistence(timeout: 3))
+
+        clear(field)
+        XCTAssertTrue(app.staticTexts["Still looking for"].waitForExistence(timeout: 3))
+        app.buttons["foundIt"].tap()
+        let pick = app.buttons["One-pan lemon orzo dinner in 25 minutes!"]
+        XCTAssertTrue(pick.waitForExistence(timeout: 5))
+        pick.tap()
+        XCTAssertTrue(app.staticTexts["“zebra sofa” now finds it"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Still looking for"].exists)
+
+        field.tap()
+        field.typeText("zebra sofa")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Recipe: One-pan")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["No Results for “zebra sofa”"].exists)
+        XCTAssertFalse(keep.exists)
+    }
+
+    func testAPriceNothingFitsIsSaidAndOnlyAPriceIsNotKept() {
+        let field = search("over $100000")
+        XCTAssertTrue(app.staticTexts["Nothing over $100,000"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Closest matches"].exists)
+        XCTAssertFalse(app.buttons["keepLooking"].exists)
+        clear(field)
+        field.typeText("jacket over $100000")
+        XCTAssertTrue(app.buttons["keepLooking"].waitForExistence(timeout: 5))
+    }
+
+    func testDesignLookElsewhereLight() { photograph("light") }
+    func testDesignLookElsewhereDark() { photograph("dark", "-forceDarkMode") }
+    func testDesignLookElsewhereLargestText() { photograph("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    private func photograph(_ mode: String, _ arguments: String...) {
+        let field = search("green sofa", arguments)
+        let keep = app.buttons["keepLooking"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        shoot("\(mode)-1-offered")
+        if !keep.isHittable { app.swipeUp() }
+        keep.tap()
+        shoot("\(mode)-2-kept")
+        clear(field)
+        XCTAssertTrue(app.buttons["foundIt"].waitForExistence(timeout: 5))
+        shoot("\(mode)-3-list")
+        if !app.buttons["foundIt"].isHittable { app.swipeUp() }
+        app.buttons["foundIt"].tap()
+        XCTAssertTrue(app.staticTexts["Tap the one you found."].waitForExistence(timeout: 5))
+        shoot("\(mode)-4-pick")
+        app.buttons["Cancel"].tap()
+        field.tap()
+        field.typeText("zzqx")
+        XCTAssertTrue(app.staticTexts["No Results for “zzqx”"].waitForExistence(timeout: 5))
+        // With the largest text the button starts under the keyboard.
+        if !keep.isHittable { app.swipeUp() }
+        shoot("\(mode)-5-nothing")
+        clear(field)
+        field.tap()
+        field.typeText("jacket over $1000")
+        XCTAssertTrue(app.staticTexts["Nothing over $1,000"].waitForExistence(timeout: 5))
+        shoot("\(mode)-6-price")
+    }
+}

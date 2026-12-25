@@ -33,6 +33,9 @@ final class LibrarySearch {
         return (found.ids.compactMap { byID[$0] }, found.isWeak)
     }
 
+    /// "over $100", when that was asked for and none of these costs that.
+    func priceNothingFits(_ query: String, in items: [Item]) -> String? { index?.priceNothingFits(query, among: items.map(\.id)) }
+
     /// What fits a collection with this name, best first. None until the library has been read.
     func belonging(to name: String, in items: [Item]) -> [Item] {
         guard let index else { return [] }
