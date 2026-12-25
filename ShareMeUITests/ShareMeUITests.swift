@@ -321,6 +321,77 @@ final class ShareMeUITests: XCTestCase {
         snapshot("125-messy-picture-search")
     }
 
+    /// Nothing is made until it's asked and answered: the saves are shown first, one can be left out, and Undo takes it back.
+    func testMakingTheSuggestedCollection() {
+        launch("-sampleNails")
+        let row = app.buttons["interestSuggestion"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.label.contains("9 saves look like Nails"), row.label)
+        row.tap()
+        // The sheet's row, not the card of the same save behind it.
+        let first = app.buttons.matching(identifier: "interestSave").matching(NSPredicate(format: "label BEGINSWITH %@", "Aura nails in soft pink")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(first.isSelected, first.debugDescription)
+        first.tap()
+        XCTAssertFalse(first.isSelected)
+        app.buttons["interestYes"].tap()
+        XCTAssertTrue(app.staticTexts["Made “Nails” with 8 saves"].waitForExistence(timeout: 5))
+        XCTAssertFalse(row.exists)
+        app.buttons["undoDelete"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.label.contains("9 saves look like Nails"), row.label)
+
+        row.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        first.tap()
+        app.buttons["interestYes"].tap()
+        // The one left out isn't asked about again, and eight are in the collection.
+        XCTAssertTrue(app.buttons["undoDelete"].waitForNonExistence(timeout: 15))
+        XCTAssertFalse(row.exists)
+        XCTAssertTrue(button(beginning: "Nails").exists)
+    }
+
+    func testSayingNoToTheSuggestedCollection() {
+        launch("-sampleNails")
+        let row = app.buttons["interestSuggestion"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        let no = app.buttons["interestNo"]
+        XCTAssertTrue(no.waitForExistence(timeout: 5))
+        no.tap()
+        XCTAssertTrue(app.staticTexts["Won’t ask about Nails again"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["undoDelete"].waitForNonExistence(timeout: 15))
+        XCTAssertFalse(row.waitForExistence(timeout: 3))
+    }
+
+    func testDesignSuggestionLight() { photographSuggestion("light") }
+    func testDesignSuggestionDark() { photographSuggestion("dark", "-forceDarkMode") }
+    func testDesignSuggestionLargeText() { photographSuggestion("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    private func photographSuggestion(_ mode: String, _ arguments: String...) {
+        app.launchArguments = ["-uiTesting", "-sampleNails"] + arguments
+        app.launch()
+        func shoot(_ name: String) {
+            sleep(1)
+            snapshot("interest-\(mode)-\(name)")
+        }
+        let row = app.buttons["interestSuggestion"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        for _ in 0..<6 where !row.isHittable || row.frame.maxY > app.frame.height * 0.8 { app.swipeUp(velocity: .slow) }
+        shoot("1-row")
+        row.tap()
+        let save = app.buttons["interestSave"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        shoot("2-saves")
+        let yes = app.buttons["interestYes"]
+        for _ in 0..<12 where !yes.isHittable { app.swipeUp() }
+        if arguments.contains("UICTContentSizeCategoryAccessibilityXXXL") { shoot("3-answers") }
+        yes.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Made'")).firstMatch.waitForExistence(timeout: 5))
+        shoot("4-made")
+    }
+
     /// Its own page offers the name before the longer way of filling it in, in the same words as everywhere.
     func testNamingFromItsOwnPage() {
         launch("-sampleLinks")
