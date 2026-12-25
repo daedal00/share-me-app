@@ -213,7 +213,8 @@ public struct SearchIndex: Sendable {
         find(typed, among: among, now: now, calendar: calendar).ids
     }
 
-    /// The same, and whether it may have missed: something was typed and no save has all of it.
+    /// The same, and whether it may have missed: something was typed and no save has all of it. One word alone also has to
+    /// fit some save as more than a typo of another word or a piece of it: "fryer" isn't surely "dryer".
     public func find(_ typed: String, among: Set<UUID>? = nil, now: Date = Date(), calendar: Calendar = .current) -> (ids: [UUID], isWeak: Bool) {
         let text = SearchWords.folded(String(typed.prefix(200)))
         let when = SearchDates(now: now, calendar: calendar).find(in: text)
@@ -235,9 +236,10 @@ public struct SearchIndex: Sendable {
         }
 
         var scores = [Float](repeating: 0, count: slots.count), total: Float = 0
-        var hasAll = isWanted, telling = [Int](repeating: 0, count: slots.count)
+        var hasAll = isWanted, isPlain = isWanted, telling = [Int](repeating: 0, count: slots.count)
         let size = Float(isWanted.reduce(0) { $0 + ($1 ? 1 : 0) })
-        for (best, isThere, source) in matches(for: Array(asked.prefix(12))) {
+        for (best, isThere, source, plainly) in matches(for: Array(asked.prefix(12))) {
+            if asked.count == 1 { isPlain = plainly }
             for slot in telling.indices { telling[slot] += source[slot].rawValue }
             for slot in hasAll.indices where !isThere[slot] { hasAll[slot] = false }
             // How many it's in says how much it means. One nobody has can't tell saves apart.
@@ -282,7 +284,7 @@ public struct SearchIndex: Sendable {
             order[slot] = last - 0.001 * (2 - own)
         }
         let ids = shown.sorted { (order[$0]!, slots[$0].id.uuidString) > (order[$1]!, slots[$1].id.uuidString) }.map { slots[$0].id }
-        return (ids, !shown.contains { hasAll[$0] })
+        return (ids, !shown.contains { hasAll[$0] && isPlain[$0] })
     }
 
     /// Whether a save was saved around the date that was typed, going by when it was saved, first and last. Nil if none was.
@@ -322,19 +324,22 @@ public struct SearchIndex: Sendable {
         }.max() ?? 0.15
     }
 
-    /// For each word, how well each save has it, whether that's enough to say it's there, and what says so.
-    private func matches(for words: [String]) -> [(best: [Float], isThere: [Bool], source: [Source])] {
+    /// For each word, how well each save has it, whether that's enough to say it's there, what says so, and whether it's
+    /// there without guessing at a typo or going by a piece of the word.
+    private func matches(for words: [String]) -> [(best: [Float], isThere: [Bool], source: [Source], plainly: [Bool])] {
         let stemmed = words.map(SearchWords.stem)
         let concepts = SearchConcepts.shared.meanings(of: words, stems: stemmed)
         return words.indices.map { index in
             let word = words[index], stem = stemmed[index]
             var best = [Float](repeating: 0, count: slots.count), isThere = [Bool](repeating: false, count: slots.count)
             var source = [Source](repeating: .kind, count: slots.count)
-            func take(_ postings: [Posting], _ quality: Float) {
+            var plainly = [Bool](repeating: false, count: slots.count)
+            func take(_ postings: [Posting], _ quality: Float, isGuess: Bool = false) {
                 for posting in postings {
                     best[Int(posting.slot)] = max(best[Int(posting.slot)], posting.weight * quality)
                     guard quality >= Self.isThere else { continue }
                     isThere[Int(posting.slot)] = true
+                    if !isGuess { plainly[Int(posting.slot)] = true }
                     source[Int(posting.slot)] = max(source[Int(posting.slot)], posting.source)
                 }
             }
@@ -348,14 +353,14 @@ public struct SearchIndex: Sendable {
                 let joined = other < index ? words[other] + word : word + words[other]
                 if let number = numbers[joined] { take(terms[number].postings, 0.95); isKnown = true }
             }
-            partial(word, isKnown: isKnown, take)
-            if !isKnown { for id in SearchConcepts.shared.guess(word) { take(meanings[id] ?? [], 0.55) } }
-            return (best, isThere, source)
+            partial(word, isKnown: isKnown, take: { take($0, $1) }, guess: { take($0, $1, isGuess: true) })
+            if !isKnown { for id in SearchConcepts.shared.guess(word) { take(meanings[id] ?? [], 0.55, isGuess: true) } }
+            return (best, isThere, source, plainly)
         }
     }
 
     /// Looks through every word there is.
-    private func partial(_ word: String, isKnown: Bool, _ take: ([Posting], Float) -> Void) {
+    private func partial(_ word: String, isKnown: Bool, take: ([Posting], Float) -> Void, guess: ([Posting], Float) -> Void) {
         let letters = SearchWords.letters(word), mask = SearchWords.mask(letters)
         let isKorean = Words.isKorean(word)
         let typos = isKnown ? 0 : SearchWords.allowedTypos(letters)
@@ -372,11 +377,11 @@ public struct SearchIndex: Sendable {
             // "Greensofa": both words are in there.
             if !isKnown, term.letters.count >= 4, term.letters.count < letters.count, term.mask & ~mask == 0,
                letters.starts(with: term.letters) || letters.suffix(term.letters.count).elementsEqual(term.letters) {
-                take(term.postings, 0.6 * Float(term.letters.count) / Float(letters.count))
+                guess(term.postings, 0.6 * Float(term.letters.count) / Float(letters.count))
             }
             if typos > 0, (mask & ~term.mask).nonzeroBitCount <= typos, (term.mask & ~mask).nonzeroBitCount <= typos,
                let count = SearchWords.typos(letters, term.letters, atMost: typos) {
-                take(term.postings, count == 1 ? 0.75 : 0.55)
+                guess(term.postings, count == 1 ? 0.75 : 0.55)
             }
         }
     }

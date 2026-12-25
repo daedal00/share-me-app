@@ -44,9 +44,12 @@ struct SearchView: View {
     }
 
     @ViewBuilder
-    private func found(_ results: [Item]) -> some View {
+    private func found(_ results: [Item], isWeak: Bool) -> some View {
+        // Most right answers are here too, so it's a heading and not a warning.
+        let closest = isWeak && !results.isEmpty
         if let collection {
             let inside = results.filter(isInside), elsewhere = results.filter { !isInside($0) }
+            if closest { heading("Closest matches") }
             heading("In \(collection.name)")
             if inside.isEmpty {
                 Text(query.isEmpty ? "Nothing here yet" : "Nothing here for “\(query)”").foregroundStyle(Color.inkSecondary).padding(.horizontal, Metrics.margin)
@@ -68,6 +71,7 @@ struct SearchView: View {
                 }
                 .padding(.horizontal, Metrics.margin)
             }
+            if closest { heading("Closest matches") }
             rows(results)
         }
     }
@@ -89,7 +93,7 @@ struct SearchView: View {
 
     var body: some View {
         let (results, isWeak) = search
-        let unnamed = isWeak ? LibrarySearch.unnamed(in: items, around: query) : []
+        let unnamed = isWeak ? LibrarySearch.shared.unnamed(in: items, around: query) : []
         ScrollView {
             if results.isEmpty, !query.isEmpty, named.isEmpty {
                 VStack(spacing: 6) {
@@ -107,7 +111,7 @@ struct SearchView: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     if !unnamed.isEmpty { offer(unnamed).padding(.bottom, 8) }
-                    found(results)
+                    found(results, isWeak: isWeak)
                 }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 12)

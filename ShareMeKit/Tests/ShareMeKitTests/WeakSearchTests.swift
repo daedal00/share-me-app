@@ -24,6 +24,31 @@ final class WeakSearchTests: XCTestCase {
         XCTAssertEqual(index.search("chrome sofa", now: now, calendar: calendar), some.ids)
     }
 
+    /// A word that only fits by a typo, or by a piece of it, finds what it found, but doesn't say it's sure.
+    func testOneWordThatOnlyFitsByAGuessIsNotSure() {
+        let titles = ["Washer dryer", "Wifi password", "Boarding pass", "No phone at dinner", "Gallery wall", "Banana bread"]
+        let index = SearchIndex(titles.map(document))
+        for word in ["fryer", "passport", "iphone", "wallet", "bananna", "the fryer"] {
+            let found = index.find(word, now: now, calendar: calendar)
+            XCTAssertFalse(found.ids.isEmpty, word)
+            XCTAssertTrue(found.isWeak, word)
+        }
+        XCTAssertEqual(index.find("bananna", now: now, calendar: calendar).ids, index.find("banana", now: now, calendar: calendar).ids)
+        // As typed, by its stem, as the start of a word, by what it means.
+        for word in ["dryer", "passwords", "passw", "sofa", "banana"] {
+            XCTAssertFalse(SearchIndex((titles + ["Green couch"]).map(document)).find(word, now: now, calendar: calendar).isWeak, word)
+        }
+    }
+
+    /// Neither spelling has a list of its own: they find what each other finds.
+    func testOmeletteIsFoundAsOmletteIs() {
+        let index = SearchIndex([document("Fluffy omelette"), document("Tortilla de patatas")])
+        let right = index.find("omelette", now: now, calendar: calendar), short = index.find("omlette", now: now, calendar: calendar)
+        XCTAssertEqual(right.ids.count, 1)
+        XCTAssertEqual(short.ids, right.ids)
+        XCTAssertEqual(index.find("spanish omelette", now: now, calendar: calendar).ids, index.find("spanish omlette", now: now, calendar: calendar).ids)
+    }
+
     func testADateInTheSearchPicksWhatWasSavedAroundThen() throws {
         func date(_ month: Int, _ day: Int) -> Date { calendar.date(from: DateComponents(year: 2025, month: month, day: day))! }
         XCTAssertNil(SearchIndex.savedAround("chrome nails", now: now, calendar: calendar))
