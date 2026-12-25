@@ -19,16 +19,16 @@ final class AddedPicturesTests: XCTestCase {
         func receipt(_ outcome: AddedPictures, _ withWords: Int, _ without: Int, toName: Int? = nil) -> String {
             outcome.receipt(withWords: withWords, without: without, toName: toName ?? without)
         }
-        XCTAssertEqual(receipt(AddedPictures(added: 5), 1, 4), "5 added. You can search the words in 1. Name the other 4 to find them more easily.")
-        XCTAssertEqual(receipt(AddedPictures(added: 2), 1, 1), "2 added. You can search the words in 1. Name the other one to find it more easily.")
+        XCTAssertEqual(receipt(AddedPictures(added: 5), 1, 4), "5 added. You can search the words in 1 of them. Name the other 4 to find them more easily.")
+        XCTAssertEqual(receipt(AddedPictures(added: 2), 1, 1), "2 added. You can search the words in 1 of them. Name the other one to find it more easily.")
         XCTAssertEqual(receipt(AddedPictures(added: 3), 3, 0), "3 added. You can search the words in all of them.")
         XCTAssertEqual(receipt(AddedPictures(added: 4), 0, 4), "4 added. Name them to find them more easily.")
         XCTAssertEqual(receipt(AddedPictures(added: 1), 1, 0), "1 added. You can search its words.")
         XCTAssertEqual(receipt(AddedPictures(added: 1), 0, 1), "1 added. Name it to find it more easily.")
         // Some have a name already.
-        XCTAssertEqual(receipt(AddedPictures(added: 5), 1, 4, toName: 2), "5 added. You can search the words in 1. Name 2 more to find them more easily.")
+        XCTAssertEqual(receipt(AddedPictures(added: 5), 1, 4, toName: 2), "5 added. You can search the words in 1 of them. Name 2 more to find them more easily.")
         XCTAssertEqual(receipt(AddedPictures(added: 4), 0, 4, toName: 1), "4 added. Name 1 more to find it more easily.")
-        XCTAssertEqual(receipt(AddedPictures(added: 5), 1, 4, toName: 0), "5 added. You can search the words in 1.")
+        XCTAssertEqual(receipt(AddedPictures(added: 5), 1, 4, toName: 0), "5 added. You can search the words in 1 of them.")
         XCTAssertEqual(receipt(AddedPictures(added: 4), 0, 4, toName: 0), "4 added")
         XCTAssertEqual(receipt(AddedPictures(added: 2, repeated: 1, unopened: 1), 2, 0),
                        "2 added. You can search the words in all of them. 1 was already here. 1 couldn’t be opened. "

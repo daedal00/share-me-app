@@ -33,7 +33,7 @@ public struct AddedPictures: Equatable, Sendable {
         guard came > 0 else { return message }
         var parts = ["\(came) added"]
         if withWords > 0 {
-            parts.append(came == 1 ? "You can search its words" : "You can search the words in \(without == 0 ? "all of them" : "\(withWords)")")
+            parts.append(came == 1 ? "You can search its words" : "You can search the words in \(without == 0 ? "all of them" : "\(withWords) of them")")
         }
         if toName > 0 {
             let them = toName == 1 ? "it" : "them"

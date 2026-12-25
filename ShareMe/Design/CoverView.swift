@@ -6,13 +6,16 @@ import ShareMeKit
 struct CoverView: View {
     let item: Item
     let height: CGFloat
+    /// All of the picture, on its own color, where someone has to see what it's of.
+    let isWhole: Bool
 
     @State private var picture: Picture?
     @State private var hasNoPicture = false
 
-    init(item: Item, height: CGFloat) {
+    init(item: Item, height: CGFloat, isWhole: Bool = false) {
         self.item = item
         self.height = height
+        self.isWhole = isWhole
         _picture = State(initialValue: ImageStore.cached(item.id))
     }
 
@@ -33,12 +36,26 @@ struct CoverView: View {
             }
     }
 
+    /// A screenshot's title is at its very top. In a photo the subject is near the middle, a little above it, so of
+    /// what's cut off, less comes from the top than from the bottom.
+    private static func crop(of picture: CGSize) -> Alignment {
+        picture.height >= picture.width * 1.6 ? .top : Alignment(horizontal: .center, vertical: VerticalAlignment(UpperCrop.self))
+    }
+
+    private enum UpperCrop: AlignmentID {
+        /// The share of what's cut off that comes from the top. Less, and the mouth of a face in a 4 by 5 picture is gone
+        /// from the large cover.
+        static func defaultValue(in view: ViewDimensions) -> CGFloat { view.height * 0.3 }
+    }
+
     @ViewBuilder
     private var content: some View {
         if let picture {
             // An overlay, so the picture's size never affects the layout.
             Color(hex: picture.deep.color)
-                .overlay { Image(uiImage: picture.image).resizable().scaledToFill() }
+                .overlay(alignment: isWhole ? .center : Self.crop(of: picture.image.size)) {
+                    Image(uiImage: picture.image).resizable().aspectRatio(contentMode: isWhole ? .fit : .fill)
+                }
                 .transition(.opacity)
         } else if item.imageURLString != nil, !hasNoPicture, item.status != .pending {
             Color(hex: DeepColor.graphite.color)

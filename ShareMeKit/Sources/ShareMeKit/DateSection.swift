@@ -24,7 +24,7 @@ public enum DateSection: Hashable, Sendable, Identifiable {
         case .today: return "Today"
         case .yesterday: return "Yesterday"
         case .thisWeek: return "Previous 7 Days"
-        case .thisMonth: return "Earlier This Month"
+        case .thisMonth: return "Earlier this month"
         case .month(let year, let month):
             guard let date = calendar.date(from: DateComponents(year: year, month: month, day: 1)) else { return "Earlier" }
             let formatter = DateFormatter()

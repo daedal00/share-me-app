@@ -439,7 +439,7 @@ final class ShareMeUITests: XCTestCase {
         choose.tap()
     }
 
-    /// "Add Many Screenshots" says at the end how many have words, and offers to name the ones without.
+    /// "Add Screenshots" says at the end how many have words, and offers to name the ones without.
     func testAddingScreenshots() { photographScreenshots("light") }
     func testDesignScreenshotsDark() { photographScreenshots("dark", "-forceDarkMode") }
     func testDesignScreenshotsLargestText() { photographScreenshots("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
@@ -452,7 +452,7 @@ final class ShareMeUITests: XCTestCase {
             app.launch()
             app.buttons["addButton"].tap()
             XCTAssertTrue(add.waitForExistence(timeout: 5))
-            XCTAssertEqual(add.label, "Add Many Screenshots")
+            XCTAssertEqual(add.label, "Add Screenshots")
             if paused {
                 sleep(1)
                 XCTAssertTrue(app.descendants(matching: .any)["addLinkField"].isHittable, "it opens at its top")
@@ -476,7 +476,7 @@ final class ShareMeUITests: XCTestCase {
                 app.terminate()
             }
         }
-        XCTAssertTrue(app.staticTexts["5 added. You can search the words in 1. Name the other 4 to find them more easily."].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.staticTexts["5 added. You can search the words in 1 of them. Name the other 4 to find them more easily."].waitForExistence(timeout: 60))
         sleep(1)
         snapshot("screenshots-\(mode)-3-receipt")
         app.buttons["nameThem"].tap()
@@ -613,6 +613,9 @@ final class ShareMeUITests: XCTestCase {
             for _ in 0..<5 where app.images["Your picture"].frame.minY > app.frame.height * 0.4 { app.swipeUp() }
             sleep(1)
             snapshot("screenshots-\(mode)-5-beside-a-link")
+            let choose = app.buttons["choosePicture"], several = app.buttons["addScreenshots"]
+            XCTAssertLessThanOrEqual(app.images["Your picture"].frame.maxY, choose.frame.minY, "the picture is above both rows, \(mode)")
+            XCTAssertEqual(several.frame.minY, choose.frame.maxY, accuracy: 1, "rows as close as elsewhere, \(mode)")
             app.terminate()
         }
     }
@@ -637,6 +640,9 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.textFields["nameField"].waitForExistence(timeout: 5))
         sleep(1)
         snapshot("many-\(mode)-2-name-picture")
+        // Home behind the sheet has a card of that name, which can't be tapped there.
+        let headings = app.staticTexts.matching(identifier: "Picture").allElementsBoundByIndex
+        XCTAssertFalse(headings.contains { $0.isHittable }, "the picture says more than its placeholder name")
         app.navigationBars.buttons["Done"].tap()
 
         app.terminate()
@@ -851,8 +857,13 @@ final class ShareMeUITests: XCTestCase {
     private func assertOnlyTheQuestionIsLeft(_ size: String) {
         XCTAssertFalse(app.buttons["openToName"].exists, size)
         XCTAssertFalse(app.staticTexts["factsToName"].exists, size)
-        let heading = app.staticTexts["What is it?"].firstMatch
-        XCTAssertTrue(heading.isHittable, "\(size) \(heading.frame)")
+        // The heading over the field gives it its room. The field says it to VoiceOver, between the bar and the button.
+        let field = app.textFields["nameField"], done = app.navigationBars.buttons["Done"]
+        XCTAssertTrue(field.isHittable, "\(size) \(field.frame)")
+        XCTAssertEqual(field.label, "What is it?", size)
+        XCTAssertGreaterThanOrEqual(field.frame.minY, done.frame.maxY, "\(size) under the bar: \(field.frame)")
+        XCTAssertLessThanOrEqual(field.frame.maxY, app.buttons["nextToName"].frame.minY, "\(size) under the button: \(field.frame)")
+        XCTAssertTrue(app.frame.contains(field.frame), "\(size) \(field.frame)")
         XCTAssertTrue(app.keyboards.firstMatch.exists, size)
     }
 
@@ -1485,8 +1496,29 @@ final class ShareMeUITests: XCTestCase {
             let row = app.staticTexts["lockScreenRow"]
             for _ in 0..<15 where !row.exists || row.frame.maxY > app.frame.height * 0.9 { app.swipeUp(velocity: .slow) }
             XCTAssertTrue(row.exists)
+            XCTAssertEqual(row.label, "Touch and hold your lock screen and tap Customize, then Lock Screen. Tap the space under the time and choose Olmi.")
             sleep(1)
             snapshot("lock-screen-row-\(mode)")
+            app.terminate()
+        }
+    }
+
+    /// Settings explains sharing with the same page Home offers, not in words of its own.
+    func testDesignHowToShareFromSettings() {
+        for (mode, arguments) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("largest", Self.largestText)] {
+            app.launchArguments = ["-uiTesting", "-seedSampleData"] + arguments
+            app.launch()
+            app.buttons["Settings"].firstMatch.tap()
+            let row = app.buttons["howToShareRow"]
+            // With the largest text the row isn't built until it's scrolled to.
+            for _ in 0..<15 where !row.exists || !row.isHittable { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(row.exists, mode)
+            sleep(1)
+            snapshot("settings-how-to-\(mode)-1-row")
+            row.tap()
+            XCTAssertTrue(app.staticTexts["Save from Any App"].waitForExistence(timeout: 5))
+            sleep(1)
+            snapshot("settings-how-to-\(mode)-2-page")
             app.terminate()
         }
     }
@@ -2931,6 +2963,32 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    /// Two states of the introduction that pass too quickly to be seen: the button while the first picture is on its
+    /// way, and how far reading is.
+    func testDesignWaitingInTheIntroduction() {
+        for (mode, arguments) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("largest", Self.largestText)] {
+            let start = ["-uiTesting", "-showOnboarding", "-samplePhotos", "-features", "instagramImport=off"] + arguments
+            let add = app.buttons["onboardingAdd"]
+            app.launchArguments = start + ["-stuckAdding"]
+            app.launch()
+            XCTAssertTrue(add.waitForExistence(timeout: 5))
+            add.tap()
+            XCTAssertTrue(app.buttons["Adding…"].waitForExistence(timeout: 5))
+            sleep(1)
+            snapshot("intro-\(mode)-1-adding")
+            app.terminate()
+
+            app.launchArguments = start + ["-manyPictures", "-stuckReading"]
+            app.launch()
+            XCTAssertTrue(add.waitForExistence(timeout: 5))
+            add.tap()
+            XCTAssertTrue(app.staticTexts["Reading 6 of 40. You can already search the first 5."].waitForExistence(timeout: 60))
+            sleep(1)
+            snapshot("intro-\(mode)-2-reading")
+            app.terminate()
+        }
+    }
+
     func testFromTheWelcomeToFindingOne() { photographFirstFind("light") }
     func testDesignFirstFindDark() { photographFirstFind("dark", "-forceDarkMode") }
     func testDesignFirstFindLargestText() { photographFirstFind("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
@@ -2963,7 +3021,7 @@ final class ShareMeUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
-        XCTAssertTrue(app.staticTexts["5 added. You can search the words in 1."].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.staticTexts["5 added. You can search the words in 1 of them."].waitForExistence(timeout: 60))
         XCTAssertFalse(app.buttons["nameThem"].exists, "one thing at a time")
         sleep(1)
         snapshot("first-\(mode)-3-find-one")
