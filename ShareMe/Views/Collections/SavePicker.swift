@@ -77,10 +77,10 @@ struct SavePicker: View {
             .overlay(alignment: .bottom) { Hairline() }
         }
         .buttonStyle(FadeStyle())
-        .accessibilityElement(children: .ignore)
+        // On the button itself: an element made around it left a second button inside, called the same.
         .accessibilityLabel(item.title)
         .accessibilityValue(item.note?.nonEmpty ?? item.digest.subtitle)
-        .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
     private func add() {

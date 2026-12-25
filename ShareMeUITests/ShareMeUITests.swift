@@ -1219,12 +1219,17 @@ final class ShareMeUITests: XCTestCase {
     }
 
     /// The suggestion waits below the first saves, where the list makes nothing until it's near. It's worked out while
-    /// Home is at the top and still, so this waits there first and then goes down to it.
+    /// Home is at the top and still, so this waits there first and then goes down to it. A slow machine may not have it
+    /// yet by then, and it's never added under someone who has scrolled, so this goes back up to wait again.
     private func scrollToSuggestion(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         let row = app.buttons["interestSuggestion"]
         XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5), file: file, line: line)
-        sleep(5)
-        for _ in 0..<10 where !row.exists || row.frame.maxY > app.frame.height * 0.8 { app.swipeUp(velocity: .slow) }
+        for attempt in 1...3 {
+            sleep(5)
+            for _ in 0..<10 where !row.exists || row.frame.maxY > app.frame.height * 0.8 { app.swipeUp(velocity: .slow) }
+            if row.exists || attempt == 3 { break }
+            for _ in 0..<10 { app.swipeDown(velocity: .fast) }
+        }
         XCTAssertTrue(row.exists, file: file, line: line)
         return row
     }
