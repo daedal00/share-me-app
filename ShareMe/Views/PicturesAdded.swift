@@ -7,6 +7,7 @@ struct PicturesAdded: View {
     @Environment(\.modelContext) private var context
     @Environment(UndoableDelete.self) private var undoableDelete
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     let status: PictureImport.Status
     /// Where ticking them comes next.
     var isHaveWant = false
@@ -24,6 +25,7 @@ struct PicturesAdded: View {
             .frame(minHeight: 44)
             .accessibilityElement(children: .combine)
         } else {
+            let leaves = leavesByItself
             VStack(alignment: .leading, spacing: onClose == nil ? 14 : 0) {
                 said
                 if onClose == nil {
@@ -36,7 +38,18 @@ struct PicturesAdded: View {
                     buttons
                 }
             }
+            .task(id: leaves) {
+                guard leaves else { return }
+                try? await Task.sleep(for: .seconds(8))
+                if !Task.isCancelled { onClose?() }
+            }
         }
+    }
+
+    /// Once there's nothing left to do about them. Not from under someone who needs longer to get to it.
+    private var leavesByItself: Bool {
+        onClose != nil && !isVoiceOverOn && !typeSize.isAccessibilitySize
+            && status.outcome.isComplete && status.unreadYet.isEmpty && nameless.isEmpty
     }
 
     private var said: some View {

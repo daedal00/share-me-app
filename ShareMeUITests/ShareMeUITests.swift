@@ -410,6 +410,56 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["No name yet, 29"].waitForExistence(timeout: 5))
     }
 
+    /// Saves in the first few that were never shown are still to be named when their collection is chosen.
+    func testChoosingACollectionOffersTheOnesNotReachedYet() {
+        openNaming("-filedLinks")
+        // Two are skipped, one of them in Sofas. The third, in Sofas too, is on screen with no answer yet.
+        for shown in ["2 of 8", "3 of 8"] {
+            app.buttons["nextToName"].tap()
+            XCTAssertTrue(app.navigationBars[shown].waitForExistence(timeout: 5))
+        }
+        choose(app.buttons["Sofas"], from: app.buttons["nameCollection"])
+        XCTAssertTrue(app.navigationBars["1 of 1"].waitForExistence(timeout: 5))
+    }
+
+    /// With nothing left to do about them, the panel doesn't wait to be closed.
+    func testThePanelAboutPicturesLeavesWhenNothingIsLeftToDo() {
+        addTheSamePicturesAgain()
+        let said = app.staticTexts["4 were already here"]
+        XCTAssertTrue(said.waitForExistence(timeout: 20))
+        XCTAssertTrue(said.waitForNonExistence(timeout: 15))
+    }
+
+    func testThePanelAboutPicturesStaysWithLargeText() {
+        addTheSamePicturesAgain("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL")
+        let said = app.staticTexts["4 were already here"]
+        XCTAssertTrue(said.waitForExistence(timeout: 20))
+        XCTAssertFalse(said.waitForNonExistence(timeout: 12))
+    }
+
+    /// While one still needs a name, it stays.
+    func testThePanelAboutPicturesStaysWhileNamesAreMissing() {
+        addSeveralPicturesFromPlus()
+        XCTAssertTrue(app.buttons["nameThem"].waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["nameThem"].waitForNonExistence(timeout: 12))
+    }
+
+    private func addTheSamePicturesAgain(_ arguments: String...) {
+        app.launchArguments = ["-uiTesting", "-sampleLinks", "-samplePhotos", "-features", "instagramImport=off"] + arguments
+        app.launch()
+        for round in 0..<2 {
+            app.buttons["addButton"].tap()
+            let picture = app.buttons["choosePicture"]
+            XCTAssertTrue(picture.waitForExistence(timeout: 5))
+            picture.tap()
+            if round == 0 {
+                let close = app.buttons["closePictures"]
+                XCTAssertTrue(close.waitForExistence(timeout: 30))
+                close.tap()
+            }
+        }
+    }
+
     /// The first of the saves without a name, with the field ready to type in.
     private func openNaming(_ more: String...) {
         app.launchArguments = ["-uiTesting", "-sampleLinks", "-features", "instagramImport=off"] + more

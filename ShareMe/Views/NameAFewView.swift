@@ -217,6 +217,8 @@ struct NameAFewView: View {
         keepTyped()
         save()
         playing = nil
+        // What this few never got to, the one on screen with them, hasn't been seen.
+        seen.subtract(batch.dropFirst(place).map(\.id))
         collection = new
         begin()
     }
