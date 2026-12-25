@@ -64,6 +64,8 @@ final class Item {
     var pageTitle: String?
     /// The person pasted or pictured words for it. A save can come with words, which says nothing about what they did.
     var wordsAreAdded: Bool = false
+    /// Words arrived from a picture and its page hasn't been opened since, so they open no link and go nowhere.
+    var isHeld: Bool = false
     /// The import from Instagram it came in with. Nil for everything saved here.
     var importID: UUID?
     /// The ids of collections the person put it in, or took it out of. An import's Undo leaves those as they are.

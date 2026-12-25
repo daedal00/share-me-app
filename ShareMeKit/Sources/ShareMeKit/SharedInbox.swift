@@ -17,6 +17,8 @@ public struct InboxEntry: Codable, Hashable, Identifiable, Sendable {
     public var collectionID: UUID?
     /// A picture was shared, not a link to one. It waits in a file beside this one.
     public var hasPicture: Bool
+    /// One of several shared pictures that the sheet never showed, so nobody has seen what's read in it.
+    public var isUnseen = false
     /// Filled in when the extension had time to parse before closing.
     public var parsed: ParsedItem?
 
@@ -63,6 +65,7 @@ extension InboxEntry {
                   categoryOverride: value(.categoryOverride), platform: value(.platform), reelID: value(.reelID),
                   collectionID: value(.collectionID), hasPicture: value(.hasPicture) ?? false,
                   parsed: value(.parsed))
+        isUnseen = value(.isUnseen) ?? false
     }
 }
 

@@ -247,6 +247,14 @@ final class ShareModelTests: XCTestCase {
         XCTAssertEqual(inbox.entries().map(\.input.origin), [.picture, .picture])
     }
 
+    /// The sheet shows the first. The app holds what's read in the others until their pages are opened.
+    func testPicturesTheSheetDoesNotShowAreMarked() async {
+        let model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web)) { _ in "Lemon bars https://example.com/lemon-bars" }
+        await model.start(with: [item(photoProvider(width: 700), photoProvider(width: 800), photoProvider(width: 900))])
+        model.done()
+        XCTAssertEqual(inbox.entries().map(\.isUnseen), [false, true, true])
+    }
+
     private func item(_ providers: NSItemProvider...) -> NSExtensionItem {
         let item = NSExtensionItem()
         item.attachments = providers

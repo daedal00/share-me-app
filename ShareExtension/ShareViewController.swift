@@ -135,7 +135,9 @@ final class ShareModel {
                     continue
                 }
                 guard !isFinished else { return }
-                let new = try put(shared.input, in: nil, picture: picture)
+                var new = try put(shared.input, in: nil, picture: picture)
+                // The sheet shows the first one only.
+                new.isUnseen = entry != nil
                 if entry == nil { entry = new } else { others.append(new) }
                 stored.append((provider, new.id))
             } catch {

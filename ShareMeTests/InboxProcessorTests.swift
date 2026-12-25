@@ -940,4 +940,132 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(library.web.requests, 0)
         await ImageStore.shared.remove(item.id)
     }
+
+    // MARK: The hold starts when the words arrive, and ends on the save's page
+
+    private let pasta = "The best creamy pasta recipe, you have to make this for dinner tonight"
+
+    func testAPictureOpenedBeforeItsWordsArrivedIsHeld() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let item = barePicture(in: library)
+        item.markOpened()
+        library.processor.use(PictureWords(text: signIn), from: item, in: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+
+        library.processor.showing(item, in: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 1)
+    }
+
+    /// Catch Up writes down that it was dealt with, without showing it.
+    func testKeepingItInCatchUpIsNotOpeningIt() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let item = barePicture(in: library)
+        library.processor.use(PictureWords(text: signIn), from: item, in: library.context)
+        await library.settle()
+        (item.lastOpenedAt, item.openedBefore) = (.now, .now)
+        library.processor.move(item, to: .idea, in: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+    }
+
+    func testWordsThatArriveWhileThePageIsOpenAreReadAtOnce() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let shown = barePicture(in: library)
+        library.processor.showing(shown, in: library.context)
+        library.processor.use(PictureWords(text: signIn), from: shown, in: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 1)
+
+        let left = barePicture(in: library)
+        library.processor.showing(left, in: library.context)
+        library.processor.left(left)
+        library.processor.use(PictureWords(text: signIn), from: left, in: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 1)
+    }
+
+    /// The share sheet has parsed it already, which counts as read.
+    func testAPictureTheSheetParsedIsStillAskedAboutWhenOpened() async throws {
+        let server = AppConfig.ownServerURL
+        defer { AppConfig.ownServerURL = server }
+        AppConfig.ownServerURL = URL(string: "https://server.invalid")
+        let reader = DeepReader(store: ProStore())
+        let library = try TestLibrary(deepReader: reader)
+        let input = ShareInput(text: pasta, origin: .picture).normalized()
+        let entry = InboxEntry(input: input, hasPicture: true,
+                               parsed: ExtractionPipeline.parse(input: input, metadata: nil, categoryOverride: nil))
+        try library.inbox.save(entry, picture: try XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo(width: 300, height: 200))))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertFalse(reader.isWaitingForAnswer)
+
+        library.processor.showing(try library.onlyItem(), in: library.context)
+        await library.settle()
+        XCTAssertTrue(reader.isWaitingForAnswer)
+        await ImageStore.shared.remove(entry.id)
+    }
+
+    func testAHeldPlaceIsNotLookedUpOnAppleMaps() async throws {
+        let library = try TestLibrary()
+        let item = barePicture(in: library)
+        library.processor.use(PictureWords(text: "Harbor Street Clinic\n12 Harbor Street, Portland"), from: item, in: library.context)
+        await library.settle()
+        XCTAssertEqual(item.category, .place)
+        XCTAssertEqual(library.maps.queries, [])
+    }
+
+    /// The second to fourth picture of one share: the sheet shows only the first.
+    func testALinkInAPictureTheSheetNeverShowedIsOpenedOnlyWithTheSave() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        var entry = InboxEntry(input: ShareInput(), hasPicture: true)
+        entry.isUnseen = true
+        try library.inbox.save(entry, picture: try XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo(width: 300, height: 200))))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        entry.input = ShareInput(text: signIn, origin: .picture).normalized()
+        entry.hasPicture = false
+        try library.inbox.save(entry)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.sourceURL?.host, "example.com")
+
+        library.processor.showing(item, in: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 1)
+        await ImageStore.shared.remove(item.id)
+    }
+
+    func testSoIsOneThatArrivesWithItsWordsAlready() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        var entry = InboxEntry(input: ShareInput(text: signIn, origin: .picture).normalized())
+        entry.isUnseen = true
+        try library.inbox.save(entry)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+    }
+
+    func testSoIsOneWhoseLinkWasSavedBefore() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let input = ShareInput(text: signIn, origin: .picture).normalized()
+        library.context.insert(Item(title: "Sign in", sourceURL: input.url, status: .parsed))
+        try library.context.save()
+        var entry = InboxEntry(input: input)
+        entry.isUnseen = true
+        try library.inbox.save(entry)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+        XCTAssertEqual(try library.items().count, 1)
+    }
 }
