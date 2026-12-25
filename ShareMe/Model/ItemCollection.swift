@@ -49,19 +49,28 @@ final class ItemCollection {
     /// Whether a tick in it says nothing about the save elsewhere.
     var ticksAreItsOwn: Bool { style.doneWord.isPerCollection || keepsOwnTicks == true }
 
+    /// What the person picked to put in it.
+    @MainActor
+    func add(_ saves: [Item]) {
+        for save in saves where !save.isDeleted && save.modelContext != nil { save.file(in: self) }
+        modelContext?.storeNow()
+    }
+
     /// Ticks off several at once. What it returns takes that back, and nothing that was ticked elsewhere in the meantime.
     @MainActor
     func markDone(_ items: [Item]) -> @MainActor () -> Void {
         let changes = items.map { item in
             let before = item.ticks
-            item.markDone(true, in: self)
+            item.setDone(true, in: self)
             return (item: item, before: before, after: item.ticks)
         }
+        modelContext?.storeNow()
         return { [self] in
             // Not one that was changed again since.
             for (item, before, after) in changes where !item.isDeleted && item.modelContext != nil && item.isDone(in: self) {
                 item.takeBack(from: after, to: before, in: self)
             }
+            modelContext?.storeNow()
         }
     }
 

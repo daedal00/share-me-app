@@ -15,7 +15,8 @@ final class InterestSuggester {
 
     private var found: Offer?
     @ObservationIgnored private let defaults: UserDefaults
-    /// The last pass that was started. A new one stops it and waits, so there are never two at once.
+    @ObservationIgnored private let sorter = Sorter()
+    /// The last pass that was started. A new one stops it, and `sorter` takes one at a time.
     @ObservationIgnored private var pass: Task<InterestSuggestion?, Never>?
 
     /// How many of the saves in no collection are looked at. More would keep the phone busy for minutes after a large import.
@@ -50,7 +51,9 @@ final class InterestSuggester {
     /// - Parameter items: newest first.
     /// - Parameter names: collections that mustn't get more in them without being asked for, such as shared ones. Nothing is
     ///   suggested for an interest of the same name.
-    func refresh(_ items: [Item], without names: [String]) async {
+    /// - Parameter mayShow: what's offered stays as it is until this says it may change, so nothing moves under a finger.
+    ///   Cancelling gives up.
+    func refresh(_ items: [Item], without names: [String], when mayShow: @MainActor () -> Bool = { true }) async {
         let leftOut = leftOut
         var looked = 0
         guard let copies = await items.copied({ item -> Copy? in
@@ -59,22 +62,22 @@ final class InterestSuggester {
             return Copy(item)
         }) else { return }
         let skipped = declined.union(Interest.all.filter { interest in names.contains { interest.isNamed($0) } }.map(\.id))
-        let earlier = pass
-        earlier?.cancel()
-        let work = Task.detached(priority: .utility) { () -> InterestSuggestion? in
-            _ = await earlier?.value
-            var saves: [InterestSave] = []
-            for case let copy? in copies {
-                if Task.isCancelled { return nil }
-                saves.append(copy.save)
-            }
-            return InterestSuggestion.best(in: saves, declined: skipped)
-        }
+        pass?.cancel()
+        let sorter = sorter
+        let work = Task.detached(priority: .utility) { await sorter.best(in: copies.compactMap { $0 }, declined: skipped) }
         pass = work
         let best = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
         guard !Task.isCancelled else { return }
-        let byID = best == nil ? [:] : Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        found = best.map { Offer(interest: $0.interest, saves: $0.saves.compactMap { byID[$0] }) }
+        let byID = best == nil ? [:] : Dictionary(items.filter { !$0.isDeleted && $0.modelContext != nil }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let next = best.map { Offer(interest: $0.interest, saves: $0.saves.compactMap { byID[$0] }) }
+        // Through `offer`, which leaves out what has been erased since.
+        let shown = offer(without: nil)
+        guard next?.interest != shown?.interest || next?.saves.map(\.id) != shown?.saves.map(\.id) else { return }
+        while !mayShow() {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+        }
+        found = next
     }
 
     /// Puts all but `left` in `existing`, or in a new collection named for the interest.
@@ -86,6 +89,7 @@ final class InterestSuggester {
         if existing == nil { context.insert(collection) }
         let before = chosen.map { (item: $0, handFiled: $0.handFiled) }
         for item in chosen { item.file(in: collection) }
+        context.storeNow()
         let newlyLeftOut = Set(left.map(\.uuidString)).subtracting(leftOut)
         leftOut.formUnion(newlyLeftOut)
         found = nil
@@ -93,15 +97,25 @@ final class InterestSuggester {
         let count = chosen.count == 1 ? "1 save" : "\(chosen.count) saves"
         let text = existing == nil ? "Made “\(collection.name)” with \(count)" : "Added \(count) to “\(collection.name)”"
         undo.offer(text, in: context) { [weak self] in
-            for (item, handFiled) in before where !item.isDeleted {
-                item.takeOut(of: collection, byHand: false)
-                item.handFiled = handFiled
+            // Once a deletion is stored, `isDeleted` is false again, and reading from what's gone would crash.
+            let still = before.filter { !$0.item.isDeleted && $0.item.modelContext != nil }
+            let isThere = !collection.isDeleted && collection.modelContext != nil
+            if isThere {
+                let ids = Set(still.map(\.item.id))
+                for (item, _) in still { item.forgetTicks(in: collection) }
+                // Not one that got something else in the meantime.
+                if existing == nil, (collection.items ?? []).allSatisfy({ ids.contains($0.id) }) {
+                    context.delete(collection)
+                } else {
+                    // All at once. One at a time takes seconds when there are many.
+                    collection.items?.removeAll { ids.contains($0.id) }
+                }
             }
-            // Not one that got something else in the meantime.
-            if existing == nil, !collection.isDeleted, (collection.items ?? []).allSatisfy({ item in before.contains { $0.item.id == item.id } }) {
-                context.delete(collection)
-            }
+            for (item, handFiled) in still { item.handFiled = handFiled }
+            context.storeNow()
             self?.leftOut.subtract(newlyLeftOut)
+            // Back as it was, without waiting for the top of Home: they asked.
+            self?.found = offer
         }
     }
 
@@ -110,12 +124,15 @@ final class InterestSuggester {
         let id = offer.interest.id
         declined.insert(id)
         found = nil
-        undo.offer("Won’t ask about \(offer.interest.name) again", in: context) { [weak self] in self?.declined.remove(id) }
+        undo.offer("Won’t ask about \(offer.interest.name) again", in: context) { [weak self] in
+            self?.declined.remove(id)
+            self?.found = offer
+        }
     }
 
     /// What sorting needs of a save, free of the library.
-    private struct Copy: Sendable {
-        private let id: UUID
+    private struct Copy: Hashable, Sendable {
+        let id: UUID
         private let category: ItemCategory
         private let text: [String]
 
@@ -134,6 +151,26 @@ final class InterestSuggester {
         }
 
         var save: InterestSave { InterestSave(id: id, category: category, text: text.joined(separator: "\n")) }
+    }
+
+    /// Remembers what each save was found to be about, so it's only worked out again when its words or category change.
+    private actor Sorter {
+        private var known: [UUID: (hash: Int, interest: Interest?)] = [:]
+
+        /// Nil if there's nothing to suggest, or the task was cancelled. What was worked out by then is kept.
+        func best(in copies: [Copy], declined: Set<String>) -> InterestSuggestion? {
+            var sorted: [(save: UUID, interest: Interest)] = []
+            for copy in copies {
+                if Task.isCancelled { return nil }
+                let hash = copy.hashValue
+                if known[copy.id]?.hash != hash {
+                    LibraryWork.count(\.savesSorted)
+                    known[copy.id] = (hash, InterestSuggestion.sure(of: copy.save))
+                }
+                if let interest = known[copy.id]?.interest { sorted.append((copy.id, interest)) }
+            }
+            return InterestSuggestion.best(of: sorted, declined: declined)
+        }
     }
 }
 

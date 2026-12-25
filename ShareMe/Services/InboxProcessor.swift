@@ -530,15 +530,31 @@ final class InboxProcessor {
         addCaption(text, from: .picture, to: item, in: context)
     }
 
+    /// Pictures whose words, read already, gave nothing to add. Not looked at again until the next launch.
+    private var nothingRead: Set<UUID> = []
+
     /// For pictures whose reading ended after the app was closed, or just before.
     func useWordsAlreadyRead(in context: ModelContext) async {
         let own = Item.ownPicture
         let bare = (try? context.fetch(FetchDescriptor<Item>(predicate: #Predicate { $0.imageURLString == own && $0.rawText == "" }))) ?? []
-        guard !bare.isEmpty else { return }
-        let ids = bare.map(\.id), pictures = pictures
+        let unknown = bare.filter { !nothingRead.contains($0.id) }
+        guard !unknown.isEmpty else { return }
+        let ids = unknown.map(\.id), pictures = pictures
         let words = await Task.detached(priority: .utility) { pictures.words(for: ids) }.value
-        for (id, item) in zip(ids, bare) {
-            if let words = words[id] { use(words, from: item, in: context) }
+        var taken = 0
+        for (id, item) in zip(ids, unknown) {
+            guard let words = words[id], !item.isDeleted, item.modelContext != nil else { continue }
+            use(words, from: item, in: context)
+            if item.rawText.isEmpty {
+                nothingRead.insert(id)
+                continue
+            }
+            taken += 1
+            if taken % 10 == 0 {
+                // Lets the list scroll.
+                try? await Task.sleep(for: .milliseconds(10))
+                if Task.isCancelled { return }
+            }
         }
     }
 

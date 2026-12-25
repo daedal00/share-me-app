@@ -53,7 +53,7 @@ struct CollectionPicker: View {
     private func row(_ collection: ItemCollection) -> some View {
         let isIn = item.collections?.contains { $0.id == collection.id } == true
         return Button {
-            if isIn { item.takeOut(of: collection) } else { add(to: collection) }
+            item.choose(collection, isIn: !isIn)
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -74,16 +74,12 @@ struct CollectionPicker: View {
         newName = ""
         guard !name.isEmpty else { return }
         if let existing = collections.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
-            add(to: existing)
+            item.choose(existing, isIn: true)
             return
         }
         let collection = ItemCollection(name: name, style: Features.isOn(.interests) ? .suggested(for: name) : nil)
         context.insert(collection)
-        add(to: collection)
-    }
-
-    private func add(to collection: ItemCollection) {
-        item.file(in: collection)
+        item.choose(collection, isIn: true)
     }
 }
 
