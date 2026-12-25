@@ -4,6 +4,8 @@ import XCTest
 /// Walks the main flows on a seeded library and saves screenshots for visual review.
 /// Set `TEST_RUNNER_SCREENSHOT_DIR` when running xcodebuild to write PNGs to disk.
 final class ShareMeUITests: XCTestCase {
+    /// How a card's label starts.
+    private static let kinds = ["Recipe", "Place", "Shopping", "Trip", "Idea"]
     private var app: XCUIApplication!
     /// The library's title. The app's own name is only there while it's empty.
     private static let library = "Your saves"
@@ -890,6 +892,89 @@ final class ShareMeUITests: XCTestCase {
         snapshot("design-\(mode)-search-unsure")
     }
 
+    /// Finding comes first: the newest saves start about a screen down, however many collections there are.
+    func testTheFirstSaveStartsSoon() {
+        let three = ["-seedSampleData", "-sampleCollections"]
+        func size(_ name: String) -> [String] { ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + name] }
+        let cases: [(name: String, arguments: [String], limit: CGFloat)] = [
+            ("light", three, 1000), ("dark", three + ["-forceDarkMode"], 1000), ("none", ["-seedSampleData"], 720),
+            ("large", three + size("AccessibilityL"), 1310), ("largest", three + size("AccessibilityXXXL"), 1920),
+        ]
+        var starts: [String: CGFloat] = [:]
+        for (name, arguments, limit) in cases {
+            app.launchArguments = ["-uiTesting"] + arguments
+            app.launch()
+            XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+            sleep(2)
+            let tab = button(beginning: "All")
+            XCTAssertTrue(tab.waitForExistence(timeout: 5))
+            guard let first = firstSaveStart(below: tab) else { XCTFail("\(name): no save below the tabs"); continue }
+            starts[name] = first
+            print("First save starts at \(first) (\(name), limit \(limit))")
+            XCTAssertLessThanOrEqual(first, limit, name)
+        }
+        XCTAssertEqual(starts["light"], starts["dark"])
+    }
+
+    /// Where the first card below the tabs starts, counted from the top of the page. It scrolls there, because the list
+    /// doesn't make what's far below the screen.
+    private func firstSaveStart(below tab: XCUIElement) -> CGFloat? {
+        let atTop = tab.frame.minY
+        let kinds = Self.kinds.map { NSPredicate(format: "label BEGINSWITH %@", $0 + ": ") }
+        let cards = app.buttons.matching(NSCompoundPredicate(orPredicateWithSubpredicates: kinds))
+        for _ in 0..<12 {
+            let edge = tab.frame.maxY
+            let below = cards.allElementsBoundByIndex.map(\.frame).filter { $0.minY >= edge }
+            if let first = below.map(\.minY).min() { return first + atTop - tab.frame.minY }
+            let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -250)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        return nil
+    }
+
+    func testDesignHomeLight() { photographHome("light") }
+    func testDesignHomeDark() { photographHome("dark", "-forceDarkMode") }
+    func testDesignHomeLargeText() { photographHome("large", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL") }
+    func testDesignHomeLargestText() { photographHome("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    /// Home from the top down, with no, three and ten collections.
+    private func photographHome(_ mode: String, _ arguments: String...) {
+        let libraries: [(name: String, arguments: [String])] = [
+            ("0", ["-seedSampleData"]), ("3", ["-seedSampleData", "-sampleCollections"]),
+            ("10", ["-seedSampleData", "-sampleCollections", "-collections", "10"]),
+        ]
+        for library in libraries {
+            app.launchArguments = ["-uiTesting"] + library.arguments + arguments
+            app.launch()
+            XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+            // Long enough for the suggestion, which waits for Home to be left in peace.
+            sleep(3)
+            for page in 1...4 {
+                snapshot("home-\(mode)-\(library.name)-\(page)")
+                let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+                middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -550)), withVelocity: .slow, thenHoldForDuration: 0.3)
+                sleep(1)
+            }
+        }
+    }
+
+    /// Home has to come to rest after coming back to it from a card, flinging to the top and going down again. Two lazy
+    /// stacks, one above the other, kept measuring each other there and never stopped.
+    func testHomeSettlesAfterComingBackFromACard() {
+        app.launchArguments = ["-uiTesting", "-showcase", "-clock", "17:04"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["picksHeadline"].waitForExistence(timeout: 5))
+        for card in ["Recipe: One-pan", "Recipe: Miso butter", "Recipe: Recipe from Instagram", "Place: Café Quill"] {
+            let start = Date()
+            openCard(card)
+            // A few swipes and a tap. One that never comes to rest takes a minute or more.
+            XCTAssertLessThan(Date().timeIntervalSince(start), 30, "Home did not settle before \(card)")
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
+            for _ in 0..<5 { app.swipeDown(velocity: .fast) }
+        }
+    }
+
     /// With a picture above it too, all of the field is above the button and what fades around it.
     func testAPictureLeavesRoomForItsName() {
         for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryXXXL"] {
@@ -933,8 +1018,7 @@ final class ShareMeUITests: XCTestCase {
         }
 
         start("-sampleNails", "-sampleCollections")
-        let row = app.buttons["interestSuggestion"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let row = scrollToSuggestion()
         scrollTo(row)
         XCTAssertTrue(row.label.contains("Add them?"), row.label)
         shoot("1-existing-row")
@@ -1017,8 +1101,7 @@ final class ShareMeUITests: XCTestCase {
     /// Nothing is made until it's asked and answered: the saves are shown first, one can be left out, and Undo takes it back.
     func testMakingTheSuggestedCollection() {
         launch("-sampleNails")
-        let row = app.buttons["interestSuggestion"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let row = scrollToSuggestion()
         XCTAssertTrue(row.label.contains("9 saves could go in “Nails”"), row.label)
         row.tap()
         // The sheet's row, not the card of the same save behind it.
@@ -1030,11 +1113,19 @@ final class ShareMeUITests: XCTestCase {
         first.tap()
         XCTAssertFalse(first.isSelected)
         XCTAssertEqual(app.buttons["interestYes"].label, "Make Collection with 8")
+        let place = row.frame.minY
         app.buttons["interestYes"].tap()
         XCTAssertTrue(app.staticTexts["Made “Nails” with 8 saves"].waitForExistence(timeout: 5))
+        // The row says so where the question was, though a collection came above it: Home stays where it is.
+        let made = app.buttons["interestMade"]
+        XCTAssertTrue(made.waitForExistence(timeout: 5))
+        XCTAssertTrue(made.label.contains("Made “Nails”"), made.label)
+        XCTAssertEqual(made.frame.minY, place, accuracy: 40)
         XCTAssertFalse(row.exists)
         app.buttons["undoDelete"].tap()
         XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertEqual(row.frame.minY, place, accuracy: 40)
+        XCTAssertFalse(made.exists)
         XCTAssertTrue(row.label.contains("9 saves could go in “Nails”"), row.label)
 
         row.tap()
@@ -1045,12 +1136,20 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["undoDelete"].waitForNonExistence(timeout: 15))
         XCTAssertFalse(row.exists)
         XCTAssertTrue(button(beginning: "Nails").exists)
+        made.tap()
+        XCTAssertTrue(app.navigationBars["Nails"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        // Once Home is back at the top and left in peace, the row goes.
+        XCTAssertTrue(made.waitForExistence(timeout: 5))
+        for _ in 0..<8 where !app.buttons["Not Now"].isHittable { app.swipeDown() }
+        sleep(4)
+        for _ in 0..<4 { app.swipeUp(velocity: .slow) }
+        XCTAssertFalse(made.exists)
     }
 
     func testSayingNoToTheSuggestedCollection() {
         launch("-sampleNails")
-        let row = app.buttons["interestSuggestion"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let row = scrollToSuggestion()
         row.tap()
         let no = app.buttons["interestNo"]
         XCTAssertTrue(no.waitForExistence(timeout: 5))
@@ -1071,8 +1170,7 @@ final class ShareMeUITests: XCTestCase {
             sleep(1)
             snapshot("interest-\(mode)-\(name)")
         }
-        let row = app.buttons["interestSuggestion"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let row = scrollToSuggestion()
         for _ in 0..<6 where !row.isHittable || row.frame.maxY > app.frame.height * 0.8 { app.swipeUp(velocity: .slow) }
         shoot("1-row")
         row.tap()
@@ -1211,6 +1309,17 @@ final class ShareMeUITests: XCTestCase {
         open(menu, showing: item, by: opening, file: file, line: line).tap()
     }
 
+    /// The suggestion waits below the first saves, where the list makes nothing until it's near. It's worked out while
+    /// Home is at the top and still, so this waits there first and then goes down to it.
+    private func scrollToSuggestion(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let row = app.buttons["interestSuggestion"]
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5), file: file, line: line)
+        sleep(5)
+        for _ in 0..<10 where !row.exists || row.frame.maxY > app.frame.height * 0.8 { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(row.exists, file: file, line: line)
+        return row
+    }
+
     /// Scrolls until something is on screen, clear of the search field and the navigation bar, and has stopped moving.
     /// A touch while the list is still moving, or under either bar, does nothing.
     private func reveal(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
@@ -1222,6 +1331,12 @@ final class ShareMeUITests: XCTestCase {
         // One swipe can go past it, under the navigation bar.
         for _ in 0..<3 where element.frame.midY < 140 {
             app.swipeDown(velocity: .slow)
+            sleep(1)
+        }
+        // Collections are one row that goes sideways.
+        for _ in 0..<12 where element.exists && !(0...app.frame.width).contains(element.frame.midX) {
+            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width / 2, dy: element.frame.midY))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: element.frame.midX > app.frame.width ? -160 : 160, dy: 0)))
             sleep(1)
         }
         XCTAssertTrue(element.isHittable, "at \(element.frame)", file: file, line: line)
@@ -2350,7 +2465,7 @@ final class ShareMeUITests: XCTestCase {
             for _ in 0..<8 where !privacy.exists || !privacy.isHittable { app.swipeUp() }
             privacy.tap()
             XCTAssertTrue(app.navigationBars["Reading & Privacy"].waitForExistence(timeout: 3))
-            let says = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'so that site can see the visit' AND label CONTAINS 'Apple Maps'")).firstMatch
+            let says = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'so that site, and the one that keeps the picture, can see the visit' AND label CONTAINS 'is opened when you open that save' AND label CONTAINS 'looked up and drawn with Apple Maps'")).firstMatch
             XCTAssertTrue(says.waitForExistence(timeout: 3), mode)
             sleep(1)
             snapshot("97-privacy-\(mode)")

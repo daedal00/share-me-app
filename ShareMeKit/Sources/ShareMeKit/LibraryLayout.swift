@@ -52,6 +52,15 @@ public enum LibraryLayout {
         }
     }
 
+    /// The start of a library, and the rest for after what comes in between: the first section, or its first `limit`
+    /// rows if more than one would be left. `isMidSection` when the rest needs a heading.
+    public static func cut<T>(_ sections: [Section<T>], after limit: Int = 3) -> (first: [Section<T>], rest: [Section<T>], isMidSection: Bool) {
+        guard let top = sections.first else { return ([], [], false) }
+        guard top.rows.count > limit + 1 else { return ([top], Array(sections.dropFirst()), false) }
+        func part(_ rows: ArraySlice<Row<T>>, _ title: String?) -> Section<T> { Section(title: title, count: top.count, rows: Array(rows), isAside: top.isAside) }
+        return ([part(top.rows.prefix(limit), top.title)], [part(top.rows.dropFirst(limit), nil)] + sections.dropFirst(), true)
+    }
+
     /// What's kept apart from the rest, below it.
     public static func aside<T>(_ items: [T], titled title: String, columns: Int) -> Section<T> {
         Section(title: title, count: items.count, rows: rows(items, columns: columns, leads: { _ in false }), isAside: true)

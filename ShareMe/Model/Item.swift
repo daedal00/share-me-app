@@ -119,6 +119,9 @@ final class Item {
     /// Stands where a picture's address would be when the person shared the picture itself. `ImageStore` has the only copy.
     static let ownPicture = "own:picture"
     var hasOwnPicture: Bool { imageURLString == Self.ownPicture }
+    /// Not while it waits to be opened, and never when it's a picture with its link read in it: the person sharing
+    /// that link makes a save of its own.
+    var takesShares: Bool { !isHeld && !(hasOwnPicture && origin == .picture) }
 
     var imageURL: URL? { imageURLString.flatMap(URL.init(string:)) }
     var sourceURL: URL? { sourceURLString.flatMap(URL.init(string:)) }
@@ -324,23 +327,25 @@ extension ParsedItem {
     /// The one-line description under a card's title, e.g. "8 ingredients · 30 min".
     var subtitle: String {
         let d = details
+        // "Web" says nothing that helps find it, so a page goes by its site's name.
+        let from = platform == .web ? sourceURL?.host?.replacingOccurrences(of: "www.", with: "") ?? "" : platform.displayName
         switch category {
         case .recipe:
             var parts: [String] = []
             if let count = d.recipe?.ingredients.count, count > 0 { parts.append("\(count) ingredients") }
             if let time = d.recipe?.totalTime { parts.append(time) }
-            return parts.isEmpty ? platform.displayName : parts.joined(separator: " · ")
+            return parts.isEmpty ? from : parts.joined(separator: " · ")
         case .place:
-            return [d.place?.kind, d.place?.city].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? platform.displayName
+            return [d.place?.kind, d.place?.city].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? from
         case .product:
-            return [d.product?.price, d.product?.store].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? platform.displayName
+            return [d.product?.price, d.product?.store].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? from
         case .trip:
             var parts: [String] = []
             if let days = d.trip?.durationDays { parts.append(days == 1 ? "1 day" : "\(days) days") }
             if let stops = d.trip?.stops.count, stops > 0 { parts.append("\(stops) stops") }
-            return parts.isEmpty ? platform.displayName : parts.joined(separator: " · ")
+            return parts.isEmpty ? from : parts.joined(separator: " · ")
         case .idea:
-            return author ?? platform.displayName
+            return author ?? from
         }
     }
 }

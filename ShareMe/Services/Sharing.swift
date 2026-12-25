@@ -70,6 +70,8 @@ final class Sharing {
     private(set) var isOnline = true
     /// `collections` has been read at least once.
     private(set) var isKnown = false
+    /// Reading it has been tried, whether or not that worked.
+    private(set) var wasAsked = false
     /// Something is being done that mustn't be done twice.
     private(set) var isWorking = false
     var joining: Joining?
@@ -108,6 +110,7 @@ final class Sharing {
     }
 
     func refresh() async {
+        defer { wasAsked = true }
         isOnline = service.isOnline
         do {
             var all = try await service.all()

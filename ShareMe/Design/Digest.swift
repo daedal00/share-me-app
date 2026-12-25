@@ -11,7 +11,8 @@ final class Digest {
         LibraryWork.count(\.detailsRead)
         return ItemDetails.decode(data)
     }()
-    private(set) lazy var glance = Glance(whole, note: note)
+    /// A held save's has no coordinates, so no cover asks Apple Maps about its place until it has been opened.
+    private(set) lazy var glance = Glance(isHeld ? unplaced : whole, note: note)
     private(set) lazy var subtitle = whole.subtitle
     /// Nothing says what it is.
     private(set) lazy var isUnnamed = SaveName.isMissing(in: outline)
@@ -25,6 +26,13 @@ final class Digest {
     private let outline: ParsedItem
     private let data: Data?
     private let note: String?
+    private let isHeld: Bool
+    private var unplaced: ParsedItem {
+        var item = whole
+        item.details.place?.latitude = nil
+        item.details.place?.longitude = nil
+        return item
+    }
     private var whole: ParsedItem {
         var whole = outline
         whole.details = details
@@ -40,7 +48,7 @@ final class Digest {
     private struct Key: Equatable {
         let details: Data?
         let title, category, platform: String
-        let hasText: Bool
+        let hasText, isHeld: Bool
         let author, source, note: String?
     }
 
@@ -49,7 +57,7 @@ final class Digest {
     static func of(_ item: Item) -> Digest {
         // Whether there's any text matters, not what it says.
         let hasText = item.rawText.contains { !$0.isWhitespace }
-        let key = Key(details: item.detailsData, title: item.title, category: item.categoryRaw, platform: item.platformRaw, hasText: hasText,
+        let key = Key(details: item.detailsData, title: item.title, category: item.categoryRaw, platform: item.platformRaw, hasText: hasText, isHeld: item.isHeld,
                       author: item.author, source: item.sourceURLString, note: item.note)
         if let entry = known[item.id], entry.key == key { return entry.digest }
         let digest = Digest(item, hasText: hasText)
@@ -62,6 +70,7 @@ final class Digest {
                              rawText: hasText ? "text" : "")
         data = item.detailsData
         note = item.note
+        isHeld = item.isHeld
     }
 }
 
@@ -79,8 +88,9 @@ extension Item {
     /// Why there's less here than there could be, when the link couldn't be read.
     var readProblem: String? {
         guard status == .failed else { return nil }
-        return ReadRetry.hasGivenUp(failures: readFailures) ? "Couldn’t read this post. To try once more, choose Read Again."
-            : "Couldn’t reach this post. \(AppInfo.name) will try again."
+        let what = platform == .web ? "page" : "post"
+        return ReadRetry.hasGivenUp(failures: readFailures) ? "Couldn’t read this \(what). To try once more, choose Read Again."
+            : "Couldn’t reach this \(what). \(AppInfo.name) will try again."
     }
 
     /// Instagram gives us a post's words without its link at times. The person can still get back to it there.

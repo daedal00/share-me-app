@@ -11,10 +11,15 @@ enum SharedLink {
     private static let secretEnds = ["token", "password", "secret", "apikey", "authkey", "accesskey", "signature", "sessionid", "sessid"]
     /// Often fine, and sometimes personal.
     private static let doubtful: Set<String> = ["code", "sid", "pin", "hash", "ticket", "invite", "invitation", "email", "mail", "user", "userid", "uid", "phone", "booking",
-                                                "order", "orderid", "confirmation", "reservation", "guest", "account", "member", "resourcekey", "magic"]
+                                                "order", "orderid", "confirmation", "reservation", "guest", "account", "member", "resourcekey", "magic",
+                                                "pincode", "bn", "rlkey", "access", "trknbr", "tracknum"]
     /// What follows these in an address belongs to one person, or lets them in.
     private static let doubtfulPaths: Set<String> = ["reset", "verify", "confirm", "confirmation", "token", "invite", "invitation", "magic", "login", "signin", "auth", "session", "unsubscribe",
-                                                     "manage", "booking", "bookings", "reservation", "reservations", "order", "orders", "account", "ticket", "tickets", "invoice", "invoices"]
+                                                     "manage", "booking", "bookings", "reservation", "reservations", "order", "orders", "account", "ticket", "tickets", "invoice", "invoices",
+                                                     "join", "joinchat", "rsvp", "trips"]
+    /// Whoever has a link on these can usually get in, or it's about one person. So can one on any `zoom.us`.
+    private static let doubtfulHosts: Set<String> = ["secure.booking.com", "meet.google.com", "zoom.us", "discord.gg", "we.tl", "1drv.ms", "wa.me", "photos.app.goo.gl",
+                                                     "partiful.com", "www.partiful.com", "evite.com", "www.evite.com"]
 
     /// Only these exact hosts, so one that merely looks like them gets nothing.
     private static let googleHosts: Set<String> = ["google.com", "www.google.com", "maps.google.com"], appleMapsHosts: Set<String> = ["maps.apple.com", "maps.apple"]
@@ -22,8 +27,34 @@ enum SharedLink {
     /// A place or a destination by these names is where someone lives or is.
     private static let ownPlaces: Set<String> = ["home", "my home", "work", "my location", "current location"]
 
+    // Public pages, known by their exact host and whole path.
+    private static let youtubeHosts: Set<String> = ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"]
+    private static let ebayHosts: Set<String> = ["ebay.com", "www.ebay.com", "m.ebay.com", "www.ebay.ca", "www.ebay.co.uk", "www.ebay.de"]
+    private static let amazonHosts: Set<String> = ["amazon.com", "www.amazon.com", "m.amazon.com", "www.amazon.ca", "www.amazon.co.uk", "www.amazon.de"]
+    private static let spotifyPage = Pattern(#"^/(?:intl-[a-z]{2}/)?(track|album|artist|episode|show)/([A-Za-z0-9]{22})/?\z"#, [])
+    private static let ebayItem = Pattern(#"^/itm/(?:[^/]+/)?([0-9]{9,15})/?\z"#, [])
+    private static let amazonItem = Pattern(#"^/(?:(?:[^/]+/)?dp|gp/product)/([A-Z0-9]{10})(?:/ref=[^/]*)?/?\z"#, [])
+    private static let hotel = Pattern(#"^/hotel/[a-z]{2}/[a-z0-9_-]+(?:\.[a-z]{2}(?:-[a-z]{2})?)?\.html\z"#, [])
+    private static let uniqloItem = Pattern(#"^/[a-z]{2}/[a-z]{2}/products/E[0-9]{6}-[0-9]{3}(?:/[0-9]{2})?/?\z"#, [])
+    private static let shopProduct = Pattern(#"/products/[^/;]+/?\z"#, [])
+    /// What a shop's own search adds to a link.
+    private static let shopSearch: Set<String> = ["_pos", "_sid", "_ss", "_psq", "_fid", "_v"]
+
+    /// `zoom.us.` is `zoom.us`.
+    private static func withoutFinalDot(_ url: URL) -> URL {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false), let host = parts.host, host.hasSuffix(".") else { return url }
+        parts.host = String(host.dropLast())
+        return parts.url ?? url
+    }
+
     /// Nil if it can't be taken apart, because then nobody knows what's in it.
     static func cleaned(_ url: URL, depth: Int = 0) -> URL? {
+        let url = withoutFinalDot(url)
+        return publicPage(url, depth) ?? tidied(url, depth)
+    }
+
+    /// Any link, without what lets someone in or says who shared it. It never comes back to `publicPage` for the same link.
+    private static func tidied(_ url: URL, _ depth: Int) -> URL? {
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         (parts.user, parts.password) = (nil, nil)
         parts.percentEncodedQuery = parts.percentEncodedQuery.flatMap { cleaned($0, depth) }
@@ -32,6 +63,42 @@ enum SharedLink {
         // Written behind the page by some servers: `/cart;jsessionid=…`.
         parts.percentEncodedPath = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false).map(withoutSession).joined(separator: "/")
         return parts.url
+    }
+
+    /// The address of a page anyone can open, written afresh so nothing else comes along. Nil for any other link.
+    private static func publicPage(_ url: URL, _ depth: Int = 0) -> URL? {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false), let host = parts.host?.lowercased() else { return nil }
+        let items = parts.queryItems ?? []
+        func value(_ name: String, _ pattern: String) -> String? {
+            items.first { $0.name == name }?.value.flatMap { $0.range(of: "^(?:\(pattern))\\z", options: .regularExpression) != nil ? $0 : nil }
+        }
+        // A post's own address, and where in a video to start.
+        if let post = PostIdentity.postURL(url) {
+            guard SourcePlatform.detect(from: post) == .youtube, var address = URLComponents(url: post, resolvingAgainstBaseURL: false) else { return post }
+            if host == "youtu.be", let id = address.queryItems?.first?.value { (address.host, address.path, address.queryItems) = (host, "/" + id, nil) }
+            if let time = value("t", "[0-9]{1,6}s?") { address.queryItems = (address.queryItems ?? []) + [URLQueryItem(name: "t", value: time)] }
+            return address.url
+        }
+        guard parts.scheme?.lowercased() == "https", parts.port == nil, parts.user == nil, parts.password == nil else { return nil }
+        let path = parts.percentEncodedPath
+        func page(_ path: String, keeping: [(String, String)] = []) -> URL? {
+            let kept = keeping.compactMap { name, pattern in value(name, pattern).map { "\(name)=\($0)" } }
+            return URL(string: "https://\(host)\(path)" + (kept.isEmpty ? "" : "?" + kept.joined(separator: "&")))
+        }
+        if host == "open.spotify.com", let match = spotifyPage.firstMatch(in: path), let kind = match[1], let id = match[2] { return page("/\(kind)/\(id)") }
+        // An album. Any other playlist may be someone's own.
+        if youtubeHosts.contains(host), path == "/playlist", value("list", "OLAK5uy_[A-Za-z0-9_-]{33}") != nil { return page(path, keeping: [("list", ".*")]) }
+        if ebayHosts.contains(host), let id = ebayItem.firstMatch(in: path)?[1] { return page("/itm/\(id)", keeping: [("var", "[0-9]{1,20}")]) }
+        if amazonHosts.contains(host), let id = amazonItem.firstMatch(in: path)?[1] { return page("/dp/\(id)") }
+        if host == "www.booking.com", hotel.matches(path) { return page(path) }
+        if host == "www.uniqlo.com", uniqloItem.matches(path) { return page(path, keeping: [("colorDisplayCode", "[0-9]{2}"), ("sizeDisplayCode", "[0-9]{3}")]) }
+        // Shopify, on any shop's own domain: what its search added goes, and the rest is judged like any link.
+        if shopProduct.matches(path), value("_pos", "[0-9]{1,4}") != nil, value("_sid", "[0-9a-f]{9}") != nil, value("_ss", "[a-z]") != nil {
+            let kept = (parts.percentEncodedQueryItems ?? []).filter { !shopSearch.contains($0.name.removingPercentEncoding ?? $0.name) }
+            parts.percentEncodedQueryItems = kept.isEmpty ? nil : kept
+            return parts.url.flatMap { tidied($0, depth) }
+        }
+        return nil
     }
 
     /// Everything that stays is left as it's written, so the link goes on working.
@@ -77,7 +144,9 @@ enum SharedLink {
 
     /// Whether something in it may be meant for one person only. The person looks at those links before they go.
     static func isDoubtful(_ url: URL, depth: Int = 0) -> Bool {
-        guard !PostIdentity.namesPost(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        guard !PostIdentity.namesPost(url), publicPage(url) != url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        let host = parts.host?.lowercased() ?? ""
+        if doubtfulHosts.contains(host) || host.hasSuffix(".zoom.us") || isPersonal(host, parts.path) { return true }
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: ";", with: "&")
         if isAboutSomeone(parts) { return true }
         parts = withoutPublicIDs(parts)
@@ -89,6 +158,16 @@ enum SharedLink {
             if depth < 3, let link = URL(string: value), ShareInput.isWebLink(link), isDoubtful(link, depth: depth + 1) { return true }
         }
         return parts.fragment.map { looksRandom($0) || $0.contains("@") } ?? false
+    }
+
+    /// Parts of a site that are one person's: a shared file or album, messages, a wish list.
+    private static func isPersonal(_ host: String, _ path: String) -> Bool {
+        switch host {
+        case "dropbox.com", "www.dropbox.com": path.hasPrefix("/s/")
+        case "icloud.com", "www.icloud.com": path.hasPrefix("/sharedalbum")
+        case "instagram.com", "www.instagram.com": path.hasPrefix("/direct/")
+        default: amazonHosts.contains(host) && path.hasPrefix("/hz/wishlist/")
+        }
     }
 
     private static func isMap(_ parts: URLComponents) -> Bool {

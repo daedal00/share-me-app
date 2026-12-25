@@ -49,7 +49,8 @@ struct Today {
 
     init() {}
 
-    var isEmpty: Bool { hero.isEmpty && others.isEmpty && unfinished.isEmpty && forgotten.isEmpty }
+    /// Whether there's anything besides what leads Home.
+    var hasRows: Bool { !others.isEmpty || !unfinished.isEmpty || !forgotten.isEmpty }
 
     init(items: [Item], now: Date) {
         let read = items.filter { $0.status != .pending && !$0.isSetAside }
@@ -75,7 +76,7 @@ struct Today {
 
         let aMonthAgo = now.addingTimeInterval(-30 * 86_400)
         let recent = read.filter { $0.createdAt > aMonthAgo && !$0.isDone && ($0.category == .recipe || $0.category == .idea) && links.contains($0.id) }
-        if recent.count >= 2 { unfinished = Array(recent.prefix(6)) }
+        if recent.count >= 2 { unfinished = Array(recent.prefix(12)) }
 
         if Features.isOn(.catchUp) {
             let ids = Rediscovery.forgotten(in: candidates, now: now)
@@ -87,6 +88,12 @@ struct Today {
     mutating func makeRoom() {
         others = hero + others
         hero = []
+    }
+
+    /// What's right above isn't offered again.
+    mutating func leaveOut(_ shown: Set<UUID>) {
+        others.removeAll { shown.contains($0.id) }
+        unfinished.removeAll { shown.contains($0.id) }
     }
 
     var othersTitle: String {
@@ -201,13 +208,13 @@ private struct TodayPage: View {
                 // Large text needs the room for the buttons. The name still grows with it, to about 60.
                 let isLarge = typeSize.isAccessibilitySize
                 let isHuge = !look.isPicture && !isLarge
-                NameText(text: item.digest.glance.name, size: isHuge ? 92 : look.isPicture ? 66 : 46, line: isHuge ? 80 : look.isPicture ? 60 : 42,
-                         tracking: isHuge ? -3 : -1.5, maxLines: look.isPicture ? 3 : 4, minimumScale: look.isPicture ? 0.6 : 0.5,
+                NameText(text: item.digest.glance.name, size: isHuge ? 56 : 46, line: isHuge ? 51 : 42,
+                         tracking: isHuge ? -3 : -1.5, maxLines: 2, minimumScale: 0.6,
                          ink: UIColor(hex: look.inkHex))
                 if !look.isPicture { Spacer(minLength: 0) }
                 if !look.isPicture, !isLarge, let line = item.digest.glance.ingredientLine {
                     look.ink.frame(height: 2)
-                    Text(line).font(.display(.title2)).lineLimit(3)
+                    Text(line).font(.display(.title2)).lineLimit(2)
                 }
                 Text(facts(look)).font(.callout.weight(.medium))
             }
@@ -310,9 +317,13 @@ private struct PickMenu: View {
 
 struct TodayRows: View {
     let today: Today
+    /// The suggestion has a line under it already.
+    var followsSuggestion = false
     let onCatchUp: () -> Void
 
     var body: some View {
+        let onlyCatchUp = today.others.isEmpty && today.unfinished.isEmpty
+        let isAgainstLine = followsSuggestion && onlyCatchUp
         VStack(alignment: .leading, spacing: 28) {
             if !today.others.isEmpty {
                 shelf(today.othersTitle) {
@@ -325,12 +336,12 @@ struct TodayRows: View {
             }
             if !today.unfinished.isEmpty {
                 shelf("Finish these", detail: "We only got the link.") {
-                    ForEach(today.unfinished) { SavedLink(item: $0, height: 170).frame(width: 150) }
+                    ForEach(today.unfinished.prefix(6)) { SavedLink(item: $0, height: 170).frame(width: 150) }
                 }
             }
-            if !today.forgotten.isEmpty { CatchUpRow(items: today.forgotten, action: onCatchUp) }
+            if !today.forgotten.isEmpty { CatchUpRow(items: today.forgotten, hasLine: !isAgainstLine, action: onCatchUp) }
         }
-        .padding(.top, today.others.isEmpty && today.unfinished.isEmpty && today.forgotten.isEmpty ? 0 : 22)
+        .padding(.top, isAgainstLine ? -Metrics.rowGap : 36 - Metrics.rowGap)
     }
 
     private func shelf(_ title: String, detail: String? = nil, @ViewBuilder content: () -> some View) -> some View {
@@ -352,6 +363,7 @@ struct TodayRows: View {
 
 private struct CatchUpRow: View {
     let items: [Item]
+    let hasLine: Bool
     let action: () -> Void
 
     var body: some View {
@@ -377,7 +389,7 @@ private struct CatchUpRow: View {
             }
         }
         .buttonStyle(RowButtonStyle(minHeight: 92))
-        .overlay(alignment: .top) { Hairline() }
+        .overlay(alignment: .top) { if hasLine { Hairline() } }
         .padding(.horizontal, Metrics.margin)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Rediscovery.catchUpTitle(waiting: items.count))

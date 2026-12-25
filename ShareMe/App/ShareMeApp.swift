@@ -70,6 +70,8 @@ struct ShareMeApp: App {
         _undoableDelete = State(initialValue: undoableDelete)
         let processor = InboxProcessor(deepReader: deepReader, saver: saver, undoableDelete: undoableDelete)
         processor.takesInvite = { sharing.open($0) }
+        // If they can't be read, the sheet's list is all there is, and no share is left waiting.
+        processor.sharedCollections = { sharing.wasAsked ? sharing.collections : nil }
         _processor = State(initialValue: processor)
     }
 
@@ -139,8 +141,10 @@ struct RootView: View {
         }
         .task {
             Task.detached(priority: .utility) { ImageStore.shared.protectOlder() }
-            await collectFromInstagram()
             await sharing.refresh()
+            // Those with a collection chosen have waited for that.
+            processor.drain(into: context)
+            await collectFromInstagram()
             offerCollections()
             if AppConfig.hasArgument("-importSampleScreenshot") { await SampleData.importScreenshot(with: processor, into: context) }
         }

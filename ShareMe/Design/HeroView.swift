@@ -50,11 +50,11 @@ struct HeroSize {
 
     /// Large text gets a shorter picture, so there's room for the buttons above the floating bar.
     static func home(_ screen: CGFloat, largeText: Bool = false) -> HeroSize {
-        scaled(min(screen * 0.7, 640), 596, picture: largeText ? 320 : 430, melt: largeText ? 120 : 215, paper: 596)
+        scaled(min(screen * 0.5, 460), 437, picture: largeText ? 320 : 372, melt: largeText ? 120 : 160, paper: 437)
     }
     static func page(_ screen: CGFloat) -> HeroSize { scaled(min(screen * 0.55, 520), 470, picture: 380, melt: 150, paper: 416) }
     /// The share sheet, which starts below the top of the screen.
-    static let share = HeroSize(height: 392, picture: 330, melt: 110, paper: 392)
+    static let share = HeroSize(height: 392, picture: 330, melt: 60, paper: 392)
     /// Shorter while it asks for a name, so the question is in view.
     static let shareAsking = HeroSize(height: 240, picture: 200, melt: 70, paper: 240)
     static func card(_ height: CGFloat) -> HeroSize { scaled(height, 560, picture: 430, melt: 230, paper: 560) }
@@ -286,18 +286,18 @@ extension ToolbarContent {
 /// A word in the toolbar, on a capsule for the same reason.
 struct BarWord: View {
     let word: String
-    let look: HeroLook
+    let look: HeroLook?
 
     var body: some View {
         if #available(iOS 26.0, *) {
-            Text(word).foregroundStyle(BarIcon.ink(look))
+            Text(word).foregroundStyle(look.map(BarIcon.ink) ?? .ink)
         } else {
             Text(word)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(look.ink)
+                .foregroundStyle(look?.ink ?? .ink)
                 .padding(.horizontal, 18)
                 .frame(minHeight: 44)
-                .background(BarIcon.backing(look), in: .capsule)
+                .background(look.map(BarIcon.backing) ?? .panel, in: .capsule)
                 .contentShape(.capsule)
         }
     }

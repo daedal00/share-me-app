@@ -3,14 +3,20 @@ import SwiftData
 import ShareMeKit
 
 extension CollectionChoice {
+    /// The ones a share may be filed in.
+    @MainActor
+    static func mayBeChosen(_ all: [ItemCollection], shared: [SharedDisplay], deleting: UUID?) -> [ItemCollection] {
+        let others = Set(shared.filter { !$0.isOver }.flatMap { [$0.id, $0.startedFrom].compactMap { $0 } })
+        return !Features.isOn(.collections) ? [] : all.filter { $0.id != deleting && !others.contains($0.id) }
+    }
+
     /// Leaves the share sheet the collections used last. Never one that's shared: what's put in it there mustn't go to others.
     /// - Parameter deleting: one that's been deleted and can still be brought back.
     @MainActor
     static func write(to inbox: SharedInbox, from context: ModelContext, shared: [SharedDisplay], deleting: UUID?) {
         guard let all = try? context.fetch(FetchDescriptor<ItemCollection>()) else { return }
-        let others = Set(shared.filter { !$0.isOver }.flatMap { [$0.id, $0.startedFrom].compactMap { $0 } })
         let used = CollectionUse.last
-        let offered = !Features.isOn(.collections) ? [] : all.filter { $0.id != deleting && !others.contains($0.id) }
+        let offered = mayBeChosen(all, shared: shared, deleting: deleting)
             .sorted { used[$0.id.uuidString] ?? $0.createdAt > used[$1.id.uuidString] ?? $1.createdAt }
         inbox.saveCollectionChoices(offered.prefix(most).map { CollectionChoice(id: $0.id, name: $0.name) })
     }

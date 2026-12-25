@@ -20,6 +20,8 @@ struct CoverView: View {
         content
             .frame(maxWidth: .infinity)
             .frame(height: height)
+            // A white or black screenshot would melt into the page. The clip leaves half of the line.
+            .overlay { if picture != nil { BittenShape(amount: item.isDone ? 1 : 0).stroke(Color.line, lineWidth: 2) } }
             .clipShape(BittenShape(amount: item.isDone ? 1 : 0))
             .contentShape(.contextMenuPreview, .rect(cornerRadius: Metrics.coverRadius, style: .continuous))
             .accessibilityHidden(true)

@@ -58,8 +58,9 @@ final class ProStore {
         }
     }
 
+    /// The App Store is only asked while Pro is on sale.
     func loadProducts() async {
-        guard products.isEmpty, !isLoading, !AppConfig.hasArgument("-samplePrices") else { return }
+        guard Features.isOn(.pro), products.isEmpty, !isLoading, !AppConfig.hasArgument("-samplePrices") else { return }
         isLoading = true
         defer { isLoading = false }
         guard let loaded = try? await Product.products(for: ProPlan.allCases.map(\.rawValue)) else { return }
