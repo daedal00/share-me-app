@@ -119,36 +119,57 @@ struct LibraryRows: View {
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: Metrics.rowGap) {
-            ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
-                if let title = section.title {
-                    HStack(alignment: .firstTextBaseline) {
-                        SectionTitle(title)
-                        Spacer()
-                        if index == 0 || section.isAside, showsCount {
-                            Text("\(section.count) saves").font(.subheadline).foregroundStyle(Color.inkSecondary)
-                        }
+            SectionRows(sections: sections, columns: columns, showsCount: showsCount, onNameAFew: onNameAFew, onOrganize: onOrganize)
+        }
+    }
+}
+
+/// The rows of `LibraryRows` without a stack of their own, so that Home can have other things between them in one lazy
+/// stack. Two lazy stacks one after the other hung the app.
+struct SectionRows: View {
+    let sections: [LibraryLayout.Section<Item>]
+    let columns: Int
+    var showsCount = true
+    /// The rest of a list that began further up, where its count is.
+    var continues = false
+    /// More room before the first of them than between rows.
+    var gap: CGFloat = 0
+    var onNameAFew: (() -> Void)?
+    let onOrganize: (Item) -> Void
+
+    var body: some View {
+        ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
+            if let title = section.title {
+                HStack(alignment: .firstTextBaseline) {
+                    SectionTitle(title)
+                    Spacer()
+                    if (index == 0 && !continues) || section.isAside, showsCount {
+                        Text("\(section.count) saves").font(.subheadline).foregroundStyle(Color.inkSecondary)
                     }
-                    .padding(.top, index == 0 ? 0 : 12)
-                    .padding(.bottom, 12 - Metrics.rowGap)
                 }
-                if section.isAside, let onNameAFew {
-                    Button(action: onNameAFew) { OptionLabel(text: "Name a Few", symbol: "pencil") }
-                        .buttonStyle(.option)
-                        .accessibilityIdentifier("homeNameAFew")
-                }
-                ForEach(section.rows, id: \.items[0].id) { row in
-                    HStack(alignment: .top, spacing: Metrics.columnGap) {
-                        ForEach(row.items) { item in
-                            SavedLink(item: item, height: height(of: row))
-                                // All of "Name It" can be tapped, without pushing the next row further off.
-                                .padding(.bottom, item.needsName ? -Metrics.rowGap : 0)
-                                .contextMenu { ItemMenu(item: item) { onOrganize(item) } }
-                        }
+                .padding(.top, index == 0 ? gap : 12)
+                .padding(.bottom, 12 - Metrics.rowGap)
+                .padding(.horizontal, Metrics.margin)
+            }
+            if section.isAside, let onNameAFew {
+                Button(action: onNameAFew) { OptionLabel(text: "Name a Few", symbol: "pencil") }
+                    .buttonStyle(.option)
+                    .accessibilityIdentifier("homeNameAFew")
+                    .padding(.horizontal, Metrics.margin)
+            }
+            ForEach(section.rows, id: \.items[0].id) { row in
+                HStack(alignment: .top, spacing: Metrics.columnGap) {
+                    ForEach(row.items) { item in
+                        SavedLink(item: item, height: height(of: row))
+                            // All of "Name It" can be tapped, without pushing the next row further off.
+                            .padding(.bottom, item.needsName ? -Metrics.rowGap : 0)
+                            .contextMenu { ItemMenu(item: item) { onOrganize(item) } }
                     }
                 }
+                .padding(.top, index == 0 && section.title == nil && row.items[0].id == section.rows[0].items[0].id ? gap : 0)
+                .padding(.horizontal, Metrics.margin)
             }
         }
-        .padding(.horizontal, Metrics.margin)
     }
 
     private func height(of row: LibraryLayout.Row<Item>) -> CGFloat {

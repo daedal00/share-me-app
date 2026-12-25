@@ -70,7 +70,7 @@ struct CollectionHero: View {
         ClearOfBar(top: size.contentStart(look, topInset: screen.topInset), screen: screen) {
             Button { onOpen(.page) } label: {
                 VStack(alignment: .leading, spacing: 12) {
-                    NameText(text: collection.title, size: 66, line: 60, tracking: -1.5, maxLines: 3, minimumScale: 0.6, ink: UIColor(hex: look.inkHex))
+                    NameText(text: collection.title, size: 46, line: 42, tracking: -1.5, maxLines: 2, minimumScale: 0.6, ink: UIColor(hex: look.inkHex))
                     Text(collection.summary(of: saves)).font(.callout.weight(.medium))
                 }
                 .multilineTextAlignment(.leading)
@@ -105,10 +105,10 @@ struct CollectionHero: View {
     }
 }
 
-/// Everything someone is into, in place of tabs, which run out of room after two or three.
+/// Everything someone is into, in place of tabs, which run out of room after two or three. One row, so the saves
+/// below it stay near the top however many there are.
 struct CollectionShelf: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.horizontalSizeClass) private var width
     let collections: [ItemCollection]
     let deleted: UUID?
     let onStart: () -> Void
@@ -121,16 +121,22 @@ struct CollectionShelf: View {
                     Spacer()
                     Text("\(collections.count)").font(.subheadline).foregroundStyle(Color.inkSecondary).accessibilityHidden(true)
                 }
-                let columns = LibraryRows.columns(for: typeSize, width)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Metrics.columnGap, alignment: .top), count: columns), alignment: .leading, spacing: 20) {
-                    ForEach(collections) { CollectionCard(collection: $0, saves: $0.saves(without: deleted)) }
+                .padding(.horizontal, Metrics.margin)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    // Not lazy, which can cut off a taller name.
+                    HStack(alignment: .top, spacing: Metrics.columnGap) {
+                        ForEach(collections) { CollectionCard(collection: $0, saves: $0.saves(without: deleted)).frame(width: typeSize.isAccessibilitySize ? 240 : 150) }
+                    }
+                    .scrollTargetLayout()
                 }
+                .contentMargins(.horizontal, Metrics.margin, for: .scrollContent)
+                .scrollTargetBehavior(.viewAligned)
             }
             Button(action: onStart) { OptionLabel(text: "Start a Collection", symbol: "plus", leadsOn: false) }
                 .buttonStyle(.option)
                 .accessibilityIdentifier("startCollection")
+                .padding(.horizontal, Metrics.margin)
         }
-        .padding(.horizontal, Metrics.margin)
     }
 }
 
@@ -142,7 +148,7 @@ struct CollectionCard: View {
         NavigationLink(value: Route.collection(collection, .page)) {
             VStack(alignment: .leading, spacing: 1) {
                 Color.panel
-                    .frame(height: 171)
+                    .frame(height: 150)
                     .overlay { CollectionCover(collection: collection, saves: saves) }
                     .clipShape(.rect(cornerRadius: Metrics.coverRadius, style: .continuous))
                     .padding(.bottom, 8)
