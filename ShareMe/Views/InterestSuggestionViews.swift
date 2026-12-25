@@ -64,7 +64,7 @@ struct InterestSuggestionSheet: View {
     }
 
     private var answers: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: typeSize.isAccessibilitySize ? 16 : 6) {
             Button {
                 dismiss()
                 onYes(left)
