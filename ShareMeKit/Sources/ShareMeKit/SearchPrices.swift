@@ -6,7 +6,9 @@ struct Price: Equatable, Sendable {
     let currency: String?
 
     private static let digits = Pattern(#"(\d[\d.,]*)\s?(k(?!\p{L})|만)?"#)
+    // Compiled once: a library has thousands of prices to read.
     private static let currencies = [("€", "€|eur"), ("£", "£|gbp"), ("₩", "₩|원|won|krw"), ("¥", "¥|円|엔|yen"), ("₹", "₹|rs|inr"), ("$", #"\$|dollars|usd|달러|불"#)]
+        .map { (sign: $0.0, names: Pattern($0.1)) }
 
     /// "$1,850", "1.200,50 €" and "3만원" as numbers.
     init?(_ text: String) {
@@ -17,14 +19,21 @@ struct Price: Equatable, Sendable {
             .replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: CharacterSet(charactersIn: "."))
         guard let value = Double(number) else { return nil }
         amount = value * (found[2] == "k" ? 1_000 : found[2] == "만" ? 10_000 : 1)
-        currency = Self.currencies.first { lower.range(of: $0.1, options: .regularExpression) != nil }?.0
+        currency = Self.currencies.first { $0.names.matches(lower) }?.sign
     }
 
-    /// What "$1,850" reads as to someone who types it without the comma. Nil unless it has a sign and a comma.
-    static func unbroken(_ text: String) -> String? {
-        guard let price = Price(text), price.currency != nil, price.amount >= 1_000, text.range(of: #"\d[.,]\d{3}"#, options: .regularExpression) != nil, price.amount == price.amount.rounded() else { return nil }
-        return String(Int(price.amount))
+    private static let money = Pattern(#"[$€£¥₩₹원円엔]|zł|\d\s?(?:usd|eur|gbp|cad|aud|chf|dollars|euros?|won|yen)\b|(?:rs\.?|chf|inr)\s?\d"#)
+
+    /// A quick look first: reading a text for its price is slow, and most name no money.
+    static func isMentioned(in text: String) -> Bool { money.matches(text) }
+
+    /// What "$1,850" reads as to someone who types it without the comma, given as `text`. Nil unless it has a sign and a comma.
+    func unbroken(in text: String) -> String? {
+        guard currency != nil, amount >= 1_000, amount == amount.rounded(), Self.grouped.matches(text) else { return nil }
+        return String(Int(amount))
     }
+
+    private static let grouped = Pattern(#"\d[.,]\d{3}"#)
 }
 
 /// "Under 2,000" in what someone typed. It's about what things cost, so it isn't searched for as words.

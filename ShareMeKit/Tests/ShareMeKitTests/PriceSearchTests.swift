@@ -59,6 +59,14 @@ final class PriceSearchTests: XCTestCase {
         }
     }
 
+    /// Only text that names money is read for a price, so every way of naming it has to count.
+    func testEveryKindOfMoneyIsStillRead() {
+        for price in ["$9", "€ 9", "£9", "¥900", "₩9000", "₹900", "Rs. 900", "CHF 9", "INR900", "9 zł", "9 EUR", "9 usd", "9 Dollars", "9 euros", "900 won", "900 yen", "9000원", "1만 원", "900円", "900엔", "9 GBP", "9CAD", "9 aud"] {
+            let saves = [Self.save("Cup", "cup for \(price)"), Self.save("Other cup", "no price")]
+            XCTAssertNotNil(SearchIndex.price(of: saves[0]), price)
+        }
+    }
+
     func testAPriceIsFoundWithoutItsComma() {
         let saves = [Self.save("Corner house", details: ["1850 Elm Street"]), Self.save("Cheap flat", "$1,850 a month")]
         XCTAssertEqual(titles("1850", in: saves), ["Cheap flat", "Corner house"])

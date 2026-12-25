@@ -70,7 +70,7 @@ extension SearchDocument {
     fileprivate var cost: String? {
         if let price { return price }
         let text = [isUnnamed ? "" : title, note, caption, picture.text].joined(separator: "\n")
-        return text.utf8.contains { (48...57).contains($0) } ? ProductParser.price(in: text) : nil
+        return Price.isMentioned(in: text) ? ProductParser.price(in: text) : nil
     }
 
     /// What a text shows without saying it: nobody writes "phone number" beside one.
@@ -131,6 +131,9 @@ public struct SearchIndex: Sendable {
 
     public var count: Int { slotOf.count }
 
+    /// What search takes the save to cost.
+    static func price(of document: SearchDocument) -> Price? { document.cost.flatMap(Price.init) }
+
     // MARK: Building
 
     /// Takes in what's new or changed, and lets go of what's no longer there.
@@ -150,8 +153,8 @@ public struct SearchIndex: Sendable {
     private mutating func add(_ document: SearchDocument) {
         remove(document.id)
         let slot = Int32(slots.count)
-        let cost = document.cost
-        slots.append(Slot(id: document.id, dates: document.dates, isUnnamed: document.isUnnamed, price: cost.flatMap(Price.init)))
+        let cost = document.cost, price = cost.flatMap(Price.init)
+        slots.append(Slot(id: document.id, dates: document.dates, isUnnamed: document.isUnnamed, price: price))
         slotOf[document.id] = Int(slot)
         known[document.id] = document
 
@@ -174,7 +177,7 @@ public struct SearchIndex: Sendable {
             }
         }
         // "1850" is the "$1,850" it costs, before it's a street number.
-        if let joined = cost.flatMap(Price.unbroken) {
+        if let cost, let joined = price?.unbroken(in: cost) {
             let number = number(of: joined, stem: joined)
             words[number] = 1
             wordSources[number] = .words
