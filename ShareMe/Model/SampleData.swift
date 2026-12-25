@@ -155,26 +155,38 @@ enum SampleData {
     }
     #endif
 
-    /// Draws a phone-like screenshot of a recipe post and runs it through the real text recognition.
-    @MainActor
-    static func importScreenshot(with processor: InboxProcessor, into context: ModelContext) async {
+    /// A drawn screenshot of a recipe, the one picture here with words in it.
+    private static func screenshot(adding more: [String] = []) -> Data {
         let size = CGSize(width: 1179, height: 1400)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let data = UIGraphicsImageRenderer(size: size, format: format).pngData { renderer in
+        return UIGraphicsImageRenderer(size: size, format: format).pngData { renderer in
             UIColor.white.setFill()
             renderer.fill(CGRect(origin: .zero, size: size))
             let lines = ["9:41", "Miso butter noodles", "Ingredients", "8 oz spaghetti", "2 tbsp white miso", "3 tbsp butter",
-                         "Method", "1. Boil the spaghetti until tender.", "2. Whisk the miso and butter together.", "4,210 likes"]
+                         "Method", "1. Boil the spaghetti until tender.", "2. Whisk the miso and butter together.", "4,210 likes"] + more
             for (index, line) in lines.enumerated() {
                 (line as NSString).draw(at: CGPoint(x: 60, y: 60 + index * 120),
                                         withAttributes: [.font: UIFont.systemFont(ofSize: 52), .foregroundColor: UIColor.black])
             }
         }
+    }
+
+    /// Draws a phone-like screenshot of a recipe post and runs it through the real text recognition.
+    @MainActor
+    static func importScreenshot(with processor: InboxProcessor, into context: ModelContext) async {
+        let data = screenshot()
         if let text = await ScreenshotReader.text(in: data) { processor.add(ShareInput(text: text), into: context) }
     }
 
     #if DEBUG
+    @MainActor
+    /// What someone planned before Plan It was switched off.
+    static func planARecipe(in context: ModelContext) {
+        let recipe = try? context.fetch(FetchDescriptor<Item>()).first { $0.title.hasPrefix("One-pan") }
+        recipe?.plannedFor = AppConfig.now.addingTimeInterval(86_400)
+    }
+
     // MARK: Collections
 
     /// Three collections with drawn pictures, one for each way to show them but the list (`-sampleCollections`).
@@ -266,10 +278,32 @@ enum SampleData {
         }
     }
 
+    static let screenshotName = "screenshot"
+    static let linkedScreenshotName = "screenshot-with-link"
+
     static func photo(_ name: String) -> Data? {
-        Bundle.main.url(forResource: "Sample-\(name)", withExtension: "jpg").flatMap { try? Data(contentsOf: $0) }
+        if name == screenshotName { return screenshot() }
+        if name == linkedScreenshotName { return screenshot(adding: ["example.com/miso"]) }
+        if name.hasPrefix(screenshotName + "-") { return screenshot(adding: [name]) }
+        return Bundle.main.url(forResource: "Sample-\(name)", withExtension: "jpg").flatMap { try? Data(contentsOf: $0) }
     }
     #endif
+
+    /// With `-stuckReading`, five pictures are read and then no more, so the line that says how far it is stays.
+    @MainActor
+    static func pictureImport() -> PictureImport {
+        #if DEBUG
+        if AppConfig.hasArgument("-stuckReading") {
+            var read = 0
+            return PictureImport(read: { @MainActor _ in
+                read += 1
+                if read > 5 { try? await Task.sleep(for: .seconds(3600)) }
+                return "Miso butter noodles"
+            })
+        }
+        #endif
+        return PictureImport()
+    }
 
     static let items: [ParsedItem] = [
         ExtractionPipeline.parse(input: ShareInput(url: URL(string: "https://www.instagram.com/reel/C4orzo/")), metadata: LinkMetadata(

@@ -67,6 +67,20 @@ enum Reminders {
         center.removePendingNotificationRequests(withIdentifiers: ["plan-\(id.uuidString)"])
     }
 
+    /// With Plan It switched off, a time set by an earlier version says nothing. The time itself is kept.
+    static func dropPlansIfSwitchedOff() {
+        guard !AppConfig.isUITesting, !Features.isOn(.planning) else { return }
+        // iOS answers on a thread of its own.
+        center.getPendingNotificationRequests { @Sendable requests in
+            let plans = requests.map(\.identifier).filter { $0.hasPrefix("plan-") }
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: plans)
+        }
+        center.getDeliveredNotifications { @Sendable delivered in
+            let plans = delivered.map(\.request.identifier).filter { $0.hasPrefix("plan-") }
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: plans)
+        }
+    }
+
     // MARK: Weekly
 
     static func setWeekly(_ on: Bool, in context: ModelContext) async -> Bool {
@@ -127,8 +141,19 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     var collectionToOpen: UUID?
     /// What the weekly notification named.
     var catchUpOn: [UUID]?
+    /// By the lock screen button.
+    var searchAsked = false
+    /// By the Home Screen widget.
+    var collectionAsked = false
     /// For what's done without opening the app, when there's no view to ask.
     @ObservationIgnored var context: ModelContext?
+
+    /// A link that isn't a file. During the welcome it's forgotten, or search would come up by itself afterwards.
+    func open(_ link: URL, duringWelcome: Bool) {
+        guard !duringWelcome else { return }
+        if link == SearchLink.url { searchAsked = true }
+        if link == WidgetShelf.url { collectionAsked = true }
+    }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler done: @escaping () -> Void) {

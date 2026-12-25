@@ -429,6 +429,7 @@ final class InboxProcessorTests: XCTestCase {
         await adding.add(photos, to: nails, with: library.processor, in: library.context) { $0 }
         XCTAssertEqual(adding.status(of: nails)?.outcome, AddedPictures(added: 2, unopened: 1))
         XCTAssertEqual(adding.status(of: nails)?.isRunning, false)
+        for _ in 0..<500 where adding.status(of: nails)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
         // Chosen again, together with a new one.
         await adding.add([photos[0], photos[2], Sample.photo(width: 500, height: 500)], to: nails, with: library.processor, in: library.context) { $0 }
         XCTAssertEqual(adding.status(of: nails)?.outcome, AddedPictures(added: 1, repeated: 2))
@@ -456,6 +457,7 @@ final class InboxProcessorTests: XCTestCase {
         for _ in 0..<200 where answers.count == 2 { try? await Task.sleep(for: .milliseconds(10)) }
         let item = try library.onlyItem()
         XCTAssertEqual(item.rawText, "")
+        XCTAssertFalse(adding.isWaiting(item.id), "it gave up, so it can be named")
 
         await adding.readAgain(with: library.processor, in: library.context)
         await library.settle()
@@ -506,6 +508,169 @@ final class InboxProcessorTests: XCTestCase {
         for item in try library.items() { await ImageStore.shared.remove(item.id) }
     }
 
+    /// Every picture that isn't in yet has to be chosen again, also one that couldn't be opened before the app closed.
+    func testAClosedAppSaysExactlyHowManyAreNotIn() async throws {
+        let library = try TestLibrary()
+        let defaults = try emptyDefaults()
+        var left: [Int] = []
+        let adding = PictureImport(defaults: defaults) { _ in "" }
+        let photos = [Sample.photo(width: 650, height: 300), nil, Sample.photo(width: 550, height: 300)]
+        await adding.add(photos, to: nil, with: library.processor, in: library.context) { photo in
+            left.append(PictureImport(defaults: defaults).interrupted.values.reduce(0, +))
+            return photo
+        }
+        XCTAssertEqual(left, [3, 2, 2])
+        XCTAssertTrue(PictureImport(defaults: defaults).interrupted.isEmpty, "a finished batch has said what it couldn't do")
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
+    func testScreenshotsWaitWhileThePhoneIsHotAndGoOnByThemselves() async throws {
+        let library = try TestLibrary()
+        var pause: AddingPause? = .hot, loads = 0, reads = 0
+        let adding = PictureImport(defaults: try emptyDefaults(), conditions: { _ in pause }, pauseStep: .milliseconds(10)) { _ in
+            reads += 1
+            return ""
+        }
+        let photos = [Sample.photo(width: 660, height: 300), Sample.photo(width: 560, height: 300)]
+        let task = Task {
+            await adding.add(photos, to: nil, with: library.processor, in: library.context, isPaced: true) { photo -> Data? in
+                loads += 1
+                return photo
+            }
+        }
+        for _ in 0..<500 where adding.status(of: nil)?.pause == nil { try? await Task.sleep(for: .milliseconds(10)) }
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(adding.status(of: nil)?.pause, .hot)
+        XCTAssertEqual(adding.pause, .hot, "search says why too")
+        XCTAssertEqual(loads, 0)
+        pause = nil
+        await task.value
+        for _ in 0..<500 where adding.status(of: nil)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual([loads, reads], [2, 2])
+        XCTAssertNil(adding.status(of: nil)?.pause)
+        XCTAssertNil(adding.pause)
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
+    /// Hundreds take a while to copy, and nothing can be found until something is read.
+    func testTheFirstDozenScreenshotsAreReadBeforeTheRestAreCopied() async throws {
+        let library = try TestLibrary()
+        var reads = 0, readsBeforeLoad: [Int] = []
+        let adding = PictureImport(defaults: try emptyDefaults(), conditions: { _ in nil }) { _ in
+            reads += 1
+            return ""
+        }
+        let photos = (0..<14).map { Sample.photo(width: 300 + $0 * 20, height: 310) }
+        await adding.add(photos, to: nil, with: library.processor, in: library.context, isPaced: true) { photo -> Data? in
+            readsBeforeLoad.append(reads)
+            return photo
+        }
+        XCTAssertEqual(readsBeforeLoad, Array(repeating: 0, count: 12) + [12, 12])
+        for _ in 0..<500 where adding.status(of: nil)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(reads, 14, "each once")
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
+    /// Low on power it's the reading that waits, and the pictures still have to get in.
+    func testReadingThatHasToWaitDoesNotKeepTheRestFromBeingCopied() async throws {
+        let library = try TestLibrary()
+        var reads = 0
+        let adding = PictureImport(defaults: try emptyDefaults(), conditions: { $0 ? .lowBattery : nil }, pauseStep: .milliseconds(10)) { _ in
+            reads += 1
+            return ""
+        }
+        let photos = (0..<14).map { Sample.photo(width: 310 + $0 * 20, height: 320) }
+        let task = Task { await adding.add(photos, to: nil, with: library.processor, in: library.context, isPaced: true) { $0 } }
+        for _ in 0..<500 where adding.status(of: nil)?.outcome.added != 14 { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(adding.status(of: nil)?.outcome.added, 14)
+        XCTAssertEqual(reads, 0)
+        // The line can be closed while they wait, and search still has to know.
+        adding.forget(nil)
+        XCTAssertNil(adding.status(of: nil))
+        XCTAssertEqual(adding.pause, .lowBattery)
+        task.cancel()
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
+    /// The one that may go on takes back its own reason, not the one the other still waits for.
+    func testAddingThatGoesOnDoesNotHideThatReadingStillWaits() async throws {
+        let library = try TestLibrary()
+        var isLow = true
+        // Long enough that the reading can't say it again before this looks.
+        let adding = PictureImport(defaults: try emptyDefaults(), conditions: { $0 && isLow ? .lowBattery : nil }, pauseStep: .seconds(3)) { _ in "" }
+        let photos = [Sample.photo(width: 870, height: 320), Sample.photo(width: 890, height: 320)]
+        await adding.add([photos[0]], to: nil, with: library.processor, in: library.context, isPaced: true) { $0 }
+        for _ in 0..<500 where adding.pause == nil { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(adding.pause, .lowBattery)
+        // One that doesn't open leaves nothing to read, so nothing says the reason again.
+        await adding.add([photos[1]], to: nil, with: library.processor, in: library.context, isPaced: true) { _ in nil }
+        XCTAssertEqual(adding.pause, .lowBattery, "search says why")
+        XCTAssertEqual(adding.status(of: nil)?.pause, .lowBattery, "and so does the line")
+        isLow = false
+        for _ in 0..<1000 where adding.status(of: nil)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(adding.pause)
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
+    /// The steps after the welcome are for people who have just seen it.
+    func testAnInstallFromBeforeTheWelcomeNeverGetsTheStepsAfterIt() {
+        for moment in [IntroStep.Moment.addedScreenshots, .searched, .closed] {
+            XCTAssertNil(IntroStep.after(nil, moment))
+        }
+        XCTAssertEqual(IntroStep.after(.start, .addedScreenshots), .find)
+        XCTAssertEqual(IntroStep.after(.start, .searched), .start, "nothing was added yet")
+        XCTAssertEqual(IntroStep.after(.find, .searched), .share)
+        XCTAssertEqual(IntroStep.after(.find, .closed), .done)
+        XCTAssertEqual(IntroStep.after(.share, .closed), .done)
+        XCTAssertEqual(IntroStep.after(.done, .addedScreenshots), .done)
+    }
+
+    func testAPictureChosenBesideALinkBecomesItsCoverIfItHasNone() async throws {
+        let library = try TestLibrary()
+        let first = Sample.photo(width: 670, height: 300), second = Sample.photo(width: 570, height: 300)
+        let new = try XCTUnwrap(library.processor.save(ShareInput(text: link.absoluteString), picture: first, into: library.context))
+        XCTAssertTrue(new.hasOwnPicture)
+        // Added again with another: the cover it has stays.
+        let again = try XCTUnwrap(library.processor.save(ShareInput(text: link.absoluteString), picture: second, into: library.context))
+        XCTAssertEqual(again.id, new.id)
+        var keeps = await library.processor.isKept(first, in: library.context)
+        XCTAssertTrue(keeps)
+        keeps = await library.processor.isKept(second, in: library.context)
+        XCTAssertFalse(keeps)
+
+        let bare = try XCTUnwrap(library.processor.save(ShareInput(text: "https://example.com/bare"), into: library.context))
+        await library.settle()
+        XCTAssertNil(bare.imageURLString)
+        let filled = try XCTUnwrap(library.processor.save(ShareInput(text: "https://example.com/bare"), picture: second, into: library.context))
+        XCTAssertEqual(filled.id, bare.id)
+        XCTAssertTrue(filled.hasOwnPicture)
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
+    func testASecondBatchChosenDuringTheReadingGetsOneReceiptWithTheFirst() async throws {
+        let library = try TestLibrary()
+        var finish: [CheckedContinuation<String?, Never>] = []
+        let adding = PictureImport(defaults: try emptyDefaults()) { _ in await withCheckedContinuation { finish.append($0) } }
+        await adding.add([Sample.photo(width: 680, height: 300)], to: nil, with: library.processor, in: library.context) { $0 }
+        for _ in 0..<200 where finish.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        await adding.add([Sample.photo(width: 580, height: 300)], to: nil, with: library.processor, in: library.context) { $0 }
+        XCTAssertEqual(adding.status(of: nil)?.outcome, AddedPictures(added: 2))
+        XCTAssertEqual(adding.status(of: nil)?.added.count, 2)
+        for _ in 0..<200 where finish.count < 2 { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(adding.status(of: nil)?.unreadYet.count, 2)
+        finish.forEach { $0.resume(returning: "") }
+        for _ in 0..<200 where adding.status(of: nil)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(adding.status(of: nil)?.unreadYet, [])
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
     func testPictureOnAFullPhoneComesBackToItsCollection() async throws {
         let library = try TestLibrary()
         let nails = ItemCollection(name: "Nails")
@@ -544,6 +709,44 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(try library.items().count, 0)
     }
 
+    /// Reading is what takes longest, so an added picture is looked at once: by the one adding it.
+    func testAnAddedPictureIsNotReadASecondTime() async throws {
+        let library = try TestLibrary()
+        // What's still in line from before is done first.
+        await ImageStore.shared.readWords(of: UUID())
+        let before = LibraryWork.soFar.picturesLookedAt
+        let adding = PictureImport(defaults: try emptyDefaults()) { _ in "Almond, milky pink" }
+        await adding.add([Sample.photo(width: 630, height: 400)], to: nil, with: library.processor, in: library.context) { $0 }
+        await library.settle()
+        try? await Task.sleep(for: .milliseconds(500))
+        await ImageStore.shared.readWords(of: UUID())
+        XCTAssertEqual(LibraryWork.soFar.picturesLookedAt - before, 0)
+        let item = try library.onlyItem()
+        XCTAssertTrue(item.rawText.contains("Almond, milky pink"))
+        await ImageStore.shared.remove(item.id)
+    }
+
+    /// Looking for a repeat must not take longer the more is saved.
+    func testLookingForARepeatFetchesOnlyWhatMatches() async throws {
+        let library = try TestLibrary()
+        let nails = ItemCollection(name: "Nails")
+        library.context.insert(nails)
+        let kept = [(640, 400), (400, 640)].map { Sample.photo(width: $0.0, height: $0.1) }
+        for photo in kept { XCTAssertNotNil(library.processor.add(photo, to: nil, into: library.context)) }
+        await library.settle()
+        let before = LibraryWork.soFar.savesFetched
+        let isNewOneKept = await library.processor.isKept(Sample.photo(width: 500, height: 510), in: library.context)
+        XCTAssertFalse(isNewOneKept)
+        XCTAssertEqual(LibraryWork.soFar.savesFetched - before, 0)
+        let isOldOneKept = await library.processor.isKept(kept[0], in: library.context)
+        XCTAssertTrue(isOldOneKept)
+        XCTAssertEqual(LibraryWork.soFar.savesFetched - before, 1, "only the one that matches")
+        // It's in the library, but not in this collection.
+        let isInNails = await library.processor.isKept(kept[0], in: nails)
+        XCTAssertFalse(isInNails)
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
     /// From "+" on Home there's no collection, so what was added before is looked for in the whole library.
     func testSeveralPicturesWithNoCollection() async throws {
         let library = try TestLibrary()
@@ -552,6 +755,7 @@ final class InboxProcessorTests: XCTestCase {
         await adding.add(photos, to: nil, with: library.processor, in: library.context) { $0 }
         XCTAssertEqual(adding.status(of: nil)?.outcome, AddedPictures(added: 2))
         XCTAssertEqual(Set(adding.status(of: nil)?.added ?? []), Set(try library.items().map(\.id)))
+        for _ in 0..<200 where adding.status(of: nil)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
         await adding.add(photos, to: nil, with: library.processor, in: library.context) { $0 }
         XCTAssertEqual(adding.status(of: nil)?.outcome, AddedPictures(repeated: 2))
         XCTAssertEqual(adding.status(of: nil)?.added, [], "only the ones just added")
@@ -570,9 +774,11 @@ final class InboxProcessorTests: XCTestCase {
         let item = try library.onlyItem()
         for _ in 0..<200 where finish == nil { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(adding.status(of: nil)?.unreadYet, [item.id])
+        XCTAssertTrue(adding.isWaiting(item.id), "nothing asks for a name yet")
         finish?.resume(returning: "Almond milk, two cups")
         for _ in 0..<200 where adding.status(of: nil)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(adding.status(of: nil)?.unreadYet, [])
+        XCTAssertFalse(adding.isWaiting(item.id))
         await library.settle()
         XCTAssertFalse(item.needsName)
         XCTAssertEqual(NameAFewView.waiting(in: library.context, only: [item.id]).map(\.id), [])
@@ -843,6 +1049,28 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(store.unread(), [id])
     }
 
+    /// "Looked through all of them" is only true once every picture has been read.
+    func testSearchKnowsWhetherAPictureIsStillToBeRead() async throws {
+        let library = try TestLibrary()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = ImageStore(folder: folder), search = LibrarySearch(pictures: store)
+        let item = Item(title: "Picture")
+        library.context.insert(item)
+        XCTAssertFalse(search.isAllRead, "not before the library has been looked at")
+        try store.keep(Sample.photo(width: 300, height: 200), for: item.id)
+        await search.refresh([item])
+        XCTAssertFalse(search.isAllRead)
+        store.keep(PictureWords(text: ""), for: item.id)
+        await search.refresh([item])
+        XCTAssertTrue(search.isAllRead)
+    }
+
+    func testWhatIsSaidAfterLookingThroughEverySave() {
+        XCTAssertEqual(SearchView.lookedThrough(312), "Olmi looked through all 312 saves. Try another word, or maybe it was never saved.")
+        XCTAssertEqual(SearchView.lookedThrough(1), "Olmi looked through your 1 save. Try another word, or maybe it was never saved.")
+    }
+
     func testPictureThatIsGoneStillSavesTheNote() async throws {
         let library = try TestLibrary()
         try library.inbox.save(InboxEntry(input: ShareInput(), note: "for Ana", hasPicture: true))
@@ -865,7 +1093,8 @@ final class InboxProcessorTests: XCTestCase {
 
         library.processor.add(ShareInput(url: link), picture: picture, into: library.context)
         await library.settle()
-        XCTAssertFalse(try XCTUnwrap(library.items().first { $0.sourceURL == link }).hasOwnPicture, "a link brings its own")
+        XCTAssertTrue(try XCTUnwrap(library.items().first { $0.sourceURL == link }).hasOwnPicture, "a picture someone chose is theirs to keep")
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
     }
 
     /// Done can be tapped before the share sheet has read the picture.

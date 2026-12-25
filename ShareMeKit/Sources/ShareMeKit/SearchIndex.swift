@@ -99,7 +99,7 @@ public struct SearchIndex: Sendable {
         var source = Source.words
     }
     /// How much a match says about one save among many. "Food" and "red" are in hundreds of pictures, but "red nails" isn't.
-    private enum Source: Int, Comparable {
+    enum Source: Int, Comparable {
         case kind, picture, words
         static func < (one: Source, other: Source) -> Bool { one.rawValue < other.rawValue }
     }
@@ -130,6 +130,8 @@ public struct SearchIndex: Sendable {
     public init(_ documents: [SearchDocument]) { update(documents) }
 
     public var count: Int { slotOf.count }
+
+    func document(_ id: UUID) -> SearchDocument? { known[id] }
 
     /// What search takes the save to cost.
     static func price(of document: SearchDocument) -> Price? { document.cost.flatMap(Price.init) }
@@ -201,7 +203,7 @@ public struct SearchIndex: Sendable {
         }
     }
 
-    private static func fields(of document: SearchDocument) -> [(text: String, weight: Float, source: Source)] {
+    static func fields(of document: SearchDocument) -> [(text: String, weight: Float, source: Source)] {
         [(document.title, document.isUnnamed ? 0.5 : 1, document.isUnnamed ? .kind : .words), (document.note, 0.95, .words), (document.author, 0.85, .words),
          (document.caption, 0.65, .words), (document.picture.things.joined(separator: " . ").replacingOccurrences(of: "_", with: " "), 0.65, .picture),
          (document.picture.colors.joined(separator: " . "), 0.6, .picture), (document.picture.text, 0.6, .words), (document.facts, 0.6, .words),
@@ -236,6 +238,15 @@ public struct SearchIndex: Sendable {
     /// The same, and whether it may have missed: something was typed and no save has all of it. One word alone also has to
     /// fit some save as more than a typo of another word or a piece of it: "fryer" isn't surely "dryer".
     public func find(_ typed: String, among: Set<UUID>? = nil, now: Date = Date(), calendar: Calendar = .current) -> (ids: [UUID], isWeak: Bool) {
+        let found = ranked(typed, among: among, now: now, calendar: calendar)
+        return (found.ids, found.isWeak)
+    }
+
+    /// A sure match has every word and does nearly as well as the best.
+    private static let sure: Float = 0.75
+
+    /// What `find` gives, and which of those are sure, in the same order.
+    func ranked(_ typed: String, among: Set<UUID>?, now: Date, calendar: Calendar) -> (ids: [UUID], isWeak: Bool, sure: [UUID]) {
         let whole = SearchWords.folded(String(typed.prefix(200)))
         let limit = PriceLimit.find(in: whole)
         let text = limit?.rest ?? whole
@@ -247,17 +258,19 @@ public struct SearchIndex: Sendable {
         // Ages, for what fits equally well.
         let ages = slots.map { slot in Float(max(0, now.timeIntervalSince(slot.dates.max() ?? .distantPast)) / 86_400) }
 
-        guard !asked.isEmpty || TextTools.trimmed(typed).isEmpty || when != nil || limit != nil else { return ([], true) }
+        guard !asked.isEmpty || TextTools.trimmed(typed).isEmpty || when != nil || limit != nil else { return ([], true, []) }
         // 0 for a price that fits, 1 where none can be compared, 2 for one that doesn't.
         let cost = limit.map { limit in slots.map { slot in limit.fits(slot.price).map { $0 ? 0 : 2 } ?? 1 } }
         let isWanted = slots.map { slot in !slot.isGone && among?.contains(slot.id) != false }
+        // How far a price that doesn't fit is from the limit.
+        let distance = { (slot: Int) in cost?[slot] == 2 ? abs(slots[slot].price!.amount - limit!.price.amount) : 0 }
         let dated = when.map(fit)
         guard !asked.isEmpty else {
             // With only a date: what's about that month, then what was saved in it.
             let ids = slots.indices.filter { isWanted[$0] && (dated == nil || dated![$0] >= 0.9) }
-                .sorted { (cost?[$0] ?? 1, -(dated?[$0] ?? 1), slots[$0].isUnnamed ? 1 : 0, ages[$0]) < (cost?[$1] ?? 1, -(dated?[$1] ?? 1), slots[$1].isUnnamed ? 1 : 0, ages[$1]) }
+                .sorted { (cost?[$0] ?? 1, distance($0), -(dated?[$0] ?? 1), slots[$0].isUnnamed ? 1 : 0, ages[$0]) < (cost?[$1] ?? 1, distance($1), -(dated?[$1] ?? 1), slots[$1].isUnnamed ? 1 : 0, ages[$1]) }
                 .map { slots[$0].id }
-            return (ids, when != nil && ids.isEmpty)
+            return (ids, when != nil && ids.isEmpty, [])
         }
 
         var scores = [Float](repeating: 0, count: slots.count), total: Float = 0
@@ -274,7 +287,7 @@ public struct SearchIndex: Sendable {
             total += weight
             for slot in best.indices where best[slot] > 0 { scores[slot] += best[slot] * weight }
         }
-        guard total > 0 else { return ([], true) }
+        guard total > 0 else { return ([], true, []) }
         for slot in scores.indices where scores[slot] > 0 {
             if !isWanted[slot] { scores[slot] = 0; continue }
             if let dated {
@@ -294,7 +307,7 @@ public struct SearchIndex: Sendable {
             best = scores.max() ?? 0
             for slot in naming where scores[slot] >= best * Self.enough { isShown[slot] = true }
         }
-        guard best > 0 else { return ([], true) }
+        guard best > 0 else { return ([], true, []) }
         let shown = scores.indices.filter { isShown[$0] }
         var order = Dictionary(uniqueKeysWithValues: shown.map { ($0, scores[$0] / best + 0.06 / (1 + ages[$0] / 60)) })
         // One without a name that fits only by its kind, picture or month goes right after those that have a name and fit
@@ -310,15 +323,43 @@ public struct SearchIndex: Sendable {
         }
         var ranked = shown.sorted { (order[$0]!, slots[$0].id.uuidString) > (order[$1]!, slots[$1].id.uuidString) }
         if let cost {
-            // What costs too much goes last. Before that, those with all the words stay ahead, and a price that fits leads.
-            let place = { (slot: Int) in (cost[slot] == 2 ? 1 : 0, hasAll[slot] ? 0 : 1, cost[slot]) }
+            // What costs too much goes last, the nearest price first. Before that, those with all the words stay ahead, and a
+            // price that fits leads.
+            let place = { (slot: Int) in (cost[slot] == 2 ? 1 : 0, hasAll[slot] ? 0 : 1, cost[slot], distance(slot)) }
             ranked = ranked.enumerated().sorted { one, other in
                 let (a, b) = (place(one.element), place(other.element))
-                return (a.0, a.1, a.2, one.offset) < (b.0, b.1, b.2, other.offset)
+                return (a.0, a.1, a.2, a.3, one.offset) < (b.0, b.1, b.2, b.3, other.offset)
             }.map(\.element)
         }
         let ids = ranked.map { slots[$0].id }
-        return (ids, !shown.contains { hasAll[$0] && isPlain[$0] })
+        let sure = ranked.filter { hasAll[$0] && scores[$0] >= best * Self.sure }.map { slots[$0].id }
+        return (ids, !shown.contains { hasAll[$0] && isPlain[$0] }, sure)
+    }
+
+    /// "over $100", when that was typed and none of these costs that. Nil when one does, or none has a price to go by.
+    public func priceNothingFits(_ typed: String, among ids: [UUID]) -> String? {
+        guard let limit = PriceLimit.find(in: SearchWords.folded(String(typed.prefix(200)))) else { return nil }
+        let fits = ids.compactMap { id in slotOf[id].flatMap { limit.fits(slots[$0].price) } }
+        return fits.isEmpty || fits.contains(true) ? nil : limit.words
+    }
+
+    /// What to keep of a search that missed: all of it, or without the words that ask when or how much, since what's found
+    /// later may fit neither. "" if nothing else was typed.
+    public static func wordsToKeep(_ typed: String, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let whole = SearchWords.folded(String(typed.prefix(200)))
+        let limit = PriceLimit.find(in: whole)
+        let text = limit?.rest ?? whole
+        let when = SearchDates(now: now, calendar: calendar).find(in: text)
+        guard limit != nil || when != nil else { return typed }
+        let rest = Set(SearchWords.split(when?.rest ?? text))
+        // As they were typed, since folding takes accents off and Korean apart.
+        var kept = typed.split(whereSeparator: \.isWhitespace).map { (word: String($0), parts: SearchWords.split(SearchWords.folded(String($0)))) }
+            .filter { !$0.parts.isEmpty && $0.parts.allSatisfy(rest.contains) }
+        // "Sofa from", with the month gone.
+        let isEmpty = { (parts: [String]) in parts.allSatisfy(SearchWords.empty.contains) }
+        while let last = kept.last, isEmpty(last.parts) { kept.removeLast() }
+        while let first = kept.first, isEmpty(first.parts) { kept.removeFirst() }
+        return kept.map(\.word).joined(separator: " ").trimmingCharacters(in: .punctuationCharacters)
     }
 
     /// Whether a save was saved around the date that was typed, going by when it was saved, first and last. Nil if none was.

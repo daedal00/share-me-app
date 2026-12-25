@@ -47,6 +47,7 @@ struct CollectionPage: View {
     @Environment(PictureImport.self) private var imports
     @Environment(Sharing.self) private var sharing
     @Environment(UndoableDelete.self) private var undoableDelete
+    @Environment(CollectionWidget.self) private var widget
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let collection: ItemCollection
@@ -66,7 +67,11 @@ struct CollectionPage: View {
     @State private var sheet: CollectionSheet?
     @State private var look: LookStart?
     @State private var hasShownLooks = false
+    @State private var hasOffered = false
+    /// What was saved before and fits, while the row about it is there.
+    @State private var fitting: [UUID] = []
     @State private var renaming = false
+    @State private var askingWidget = false
     @State private var draft = ""
 
     init(collection: ItemCollection, library: [Item], opening: CollectionOpening, backTint: Binding<Color?>) {
@@ -117,7 +122,9 @@ struct CollectionPage: View {
                 }
             }
             .onDisappear { imports.forget(collection.id) }
-            .modifier(CollectionPresentations(collection: collection, library: library, sheet: $sheet, look: $look, addingLink: $addingLink, onAddSaves: add))
+            // Again after a new name, which something else fits.
+            .task(id: collection.name) { await offerSaves() }
+            .modifier(CollectionPresentations(collection: collection, library: library, sheet: $sheet, look: $look, addingLink: $addingLink, onAddSaves: add, onOfferDone: closeOffer))
             .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: 30, selectionBehavior: .ordered, matching: .images)
             .sheet(item: $naming) { NameAFewView(only: $0.ids) }
             .onChange(of: photos) { _, chosen in
@@ -132,6 +139,13 @@ struct CollectionPage: View {
                     let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !name.isEmpty { collection.rename(to: name) }
                 }
+            }
+            .alert("Show on Home Screen", isPresented: $askingWidget) {
+                Button("Cancel", role: .cancel) {}
+                Button("Show") { widget.choose(collection, in: context) }
+            } message: {
+                // A plain string: the app's name is filled in.
+                Text("Its pictures can also be seen where widgets show on a locked phone. To see it, add the " + AppInfo.name + " widget to your Home Screen.")
             }
             .sensoryFeedback(.success, trigger: isAdding) { was, isRunning in was && !isRunning }
     }
@@ -159,6 +173,8 @@ struct CollectionPage: View {
                     added
                     CollectionDateRow(collection: collection) { sheet = .date(isAsking: false) }
                     if let shared = sharing.shared(from: collection.id) { SharedVersionRow(shared: shared) }
+                    // Right above the other way to the saves, when that's there.
+                    offerRow.padding(.bottom, saves.isEmpty ? 0 : 14)
                     if saves.isEmpty {
                         if hasMoreSaves {
                             Button { sheet = .saves } label: { OptionLabel(text: "Choose From Your Saves", symbol: "square.stack") }
@@ -202,6 +218,18 @@ struct CollectionPage: View {
         }
         .padding(.top, 22)
         .padding(.bottom, 8)
+    }
+
+    /// Says only that there's something: whoever looks on sees no name and no picture until it's tapped.
+    @ViewBuilder
+    private var offerRow: some View {
+        let inside = Set((collection.items ?? []).map(\.id))
+        let offered = fitting.filter { id in !inside.contains(id) && library.contains { $0.id == id } }
+        if !offered.isEmpty {
+            Button { sheet = .offered(offered) } label: { OptionLabel(text: "You also saved some that fit", symbol: "rectangle.stack.badge.plus") }
+                .buttonStyle(.option)
+                .accessibilityIdentifier("offeredSaves")
+        }
     }
 
     /// What was typed only suggests a view, so the others are one tap away while it's new.
@@ -368,6 +396,13 @@ struct CollectionPage: View {
         } label: {
             Label("Rename", systemImage: "pencil")
         }
+        if widget.isAvailable {
+            if widget.chosen == collection.id {
+                Button { widget.choose(nil, in: context) } label: { Label("Remove From Home Screen", systemImage: "minus.square") }
+            } else {
+                Button { askingWidget = true } label: { Label("Show on Home Screen", systemImage: "plus.square.on.square") }
+            }
+        }
         if sharing.canStart, sharing.shared(from: collection.id) == nil, collection.items?.isEmpty == false {
             Divider()
             Button { sheet = .share } label: { Label("Share With Others", systemImage: "person.badge.plus") }
@@ -409,6 +444,27 @@ struct CollectionPage: View {
         }
     }
 
+    /// After a collection is started, its page says if something saved before fits, until that's used or refused.
+    private func offerSaves() async {
+        let id = collection.id.uuidString
+        if opening == .starting, !hasOffered {
+            hasOffered = true
+            AppConfig.offeringSaves.insert(id)
+        }
+        guard AppConfig.offeringSaves.contains(id) else { return }
+        await LibrarySearch.shared.refresh(library)
+        guard !Task.isCancelled, collection.modelContext != nil else { return }
+        let inside = Set((collection.items ?? []).map(\.id))
+        let found = await LibrarySearch.shared.belonging(to: collection.name, in: library.filter { !inside.contains($0.id) })
+        guard !Task.isCancelled else { return }
+        fitting = found.map(\.id)
+    }
+
+    private func closeOffer() {
+        AppConfig.offeringSaves.remove(collection.id.uuidString)
+        fitting = []
+    }
+
     private func add(_ saves: [Item]) {
         withAnimation(reduceMotion ? Feel.calm : .snappy) { collection.add(saves) }
         Task { await finishStarting() }
@@ -438,6 +494,8 @@ enum CollectionSheet: Identifiable, Equatable {
     case map
     case order
     case saves
+    /// The picker again, from the row about what fits.
+    case offered([UUID])
     case share
     case send
 
@@ -448,6 +506,7 @@ enum CollectionSheet: Identifiable, Equatable {
         case .map: return "map"
         case .order: return "order"
         case .saves: return "saves"
+        case .offered: return "offered"
         case .share: return "share"
         case .send: return "send"
         }
@@ -469,6 +528,7 @@ private struct CollectionPresentations: ViewModifier {
     @Binding var look: LookStart?
     @Binding var addingLink: Bool
     let onAddSaves: ([Item]) -> Void
+    let onOfferDone: () -> Void
 
     func body(content: Content) -> some View {
         content
@@ -478,7 +538,12 @@ private struct CollectionPresentations: ViewModifier {
                 case .place(let item): PlacePrompt(item: item)
                 case .map: StopsMapSheet(name: collection.name, stops: Stop.all(in: collection.saves(without: undoableDelete.pending?.id), of: collection).compactMap(\.placed))
                 case .order: StopOrderSheet(collection: collection)
-                case .saves: SavePicker(inside: Set((collection.items ?? []).map(\.id)), library: library, onAdd: onAddSaves)
+                case .saves: SavePicker(inside: Set((collection.items ?? []).map(\.id)), library: library, name: collection.name, onAdd: onAddSaves)
+                case .offered(let ids):
+                    SavePicker(inside: Set((collection.items ?? []).map(\.id)), library: library, name: collection.name, offering: ids, onRefuse: onOfferDone) {
+                        onOfferDone()
+                        onAddSaves($0)
+                    }
                 case .share: ShareCollectionSheet(collection: collection, saves: collection.saves(without: undoableDelete.pending?.id))
                 case .send:
                     let saves = SharedCopies.saves(collection.saves(without: undoableDelete.pending?.id))

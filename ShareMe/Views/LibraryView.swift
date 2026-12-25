@@ -44,6 +44,7 @@ struct LibraryView: View {
     @Environment(\.modelContext) private var context
     @Environment(InboxProcessor.self) private var processor
     @Environment(UndoableDelete.self) private var undoableDelete
+    @Environment(CollectionWidget.self) private var widget
     @Environment(NotificationRouter.self) private var router
     @Environment(DeepReader.self) private var deepReader
     @Environment(PictureImport.self) private var imports
@@ -56,6 +57,8 @@ struct LibraryView: View {
     @Query(sort: \ItemCollection.createdAt, order: .reverse) private var allCollections: [ItemCollection]
 
     @State private var filter: LibraryFilter = .all
+    /// How far someone new has come.
+    @AppStorage(IntroStep.key, store: AppConfig.perInstall) private var intro: IntroStep?
     @State private var organizing: Item?
     @State private var suggester = InterestSuggester()
     /// What the sheet was opened with, so nothing moves under a finger in it.
@@ -65,6 +68,7 @@ struct LibraryView: View {
     @State private var added: JustAdded?
     @State private var startingCollection = false
     @State private var showingSettings = false
+    @State private var showingHowToShare = false
     @State private var showingGroceries = false
     @State private var showingInstagram = false
     @State private var bringing: BringPage?
@@ -75,6 +79,8 @@ struct LibraryView: View {
     @State private var isAskingDailyPick = false
     @State private var showingDailyPick = false
     @State private var movement = Movement()
+    /// Goes up when the person scrolls or opens something.
+    @State private var movedOn = 0
     @State private var screen = Viewport()
     @State private var top = HomeTopState()
     @State private var keptHome = Kept<HomeContents.Key, HomeContents>()
@@ -84,6 +90,8 @@ struct LibraryView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var width
     @State private var shownAt = Date.now
+    /// What the collections are ordered by, as it was when Home came into view, so none moves under a finger.
+    @State private var usedWhenShown = CollectionUse.last
 
     private var home: HomeContents {
         let deleted = undoableDelete.pending?.id, now = AppConfig.now
@@ -117,11 +125,15 @@ struct LibraryView: View {
                 router.catchUpOn = nil
                 catchUp(startingWith: named)
             }
+            .onChange(of: router.searchAsked, initial: true) { _, asked in if asked { openSearch() } }
+            .onChange(of: router.collectionAsked, initial: true) { _, asked in if asked { openWidgetCollection() } }
             // The same item can be open more than once. Every page showing it has to go before its data does.
             .onChange(of: undoableDelete.pending?.id) { _, id in if let id { close { $0.item?.id == id } } }
             .onChange(of: undoableDelete.pendingCollection?.id) { _, id in if let id { close { $0.collection?.id == id } } }
             .onChange(of: savesImport.isAsked, initial: true) { _, asked in if asked { bringSaves() } }
             .onChange(of: isShown) { _, shown in if shown { shownAt = .now } }
+            // A task, so that shares taken in as the app comes back are counted.
+            .task(id: isShown) { if isShown { usedWhenShown = CollectionUse.last } }
             .task(id: suggestionKey) { await suggest() }
             .sheet(item: $asked) { asked in
                 InterestSuggestionSheet(offer: asked.offer, existing: asked.existing) { left in
@@ -167,6 +179,7 @@ struct LibraryView: View {
                 .animation(.snappy, value: filter)
                 .animation(.snappy, value: home.items.count)
                 .animation(.snappy, value: added)
+                .onChange(of: path) { if !path.isEmpty, imports.status(of: nil) != nil { movedOn += 1 } }
                 .task(id: added) {
                     guard added != nil else { return }
                     try? await Task.sleep(for: .seconds(8))
@@ -176,7 +189,7 @@ struct LibraryView: View {
     }
 
     private var sheets: LibrarySheets {
-        LibrarySheets(showingAdd: $showingAdd, added: $added, startingCollection: $startingCollection, showingSettings: $showingSettings, showingInstagram: $showingInstagram, bringing: $bringing,
+        LibrarySheets(showingHowToShare: $showingHowToShare, showingAdd: $showingAdd, added: $added, startingCollection: $startingCollection, showingSettings: $showingSettings, showingInstagram: $showingInstagram, bringing: $bringing,
                       showingAIQuestion: $showingAIQuestion, showingGroceries: $showingGroceries, catchingUp: $catchingUp, organizing: $organizing) { collection, opening in
             path = [.collection(collection, opening)]
         }
@@ -203,6 +216,13 @@ struct LibraryView: View {
         if home.items.isEmpty, !hasInterests || collections.isEmpty, sharing.collections.isEmpty {
             EmptyLibraryView(topInset: screen.topInset, heroIsPast: Bindable(top).isPast, onAdd: { showingAdd = true },
                              onStartCollection: hasInterests ? { startingCollection = true } : nil,
+                             onScreenshots: { sources in
+                                 intro = IntroStep.after(intro, .addedScreenshots)
+                                 Task {
+                                     await imports.add(sources, to: nil, with: processor, in: context, isPaced: true) { await $0() }
+                                     if let outcome = imports.status(of: nil)?.outcome { AccessibilityNotification.Announcement(outcome.message).post() }
+                                 }
+                             },
                              onSample: { processor.add(ShareInput(text: PracticeSave.text(for: PracticeSave.category(for: AppConfig.interests))), into: context) },
                              onConnectInstagram: { showingInstagram = true }, onBringSaves: { bringing = .saves })
                 .modifier(HomeTopBar(top: top, title: nil, hasHero: true) { showingSettings = true })
@@ -259,7 +279,7 @@ struct LibraryView: View {
                     AIQuestionRow { showingAIQuestion = true }.padding(.horizontal, Metrics.margin).padding(.top, hasHero ? 22 : 0)
                 }
                 if hasInterests, filter == .all {
-                    CollectionShelf(collections: ownCollections, deleted: undoableDelete.pending?.id) { startingCollection = true }
+                    CollectionShelf(collections: ownCollections.usedLastFirst(usedWhenShown), deleted: undoableDelete.pending?.id) { startingCollection = true }
                         .padding(.top, hasHero ? 26 : 4)
                 }
                 if sharing.isOn || !sharing.collections.isEmpty, filter == .all { SharedShelf().padding(.top, 12).padding(.bottom, 14) }
@@ -273,7 +293,11 @@ struct LibraryView: View {
             // The last one got a name, and its tab is gone.
             .onChange(of: home.tabs.contains { $0.filter == .unnamed }) { _, any in if !any, filter == .unnamed { filter = .all } }
             .padding(.bottom, 24)
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { [movement] _ in movement.last = .now }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { [movement] _ in
+                // Once for each scroll, and only while there's a line for it to move.
+                if Date.now.timeIntervalSince(movement.last) > 0.5, imports.status(of: nil) != nil { movedOn += 1 }
+                movement.last = .now
+            }
             .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY > -1 } action: { [movement] in movement.isAtTop = $0 }
         }
         .refreshable { processor.drain(into: context) }
@@ -403,8 +427,13 @@ struct LibraryView: View {
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if let status = imports.status(of: nil) {
-                PicturesAdded(status: status, onName: { bringing = .these($0) }, onClose: { imports.forget(nil) })
+                PicturesAdded(status: status, movedOn: movedOn, onName: { bringing = .these($0) }, onClose: {
+                    intro = IntroStep.after(intro, .closed)
+                    imports.forget(nil)
+                }, onFind: { path.append(.search(nil)) }, onShare: { showingHowToShare = true }, intro: intro)
                     .font(.subheadline)
+                    // With the largest text it would cover Home, which it floats over.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -414,7 +443,7 @@ struct LibraryView: View {
                     .padding(.bottom, 8)
                     .frame(maxWidth: 520)
             }
-            let toBuy = groceries.count { !$0.isChecked }
+            let toBuy = Features.isOn(.groceries) ? groceries.count { !$0.isChecked } : 0
             if !home.items.isEmpty || toBuy > 0 || (hasInterests && !collections.isEmpty) {
                 // For people who cook, or who have a list already.
                 let hasUse = !groceries.isEmpty || home.hasRecipes
@@ -432,11 +461,12 @@ struct LibraryView: View {
 
     /// Home is showing and nothing is going on.
     private var isIdle: Bool {
-        let isCovered = showingAdd || startingCollection || showingSettings || showingGroceries || showingInstagram || showingAIQuestion || organizing != nil || catchingUp != nil || bringing != nil || asked != nil
+        let isCovered = showingHowToShare || showingAdd || startingCollection || showingSettings || showingGroceries || showingInstagram || showingAIQuestion || organizing != nil || catchingUp != nil || bringing != nil || asked != nil
         return isShown && !isCovered && imports.interrupted.isEmpty && !savesImport.isRunning && filter == .all && undoableDelete.text == nil && !processor.isProcessing && !deepReader.isWaitingForAnswer
     }
 
     private func catchUp(startingWith named: [UUID] = []) {
+        guard Features.isOn(.catchUp) else { return }
         let ids = Rediscovery.catchUp(in: items.filter { $0.status != .pending }.candidates, startingWith: named, now: AppConfig.now,
                                       limit: Rediscovery.sitting)
         let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -448,9 +478,50 @@ struct LibraryView: View {
     }
 
     private func closeSheets() {
-        (showingAdd, showingSettings, showingGroceries, showingInstagram) = (false, false, false, false)
+        (showingAdd, showingSettings, showingGroceries, showingInstagram, showingHowToShare) = (false, false, false, false, false)
         (organizing, catchingUp, showingAIQuestion, showingDailyPick, paywall, startingCollection) = (nil, nil, false, false, nil, false)
         (bringing, asked) = (nil, nil)
+    }
+
+    /// The Home Screen widget: the collection chosen for it, whatever was showing. As with search below, a sheet with
+    /// something unsaved in it stays.
+    private func openWidgetCollection() {
+        router.collectionAsked = false
+        guard !OnScreen.holdsSomethingUnsaved, hasInterests, let id = widget.chosen, id != undoableDelete.pendingCollection?.id,
+              let collection = collections.first(where: { $0.id == id }) else { return }
+        let isCovered = OnScreen.isCovered
+        // Already there.
+        if !isCovered, case .collection(let shown, _) = path.last, shown.id == id { return }
+        closeSheets()
+        sharing.joining = nil
+        if isCovered { path = [] }
+        Task {
+            // A page can't come while a sheet is still going down.
+            if isCovered { try? await Task.sleep(for: .seconds(0.7)) }
+            path = [.collection(collection, .page)]
+        }
+    }
+
+    /// The lock screen button: search with the keyboard up, whatever was showing. A sheet with something unsaved in
+    /// it stays, and then nothing else happens.
+    private func openSearch() {
+        router.searchAsked = false
+        guard !OnScreen.holdsSomethingUnsaved else { return }
+        let isCovered = OnScreen.isCovered
+        // Already searching: what's typed stays.
+        if !isCovered, case .search = path.last {
+            Task { await OnScreen.focusSearch() }
+            return
+        }
+        closeSheets()
+        sharing.joining = nil
+        if isCovered { path = [] }
+        Task {
+            // The keyboard doesn't come up while a sheet is still going down.
+            if isCovered { try? await Task.sleep(for: .seconds(0.7)) }
+            path = [.search(nil)]
+            await OnScreen.focusSearch()
+        }
     }
 
     /// A file came from another app, whatever was showing.
@@ -483,7 +554,7 @@ struct LibraryView: View {
         closeSheets()
         path = [destination.action == .planIt ? .planning(item) : .item(item)]
         // Nil late at night, when it's a recipe to look at and no longer tonight's dinner.
-        if destination.action == .makeItTonight, !item.isDone, let date = PlanOption.tonight.date(now: AppConfig.now) {
+        if destination.action == .makeItTonight, Features.isOn(.planning), !item.isDone, let date = PlanOption.tonight.date(now: AppConfig.now) {
             Task { _ = await Reminders.plan(item, for: date) }
         }
     }
@@ -513,6 +584,7 @@ private struct LibrarySheets: ViewModifier {
     @Environment(\.modelContext) private var context
     @Environment(InboxProcessor.self) private var processor
     @Environment(DeepReader.self) private var deepReader
+    @Binding var showingHowToShare: Bool
     @Binding var showingAdd: Bool
     @Binding var added: JustAdded?
     @Binding var startingCollection: Bool
@@ -534,6 +606,7 @@ private struct LibrarySheets: ViewModifier {
                     AccessibilityNotification.Announcement("Saved \(item.title)").post()
                 }
             }
+            .sheet(isPresented: $showingHowToShare, onDismiss: { AppConfig.introStep = IntroStep.after(AppConfig.introStep, .closed) }) { HowToShareView() }
             .sheet(isPresented: $startingCollection) { StartCollection(onStart: onStartCollection) }
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .sheet(isPresented: $showingInstagram) { ConnectInstagramView() }

@@ -365,6 +365,10 @@ final class RediscoveryTests: XCTestCase {
         }
         XCTAssertEqual(PlanOption.weekend.title(now: date(26, 9), calendar: calendar), "Next Weekend")
     }
+
+    func testHeadingsUseSentenceCase() {
+        XCTAssertEqual(DateSection.thisMonth.title(), "Earlier this month")
+    }
 }
 
 final class SimilarityTests: XCTestCase {

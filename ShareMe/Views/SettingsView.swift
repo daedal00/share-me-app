@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var connecting = false
     @State private var bringing = false
     @State private var telling = false
+    @State private var showingHowToShare = false
     @Environment(SavesImport.self) private var saves
 
     var body: some View {
@@ -75,7 +76,18 @@ struct SettingsView: View {
                          : "One notification on Thursdays with a few saves worth opening. It stops if you stay away.")
                 } }
 
-                Section("How to Save") { HowToRow() }
+                Section("How to Save") {
+                    Button { showingHowToShare = true } label: {
+                        Text("Save from Any App").foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                    }
+                    .accessibilityIdentifier("howToShareRow")
+                }
+
+                Section("Search From the Lock Screen") {
+                    Text("Touch and hold your lock screen and tap Customize, then Lock Screen. Tap the space under the time and choose \(AppInfo.name).")
+                        .font(.callout)
+                        .accessibilityIdentifier("lockScreenRow")
+                }
 
                 // Without an address to write to, there's nobody to tell.
                 if AppConfig.supportEmail != nil {
@@ -111,6 +123,7 @@ struct SettingsView: View {
             .sheet(isPresented: $connecting) { ConnectInstagramView() }
             .sheet(isPresented: $bringing) { BringSavesView() }
             .sheet(isPresented: $telling) { TellUsSheet() }
+            .sheet(isPresented: $showingHowToShare) { HowToShareView() }
             .manageSubscriptionsSheet(isPresented: $managing)
             .alert("\(AppInfo.name) Pro", isPresented: Binding(get: { paywall == nil && store.message != nil }, set: { if !$0 { store.message = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -286,17 +299,5 @@ private struct LinkRow: View {
             Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.inkSecondary).accessibilityHidden(true)
         }
         .contentShape(.rect)
-    }
-}
-
-private struct HowToRow: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Tap Share on a post or a page, then pick \(AppInfo.name) from the app row.")
-            Text("If only the link comes across, open it here and add the text with a screenshot or a paste.")
-            Text("You can also share a screenshot from Photos.")
-        }
-        .font(.callout)
-        .padding(.vertical, 4)
     }
 }

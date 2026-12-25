@@ -5,6 +5,11 @@ on:
     branches: [main] # pull requests run below; listing their branches here too would run everything twice
   pull_request:
   workflow_dispatch:
+    inputs:
+      older_ios:
+        description: Also run the tests on iOS 18 and 17
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -175,3 +180,91 @@ jobs:
         with:
           name: logs (${{ matrix.part }})
           path: "*.log"
+
+  # The app says iOS 17 and later, but the jobs above only run the newest. Started by hand:
+  #   gh workflow run ci.yml --ref BRANCH -f older_ios=true
+  older-ios:
+    name: Older iOS tests
+    if: github.event_name == 'workflow_dispatch' && inputs.older_ios
+    # Has iOS 18 simulators installed, and an Xcode that can still download iOS 17's:
+    # https://github.com/actions/runner-images/blob/main/images/macos/macos-15-arm64-Readme.md
+    runs-on: macos-15
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ios: 18, device: iPhone-16-Pro }
+          - { ios: 17, device: iPhone-15-Pro, download: "17.5" }
+    env:
+      # First start and welcome, saving, the share sheet, collections, search and undo.
+      UI_TESTS: >-
+        testEmptyStateAndAddLink testFromTheWelcomeToFindingOne testShareSheet testSharingIntoACollection
+        testNamingItLater testLibraryAndDetails testASearchThatIsNotSureSaysSo testStartingACollection
+        testCollections testDeleteCanBeUndone
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select newest Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+      - name: Download the iOS ${{ matrix.ios }} simulator
+        if: matrix.download
+        run: sudo xcodebuild -downloadPlatform iOS -buildVersion ${{ matrix.download }}
+      - name: Make an iOS ${{ matrix.ios }} simulator
+        id: sim
+        run: |
+          xcrun simctl list runtimes
+          RUNTIME=$(xcrun simctl list runtimes -j | python3 -c '
+          import json,sys
+          found=[([int(p) for p in r["version"].split(".")],r["identifier"]) for r in json.load(sys.stdin)["runtimes"]
+                 if r["isAvailable"] and r["platform"]=="iOS" and r["version"].split(".")[0]==sys.argv[1]]
+          if not found: sys.exit("No iOS "+sys.argv[1]+" simulator on this machine, so nothing was tested.")
+          print(max(found)[1])' ${{ matrix.ios }})
+          UDID=$(xcrun simctl create older-ios com.apple.CoreSimulator.SimDeviceType.${{ matrix.device }} "$RUNTIME")
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID"
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project ShareMe.xcodeproj -scheme ShareMe \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO | tee build.log | grep -E "error:|warning: .*ShareMe|BUILD|\*\*" || true
+          grep -q "TEST BUILD SUCCEEDED" build.log
+      - name: Tests
+        env:
+          TEST_RUNNER_SCREENSHOT_DIR: ${{ github.workspace }}/screenshots
+        run: |
+          set -o pipefail
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+          xcrun simctl launch "${{ steps.sim.outputs.udid }}" com.apple.Preferences
+          ONLY="-only-testing:ShareMeTests"
+          for t in $UI_TESTS; do ONLY="$ONLY -only-testing:ShareMeUITests/ShareMeUITests/$t"; done
+          xcodebuild test-without-building $ONLY -project ShareMe.xcodeproj -scheme ShareMe \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log | grep -E "error|Test Case|passed|failed|\*\*" || true
+          grep -q "TEST EXECUTE SUCCEEDED" test.log
+          # A test that was renamed or never started doesn't fail the run by itself.
+          grep -q "Test Case '-\[ShareMeTests\..*' passed" test.log || { echo "No unit test ran."; exit 1; }
+          for t in $UI_TESTS; do
+            grep -q "Test Case '-\[ShareMeUITests.ShareMeUITests $t\]' passed" test.log || { echo "$t did not run."; exit 1; }
+          done
+      - name: Show what failing tests did
+        if: failure()
+        run: |
+          [ -f test.log ] || exit 0
+          awk "/Test Case .* started/ { n = 0 }
+               { line[n++] = \$0 }
+               /Test Case .* failed/ { for (i = (n > 120 ? n - 120 : 0); i < n; i++) print substr(line[i], 1, 300) }" test.log
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iOS ${{ matrix.ios }}
+          path: |
+            screenshots
+            *.log
+          if-no-files-found: ignore

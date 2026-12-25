@@ -113,6 +113,387 @@ final class ShareModelTests: XCTestCase {
         inbox.entries().forEach { inbox.remove($0.id) }
     }
 
+    // MARK: What's added, stored as it's typed
+
+    /// Longer than the sheet waits after a key.
+    private func pause() async { try? await Task.sleep(for: .milliseconds(900)) }
+
+    func testWhatIsTypedIsStoredWithoutDone() async {
+        let model = model
+        await model.save(ShareInput(url: URL(string: "https://www.instagram.com/reel/C5one/")))
+        model.name = "Red"
+        model.name = "Red nails "
+        model.note = " for Ana"
+        await pause()
+        XCTAssertEqual(inbox.entries().map(\.name), ["Red nails"])
+        XCTAssertEqual(inbox.entries().map(\.note), ["for Ana"])
+        XCTAssertNotEqual(model.preview?.title, "Red nails", "not sorted or read by a half typed name")
+        model.name = ""
+        await pause()
+        XCTAssertEqual(inbox.entries().map(\.name), [nil])
+    }
+
+    func testWhatIsTypedIsStoredAtOnceWhenTheSheetGoesAway() async {
+        let model = model
+        await model.start(with: [item(photoProvider(width: 700), photoProvider(width: 800))])
+        model.note = "for spring"
+        model.store()
+        XCTAssertEqual(inbox.entries().map(\.note), ["for spring", "for spring"])
+    }
+
+    func testAChosenCategoryIsStoredAtOnce() async {
+        let model = model
+        await model.save(input)
+        model.select(.trip)
+        XCTAssertEqual(inbox.entries().map(\.categoryOverride), [.trip])
+    }
+
+    func testNothingIsWrittenAfterDontSave() async {
+        let model = model
+        await model.save(input)
+        model.note = "for Ana"
+        model.cancel()
+        model.store()
+        model.name = "Lemon bars"
+        model.select(.trip)
+        await pause()
+        XCTAssertTrue(inbox.isEmpty)
+    }
+
+    /// Going away with nothing new to say doesn't bring back what the app has taken in, after Done or without it.
+    func testGoingAwayWithNothingNewWritesNothing() async {
+        let model = model
+        await model.save(input)
+        model.note = "for Ana"
+        await pause()
+        inbox.entries().forEach { inbox.remove($0.id) }
+        model.store()
+        XCTAssertTrue(inbox.isEmpty)
+        model.note = "for Ben"
+        model.done()
+        inbox.entries().forEach { inbox.remove($0.id) }
+        model.store()
+        await pause()
+        XCTAssertTrue(inbox.isEmpty)
+    }
+
+    func testTypedAfterTheAppAlreadyHasTheSave() async throws {
+        let library = try TestLibrary()
+        let model = ShareModel(inbox: library.inbox, pipeline: ExtractionPipeline(fetcher: web))
+        await model.save(input)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        model.name = "Lemon bars"
+        model.note = "for Ana"
+        model.store()
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.title, "Lemon bars")
+        XCTAssertEqual(item.note, "for Ana")
+    }
+
+    // MARK: The app took the save in while the sheet was still open
+
+    /// A sheet on a shared link, whose save the app already has.
+    private func taken(_ library: TestLibrary) async -> ShareModel {
+        let model = ShareModel(inbox: library.inbox, pipeline: ExtractionPipeline(fetcher: web))
+        await model.save(input)
+        await take(library)
+        return model
+    }
+
+    private func take(_ library: TestLibrary, with processor: InboxProcessor? = nil) async {
+        (processor ?? library.processor).drain(into: library.context)
+        await library.settle()
+    }
+
+    private func type(_ model: ShareModel, name: String, note: String, into library: TestLibrary, with processor: InboxProcessor? = nil) async {
+        model.name = name
+        model.note = note
+        model.store()
+        await take(library, with: processor)
+    }
+
+    func testHalfThenAllIsOneNameAndOneNote() async throws {
+        let library = try TestLibrary()
+        let model = await taken(library)
+        await type(model, name: "Lem", note: "for", into: library)
+        await type(model, name: "Lemon bars", note: "for Ana", into: library)
+        var item = try library.onlyItem()
+        XCTAssertEqual(item.title, "Lemon bars")
+        XCTAssertEqual(item.note, "for Ana")
+        await type(model, name: "Lime bars", note: "Ben", into: library)
+        item = try library.onlyItem()
+        XCTAssertEqual(item.title, "Lime bars")
+        XCTAssertEqual(item.note, "Ben")
+    }
+
+    func testEmptiedAgainTakesThemBack() async throws {
+        let library = try TestLibrary()
+        let model = await taken(library)
+        let before = try library.onlyItem().title
+        await type(model, name: "Lem", note: "for", into: library)
+        await type(model, name: "", note: "", into: library)
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.title, before)
+        XCTAssertFalse(item.titleIsEdited)
+        XCTAssertNil(item.note)
+    }
+
+    func testARenameInTheAppStays() async throws {
+        let library = try TestLibrary()
+        let model = await taken(library)
+        await type(model, name: "Lem", note: "", into: library)
+        try library.onlyItem().rename(to: "Sunday bake")
+        await type(model, name: "Lemon bars", note: "", into: library)
+        XCTAssertEqual(try library.onlyItem().title, "Sunday bake")
+        await type(model, name: "", note: "", into: library)
+        XCTAssertEqual(try library.onlyItem().title, "Sunday bake")
+    }
+
+    func testANoteWrittenInTheAppStays() async throws {
+        let library = try TestLibrary()
+        let model = await taken(library)
+        await type(model, name: "", note: "for", into: library)
+        try library.onlyItem().note = "for\nbuy lemons"
+        await type(model, name: "", note: "for Ana", into: library)
+        XCTAssertEqual(try library.onlyItem().note, "for Ana\nbuy lemons")
+        // Rewritten: theirs stays as it is, and what was typed since isn't lost.
+        try library.onlyItem().note = "ask Ben"
+        await type(model, name: "", note: "for Ana and Jo", into: library)
+        XCTAssertEqual(try library.onlyItem().note, "ask Ben\nfor Ana and Jo")
+    }
+
+    func testTheAppKilledInBetween() async throws {
+        let library = try TestLibrary()
+        let model = await taken(library)
+        await type(model, name: "Lem", note: "for", into: library)
+        let relaunched = InboxProcessor(deepReader: nil, saver: library.saver, inbox: library.inbox, network: library.network,
+                                        pipeline: ExtractionPipeline(fetcher: library.web), attempts: ReadAttempts(file: library.readsFile),
+                                        given: GivenByShares(file: GivenByShares.shared.file))
+        await type(model, name: "Lemon bars", note: "for Ana", into: library, with: relaunched)
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.title, "Lemon bars")
+        XCTAssertEqual(item.note, "for Ana")
+    }
+
+    /// The share is of a post that was saved before, so it's that save the sheet adds to.
+    func testHalfThenAllOnAPostSavedBefore() async throws {
+        let library = try TestLibrary()
+        let post = ShareInput(url: URL(string: "https://www.instagram.com/reel/C5one/"))
+        library.processor.add(post, into: library.context)
+        await library.settle()
+        let first = try library.onlyItem()
+        first.rename(to: "Red nails")
+        first.note = "from May"
+        let model = ShareModel(inbox: library.inbox, pipeline: ExtractionPipeline(fetcher: web))
+        await model.save(post)
+        await take(library)
+        await type(model, name: "Che", note: "for", into: library)
+        await type(model, name: "Cherry", note: "for Ana", into: library)
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.title, "Red nails")
+        // Two names of their own: neither is lost.
+        XCTAssertEqual(item.note, "from May\nfor Ana\nCherry")
+    }
+
+    /// A note that was there already isn't the sheet's to change.
+    func testTheirOwnWordsAreNotReplaced() async throws {
+        let library = try TestLibrary()
+        let model = await taken(library)
+        try library.onlyItem().note = "for Ana"
+        await type(model, name: "", note: "for", into: library)
+        await type(model, name: "", note: "Ben", into: library)
+        XCTAssertEqual(try library.onlyItem().note, "for Ana\nBen")
+    }
+
+    // MARK: What a share leaves behind
+
+    private func collection(_ name: String, in library: TestLibrary) throws -> ItemCollection {
+        let collection = ItemCollection(name: name)
+        library.context.insert(collection)
+        try library.context.save()
+        return collection
+    }
+
+    private func names(_ item: Item) -> [String] { (item.collections ?? []).map(\.name).sorted() }
+
+    func testACollectionTakenBackAfterTheAppHasTheSaveIsLeft() async throws {
+        let library = try TestLibrary()
+        let a = try collection("A", in: library), b = try collection("B", in: library)
+        let model = await taken(library)
+        for (tap, expected) in [(a, ["A"]), (b, ["B"]), (b, [])] {
+            model.choose(tap.id)
+            await take(library)
+            XCTAssertEqual(names(try library.onlyItem()), expected)
+        }
+    }
+
+    /// Changed in the app since: what's there is theirs.
+    func testCollectionsChangedInTheAppStay() async throws {
+        let library = try TestLibrary()
+        let a = try collection("A", in: library), b = try collection("B", in: library), c = try collection("C", in: library)
+        let model = await taken(library)
+        model.choose(a.id)
+        await take(library)
+        try library.onlyItem().choose(c, isIn: true)
+        model.choose(a.id)
+        await take(library)
+        XCTAssertEqual(names(try library.onlyItem()), ["A", "C"])
+        model.choose(b.id)
+        await take(library)
+        try library.onlyItem().choose(b, isIn: false)
+        await type(model, name: "", note: "for Ana", into: library)
+        XCTAssertEqual(names(try library.onlyItem()), ["A", "C"], "taken out in the app, so it isn’t filed again")
+    }
+
+    /// It was in that collection before this share, so taking the choice back isn't taking it out.
+    func testACollectionTheSaveWasInAlreadyIsKept() async throws {
+        let library = try TestLibrary()
+        let a = try collection("A", in: library)
+        library.processor.add(input, to: a, into: library.context)
+        await library.settle()
+        let model = await taken(library)
+        model.choose(a.id)
+        await take(library)
+        model.choose(a.id)
+        await take(library)
+        XCTAssertEqual(names(try library.onlyItem()), ["A"])
+    }
+
+    private func deleted(_ library: TestLibrary) async throws -> ShareModel {
+        let model = ShareModel(inbox: library.inbox, pipeline: ExtractionPipeline(fetcher: web), readText: { _ in nil })
+        await model.save(ShareInput(), picture: try XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo(width: 300, height: 200))))
+        await take(library)
+        library.undoableDelete.delete(try library.onlyItem(), in: library.context)
+        library.undoableDelete.commit(in: library.context)
+        return model
+    }
+
+    func testTypingAfterThePictureWasDeletedKeepsTheWords() async throws {
+        for (name, note, title) in [("Red nails", "", "Red nails"), ("", "for Ana", "for Ana")] {
+            let library = try TestLibrary()
+            let model = try await deleted(library)
+            await type(model, name: name, note: note, into: library)
+            let item = try library.onlyItem()
+            XCTAssertEqual(item.title, title)
+            XCTAssertEqual(item.note, note.isEmpty ? nil : note)
+            XCTAssertFalse(item.hasOwnPicture)
+            XCTAssertTrue(library.inbox.isEmpty)
+            await type(model, name: "", note: "for Jo", into: library)
+            XCTAssertNotEqual(try library.onlyItem().title, InboxEntry.pictureTitle, "there’s no picture to call it that")
+        }
+    }
+
+    func testChoosingAfterThePictureWasDeletedSavesNothing() async throws {
+        let library = try TestLibrary()
+        let model = try await deleted(library)
+        model.select(.trip)
+        await take(library)
+        XCTAssertEqual(try library.items().count, 0)
+        XCTAssertTrue(library.inbox.isEmpty)
+    }
+
+    func testWhatAnEarlierVersionLeftInTheSettingsIsRemoved() async throws {
+        let library = try TestLibrary()
+        AppConfig.perInstall.set(Data("Secret name".utf8), forKey: "givenByShares")
+        let model = await taken(library)
+        await type(model, name: "Secret name", note: "for Ana", into: library)
+        XCTAssertNil(AppConfig.perInstall.object(forKey: "givenByShares"))
+    }
+
+    func testNamesAndNotesGoWithTheirSave() async throws {
+        let library = try TestLibrary()
+        let model = await taken(library)
+        await type(model, name: "Secret name", note: "for the move", into: library)
+        func stored() -> String { (try? String(contentsOf: GivenByShares.shared.file, encoding: .utf8)) ?? "" }
+        XCTAssertTrue(stored().contains("Secret name"))
+
+        // Taking a delete back leaves it, and the sheet still replaces its words.
+        library.undoableDelete.delete(try library.onlyItem(), in: library.context)
+        library.undoableDelete.undo()
+        await type(model, name: "Lemon bars", note: "for the move", into: library)
+        XCTAssertEqual(try library.onlyItem().title, "Lemon bars")
+
+        library.undoableDelete.delete(try library.onlyItem(), in: library.context)
+        library.undoableDelete.commit(in: library.context)
+        XCTAssertFalse(stored().contains("Lemon bars"))
+        XCTAssertFalse(stored().contains("for the move"))
+    }
+
+    func testWhatSharesGaveIsKeptForADay() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/given.json")
+        let given = GivenByShares(file: file)
+        var old = Given(entry: UUID(), item: UUID(), note: "old")
+        old.at = Date(timeIntervalSinceNow: -90_000)
+        given.latest = [old, Given(entry: UUID(), item: UUID(), note: "new")]
+        given.keep()
+        XCTAssertEqual(GivenByShares(file: file).latest.map(\.note), ["new"])
+    }
+
+    func testAFileThatCannotBeReadIsNotWrittenOver() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
+        try Data("half a".utf8).write(to: file)
+        let given = GivenByShares(file: file)
+        given.latest = [Given(entry: UUID(), item: UUID(), note: "new")]
+        given.keep()
+        given.forget([UUID()])
+        XCTAssertEqual(try Data(contentsOf: file), Data("half a".utf8))
+
+        // Nothing in it is wanted after a day.
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -90_000)], ofItemAtPath: file.path)
+        given.keep()
+        XCTAssertEqual(GivenByShares(file: file).latest.map(\.note), ["new"])
+    }
+
+    /// Typing, storing, taking in, Done and swiping away, in any order: no save lost or doubled, and nothing typed lost.
+    func testAnyOrderLosesAndDoublesNothing() async throws {
+        var random = Seeded(state: 20261225)
+        let library = try TestLibrary()
+        let folders = [try collection("A", in: library), try collection("B", in: library)]
+        for round in 0..<150 {
+            let before = try library.items().count
+            let model = ShareModel(inbox: library.inbox, pipeline: ExtractionPipeline(fetcher: web))
+            let isPicture = Bool.random(using: &random)
+            if isPicture {
+                await model.save(ShareInput(), picture: Data("picture \(round)".utf8))
+            } else {
+                await model.save(ShareInput(url: URL(string: "https://example.com/post-\(round)")))
+            }
+            var name = "", note = "", chosen: UUID?, steps: [Int] = []
+            steps: for _ in 0..<Int.random(in: 1...8, using: &random) {
+                let step = Int.random(in: 0..<6, using: &random)
+                steps.append(step)
+                switch step {
+                case 0: name = "Name \(round) \(steps.count)"; model.name = name
+                case 1: note = "Note \(round) \(steps.count)"; model.note = note
+                case 2: model.store()
+                case 3: await take(library)
+                case 4:
+                    let id = folders[Int.random(in: 0..<2, using: &random)].id
+                    chosen = chosen == id ? nil : id
+                    model.choose(id)
+                default:
+                    model.done()
+                    break steps
+                }
+            }
+            model.store()
+            await take(library)
+            let all = try library.items()
+            XCTAssertEqual(all.count, before + 1, "round \(round): \(steps)")
+            XCTAssertTrue(library.inbox.isEmpty, "round \(round): \(steps)")
+            let mine = all.filter { ($0.title.hasPrefix("Name \(round) ") || $0.note?.hasPrefix("Note \(round) ") == true) }
+            guard !name.isEmpty || !note.isEmpty else { continue }
+            XCTAssertEqual(mine.count, 1, "round \(round): \(steps)")
+            if !name.isEmpty { XCTAssertEqual(mine.first?.title, name, "round \(round): \(steps)") }
+            XCTAssertEqual(mine.first?.note, note.isEmpty ? nil : note, "round \(round): \(steps)")
+            XCTAssertEqual((mine.first?.collections ?? []).map(\.id), [chosen].compactMap { $0 }, "round \(round): \(steps)")
+        }
+        await library.settle()
+    }
+
     // MARK: A save that fails
 
     /// The inbox's folder is a file here, so nothing can be written to it until that's gone.
@@ -519,5 +900,17 @@ final class OwnCopyTests: XCTestCase {
     func testReadingTextHasTheSameLimits() async {
         let text = await ScreenshotReader.text(in: Data(count: 60_000_001))
         XCTAssertNil(text)
+    }
+}
+
+/// The same numbers every run.
+private struct Seeded: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
     }
 }

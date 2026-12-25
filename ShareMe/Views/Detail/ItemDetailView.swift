@@ -43,7 +43,7 @@ struct ItemDetailView: View {
 
     private var barLook: HeroLook? { heroIsPast ? nil : heroLook }
     private var details: ItemDetails { item.digest.details }
-    private var canPlan: Bool { !item.isDone && (Features.isOn(.planning) || item.plannedFor != nil) }
+    private var canPlan: Bool { !item.isDone && Features.isOn(.planning) }
 
     var body: some View {
         // Reading anything from an item that's gone would crash.
@@ -136,7 +136,7 @@ struct ItemDetailView: View {
                         DoneRow(item: item, hasLineAbove: hasLineAbove, onToggle: toggleDone).padding(.top, hasLineAbove ? 24 : 0)
                     }
                     if canPlan, plansInPage { PlanButton(item: item, place: .page, isSilent: $planIsSilent) }
-                    PlanNote(item: item, isSilent: planIsSilent)
+                    if Features.isOn(.planning) { PlanNote(item: item, isSilent: planIsSilent) }
                     if !item.isLinkOnly { AddCaptionCard(item: item) }
                     DeepReadCard(item: item)
                     noteSection

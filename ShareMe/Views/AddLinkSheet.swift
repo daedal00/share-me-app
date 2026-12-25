@@ -28,7 +28,7 @@ struct AddLinkSheet: View {
     @State private var lastImport: UUID?
     @FocusState private var focused: Bool
 
-    /// A small copy of what was chosen. It's saved unless there's a link, which brings its own.
+    /// A small copy of what was chosen. With a link it's the save's cover, unless that has one.
     private struct ChosenPicture {
         let data: Data
         let image: UIImage
@@ -36,13 +36,11 @@ struct AddLinkSheet: View {
 
     private enum Problem: String {
         case unopened = "Couldn’t Open the Picture"
-        case noText = "No Text Found"
         case unsaved = "Couldn’t Save the Picture"
 
         var message: String {
             switch self {
             case .unopened: return "It may be too large, or not a picture."
-            case .noText: return "\(AppInfo.name) couldn’t read any text in that picture. The link brings its own picture, so this one isn’t needed."
             case .unsaved: return "Your iPhone may be full."
             }
         }
@@ -77,24 +75,32 @@ struct AddLinkSheet: View {
                     }
                     .pasteStyle()
                     .labelStyle(.titleAndIcon)
-                    pictureButton
-                        .buttonStyle(.option)
-                        .busy(readingScreenshot)
-                        .accessibilityIdentifier("choosePicture")
-                    if addedSeveral, let status = imports.status(of: collection) { PicturesAdded(status: status) }
-                    if collection == nil, Features.isOn(.instagramImport) { bringButton }
-                    if let picture, !hasLink {
+                    if let picture {
                         VStack(alignment: .leading, spacing: 8) {
                             Image(uiImage: picture.image)
                                 .resizable()
                                 .scaledToFit()
                                 .frame(maxHeight: 260)
                                 .clipShape(.rect(cornerRadius: Metrics.coverRadius, style: .continuous))
+                                // A white screenshot has no edge of its own.
+                                .overlay { RoundedRectangle(cornerRadius: Metrics.coverRadius, style: .continuous).strokeBorder(Color.line, lineWidth: 1) }
                                 .accessibilityLabel("Your picture")
                             Button("Remove Picture") { withAnimation(.snappy) { self.picture = nil } }
                                 .buttonStyle(.option)
                         }
                     }
+                    VStack(spacing: 0) {
+                        pictureButton
+                            .buttonStyle(.option)
+                            .busy(readingScreenshot)
+                            .accessibilityIdentifier("choosePicture")
+                        // Each is a save, also when there's only one.
+                        ManyScreenshotsButton(onPick: { addSeveral($0, isPaced: true) { await $0() } })
+                            .buttonStyle(.option)
+                            .accessibilityIdentifier("addScreenshots")
+                    }
+                    if addedSeveral, let status = imports.status(of: collection) { PicturesAdded(status: status) }
+                    if collection == nil, Features.isOn(.instagramImport) { bringButton }
                 }
                 .padding(.horizontal, Metrics.margin)
                 .padding(.vertical, 12)
@@ -156,6 +162,9 @@ struct AddLinkSheet: View {
         // The system's picker runs outside the app, where a test can't rely on what's in it.
         if AppConfig.hasArgument("-samplePhotos") {
             Button { addSeveral(SampleData.photos(for: .looks)) { SampleData.photo($0) } } label: { label }
+        } else if AppConfig.hasArgument("-samplePicture") {
+            // One picture, with a link among its words.
+            Button { Task { await use(SampleData.photo(SampleData.linkedScreenshotName)) } } label: { label }
         } else {
             picker(label)
         }
@@ -170,10 +179,10 @@ struct AddLinkSheet: View {
 
     /// Each is a save of its own, added the way a collection adds them. It goes on after the sheet has gone,
     /// which it does at once unless that would lose something typed here.
-    private func addSeveral<Source>(_ sources: [Source], load: @escaping (Source) async -> Data?) {
+    private func addSeveral<Source>(_ sources: [Source], isPaced: Bool = false, load: @escaping (Source) async -> Data?) {
         let imports = imports, collection = collection, processor = processor, context = context
         Task {
-            await imports.add(sources, to: collection, with: processor, in: context, load: load)
+            await imports.add(sources, to: collection, with: processor, in: context, isPaced: isPaced, load: load)
             if let outcome = imports.status(of: collection)?.outcome { AccessibilityNotification.Announcement(outcome.message).post() }
         }
         if !canSave { dismiss() } else { addedSeveral = true }
@@ -193,7 +202,11 @@ struct AddLinkSheet: View {
 
     /// Keeps a small copy of the picture, then reads the text in it.
     private func use(_ picked: PhotosPickerItem) async {
-        guard let data = try? await picked.loadTransferable(type: Data.self) else {
+        await use(try? await picked.loadTransferable(type: Data.self))
+    }
+
+    private func use(_ data: Data?) async {
+        guard let data else {
             problem = .unopened
             return
         }
@@ -204,6 +217,64 @@ struct AddLinkSheet: View {
             let hadLink = hasLink
             add(found)
             if !hadLink, hasLink { linkIsFromPicture = true }
-        } else if small == nil { problem = .unopened } else if hasLink { problem = .noText }
+        } else if small == nil { problem = .unopened }
+    }
+}
+
+/// Many at once, from Apple's picker showing only screenshots. It needs no permission to see the photos.
+struct ManyScreenshotsButton<Label: View>: View {
+    /// Given each picture as what loads it.
+    let onPick: ([() async -> Data?]) -> Void
+    @ViewBuilder let label: Label
+    @State private var picked: [PhotosPickerItem] = []
+
+    var body: some View {
+        button.onChange(of: picked) { _, items in
+            guard !items.isEmpty else { return }
+            picked = []
+            onPick(items.map { item in { try? await item.loadTransferable(type: Data.self) } })
+        }
+    }
+
+    @ViewBuilder
+    private var button: some View {
+        #if DEBUG
+        // The system's picker runs outside the app, where a test can't rely on what's in it.
+        if AppConfig.hasArgument("-samplePhotos") {
+            // Or forty, each a little different from the others (`-manyPictures`).
+            sample(AppConfig.hasArgument("-manyPictures") ? (1...40).map { "\(SampleData.screenshotName)-\($0)" }
+                : SampleData.photos(for: .looks) + [SampleData.screenshotName])
+        } else if AppConfig.hasArgument("-samplePicture") {
+            // Only one with words.
+            sample([SampleData.screenshotName])
+        } else {
+            picker
+        }
+        #else
+        picker
+        #endif
+    }
+
+    #if DEBUG
+    private func sample(_ names: [String]) -> some View {
+        // With `-stuckAdding` none ever arrives, so the button that says "Adding…" stays.
+        let isStuck = AppConfig.hasArgument("-stuckAdding")
+        return Button {
+            onPick(names.map { name in {
+                if isStuck { try? await Task.sleep(for: .seconds(3600)) }
+                return SampleData.photo(name)
+            } })
+        } label: { label }
+    }
+    #endif
+
+    private var picker: some View {
+        PhotosPicker(selection: $picked, maxSelectionCount: 300, matching: .screenshots) { label }
+    }
+}
+
+extension ManyScreenshotsButton where Label == OptionLabel {
+    init(onPick: @escaping ([() async -> Data?]) -> Void) {
+        self.init(onPick: onPick) { OptionLabel(text: "Add Screenshots", symbol: "rectangle.on.rectangle") }
     }
 }

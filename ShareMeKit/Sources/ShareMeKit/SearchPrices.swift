@@ -63,6 +63,11 @@ struct PriceLimit: Equatable {
         return nil
     }
 
+    /// "over $2,000", to say what nothing is.
+    var words: String {
+        (isAtMost ? "under " : "over ") + (price.currency ?? "") + price.amount.formatted(.number.locale(Locale(identifier: "en_US")))
+    }
+
     /// Whether something that costs this is within the limit. Nil if that can't be said.
     func fits(_ other: Price?) -> Bool? {
         guard let other, price.currency == nil || other.currency == nil || price.currency == other.currency else { return nil }

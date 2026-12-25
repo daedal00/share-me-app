@@ -14,6 +14,7 @@ The code still uses the project's first name, ShareMe. The name people see is se
 |---|---|
 | `ShareMe/` | The iOS app: library, detail screens, settings, SwiftData model, inbox processing |
 | `ShareExtension/` | The share sheet extension: saves the raw share instantly, then enriches it |
+| `ShareMeWidgets/` | The lock screen button that opens search. It reads nothing of the library |
 | `ShareMeKit/` | Swift package used by both: link metadata (Open Graph, oEmbed, JSON-LD), classifier, recipe/place/product/trip parsers, App Group inbox. Foundation-only, tested on Linux |
 | `ShareMeTests/` | Tests that need SwiftData: importing, saving when the phone is full, reading offline, opening older libraries |
 | `ShareMeUITests/` | UI tests that walk the main flows and capture screenshots |
@@ -24,13 +25,21 @@ The code still uses the project's first name, ShareMe. The name people see is se
 ## Run the app
 
 1. Open `ShareMe.xcodeproj` in Xcode 16 or later (Xcode 26 enables the Apple Intelligence path).
-2. In `Config/Shared.xcconfig`, set `BUNDLE_ID_PREFIX` to your own reverse domain (for example `com.yourname`) and `DEVELOPMENT_TEAM` to your team ID. The app group `group.<prefix>.shareme` is derived from these, so the app and the extension always match.
+2. To run on a device, make `Config/Local.xcconfig`. Git ignores it, so your own values stay out of the repository. These are invented; use yours:
+
+   ```
+   DEVELOPMENT_TEAM = ABCDE12345
+   APP_BUNDLE_ID = com.yourname.abc
+   SUPPORT_EMAIL = help@example.com
+   ```
+
+   The share extension, the widget and the App Group (`group.com.yourname.abc`) follow `APP_BUNDLE_ID`. Don't pick a team in Xcode's Signing & Capabilities: that writes it into the project file, which is committed.
 3. Run the **ShareMe** scheme on a device or simulator.
 4. To try the share flow, open Safari or Instagram, tap **Share**, then **Olmi**. If it isn't in the app row, tap **More** and enable it.
 
 Purchases work in the Simulator straight away through `Config/ShareMe.storekit`.
 
-Before you ship, also set in `Config/Shared.xcconfig`: `PRIVACY_POLICY_URL` (App Review requires one) and, if you run the server, `SHAREME_API_URL`. While `SHAREME_API_URL` is empty, Deep Read is hidden and isn't sold on the paywall. Set `SUPPORT_EMAIL` before turning on `sharedCollections`: "Report…" is hidden without it, and App Review expects a way to report what other people share.
+Before you ship, also set in `Config/Local.xcconfig`: `PRIVACY_POLICY_URL` (App Review requires one) and, if you run the server, `SHAREME_API_URL`. While `SHAREME_API_URL` is empty, Deep Read is hidden and isn't sold on the paywall. Set `SUPPORT_EMAIL` before turning on `sharedCollections`: "Report…" is hidden without it, and App Review expects a way to report what other people share.
 
 In the Simulator, the **+** button (or the **Paste a Link** button on an empty library) is the quickest way to add something.
 

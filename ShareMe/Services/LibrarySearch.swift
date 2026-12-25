@@ -14,6 +14,8 @@ final class LibrarySearch {
 
     /// Nil until the library has been read once.
     private var index: SearchIndex?
+    /// Whether no picture in the library is still to be read, as of the last look at it.
+    private(set) var isAllRead = false
     @ObservationIgnored private let pictures: ImageStore
     /// The saves without a name, so they aren't looked for again at each letter typed.
     private let nameless = Kept<[ObjectIdentifier], [Item]>()
@@ -33,6 +35,21 @@ final class LibrarySearch {
         return (found.ids.compactMap { byID[$0] }, found.isWeak)
     }
 
+    /// "over $100", when that was asked for and none of these costs that.
+    func priceNothingFits(_ query: String, in items: [Item]) -> String? { index?.priceNothingFits(query, among: items.map(\.id)) }
+
+    /// What fits a collection with this name, best first. None until the library has been read. It goes over the whole
+    /// library, so it's done away from the main thread, and whoever asks keeps the answer.
+    func belonging(to name: String, in items: [Item]) async -> [Item] {
+        guard let index else { return [] }
+        LibraryWork.count(\.fitsWorkedOut)
+        let among = Set(items.map(\.id))
+        let found = await Task.detached(priority: .userInitiated) { index.belonging(to: name, among: among) }.value
+        // Some may have gone in the meantime.
+        let byID = Dictionary(items.filter { !$0.isDeleted && $0.modelContext != nil }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return found.compactMap { byID[$0] }
+    }
+
     /// Saves a search can't know, because they have no name. With a date in the search, those from around then.
     func unnamed(in items: [Item], around query: String) -> [Item] {
         let all = nameless.value(for: items.map { ObjectIdentifier($0) }) { items.filter(\.needsName) }
@@ -40,9 +57,10 @@ final class LibrarySearch {
         return all.filter { isAround([$0.createdAt, $0.firstSavedAt].compactMap { $0 }) }
     }
 
-    /// Changes when what’s listed does, or a name someone gave.
-    static func changes(in items: [Item]) -> [AnyHashable] {
-        items.map(\.id) + items.filter(\.titleIsEdited).map(\.title)
+    /// Changes when what’s listed does, or a name someone gave, or more pictures have been read.
+    static func changes(in items: [Item], unread: Int = 0) -> [AnyHashable] {
+        // Every fifth, and the last: each refresh cancels the one before.
+        items.map(\.id) + items.filter(\.titleIsEdited).map(\.title) + [(unread + 4) / 5]
     }
 
     /// Takes in what changed. Called whenever the search page appears, and when what it lists changes.
@@ -51,14 +69,14 @@ final class LibrarySearch {
     func refresh(_ items: [Item]) async {
         guard let copies = await items.copied({ SearchableItem($0) }) else { return }
         let old = index, pictures = pictures
-        let ready = await Task.detached(priority: .userInitiated) { [copies] in
+        let (ready, allRead) = await Task.detached(priority: .userInitiated) { [copies] in
             let words = pictures.words(for: copies.map(\.id))
             var index = old ?? SearchIndex()
             index.update(copies.map { $0.document(picture: words[$0.id] ?? PictureWords()) })
-            return index
+            return (index, Set(pictures.unread()).isDisjoint(with: copies.map(\.id)))
         }.value
         guard !Task.isCancelled else { return }
-        index = ready
+        (index, isAllRead) = (ready, allRead)
     }
 
     /// Reads pictures saved before search could look into them, one after the other, until all are done or this is
@@ -117,7 +135,7 @@ extension [Item] {
 }
 
 /// What search needs of an item, free of the library, so it can be worked on away from the main thread.
-private struct SearchableItem: Sendable {
+struct SearchableItem: Hashable, Sendable {
     let id: UUID
     private let category: ItemCategory
     private let platform: SourcePlatform
@@ -167,6 +185,7 @@ enum PictureReader {
     /// which can happen the first time the system loads it. Then it's worth another try later.
     static func read(_ image: CGImage, limit: TimeInterval = 30) async -> (words: PictureWords, isComplete: Bool) {
         guard stalls.mayTry else { return (PictureWords(), false) }
+        LibraryWork.count(\.picturesLookedAt)
         let things = VNClassifyImageRequest(), text = VNRecognizeTextRequest()
         text.recognitionLevel = .accurate
         text.automaticallyDetectsLanguage = true

@@ -9,9 +9,10 @@ struct ShareMeApp: App {
     @State private var deepReader: DeepReader
     @State private var processor: InboxProcessor
     @State private var saver: LibrarySaver
-    @State private var imports = PictureImport()
+    @State private var imports = SampleData.pictureImport()
     @State private var savesImport: SavesImport
     @State private var undoableDelete: UndoableDelete
+    @State private var widget: CollectionWidget
     @State private var instagram: InstagramInbox
     @State private var router: NotificationRouter
     @State private var suggestions: SuggestionStore
@@ -30,6 +31,7 @@ struct ShareMeApp: App {
             if AppConfig.hasArgument("-sampleLinks") { SampleData.insertLinks(into: container.mainContext) }
             if AppConfig.hasArgument("-sampleCollections") { SampleData.insertCollections(into: container.mainContext) }
             if AppConfig.hasArgument("-messyLibrary") { SampleData.insertMessyLibrary(into: container.mainContext) }
+            if AppConfig.hasArgument("-samplePlanned") { SampleData.planARecipe(in: container.mainContext) }
             // Before the share sheet's preview, which reads them as it's made.
             if AppConfig.hasArgument("-previewShareSheet") { CollectionChoice.write(to: AppConfig.inbox, from: container.mainContext, shared: [], deleting: nil) }
             #endif
@@ -38,6 +40,7 @@ struct ShareMeApp: App {
         let router = NotificationRouter()
         UNUserNotificationCenter.current().delegate = router
         Reminders.setUpCategories()
+        Reminders.dropPlansIfSwitchedOff()
         router.context = try? library.get().mainContext
         #if DEBUG
         // Stands in for a tap on a reminder, which a test can't wait for.
@@ -68,6 +71,7 @@ struct ShareMeApp: App {
         _saver = State(initialValue: saver)
         _savesImport = State(initialValue: SavesImport(saver: saver))
         _undoableDelete = State(initialValue: undoableDelete)
+        _widget = State(initialValue: CollectionWidget.forApp(undoableDelete))
         let processor = InboxProcessor(deepReader: deepReader, saver: saver, undoableDelete: undoableDelete)
         processor.takesInvite = { sharing.open($0) }
         // If they can't be read, the sheet's list is all there is, and no share is left waiting.
@@ -93,6 +97,7 @@ struct ShareMeApp: App {
             .environment(savesImport)
             .environment(saver)
             .environment(undoableDelete)
+            .environment(widget)
             .environment(instagram)
             .environment(router)
             .environment(suggestions)
@@ -109,6 +114,7 @@ struct RootView: View {
     @Environment(InboxProcessor.self) private var processor
     @Environment(PictureImport.self) private var imports
     @Environment(UndoableDelete.self) private var undoableDelete
+    @Environment(CollectionWidget.self) private var widget
     @Environment(LibrarySaver.self) private var saver
     @Environment(SavesImport.self) private var savesImport
     @Environment(InstagramInbox.self) private var instagram
@@ -133,6 +139,7 @@ struct RootView: View {
         .onAppear {
             router.context = context
             processor.drain(into: context)
+            widget.watch(context)
             sharePreview?.onFinish = {
                 sharePreview = nil
                 processor.drain(into: context)
@@ -154,10 +161,10 @@ struct RootView: View {
             await processor.useWordsAlreadyRead(in: context)
             await LibrarySearch.shared.readOldPictures { processor.use($1, from: $0, in: context) }
         }
-        // The file with someone's saves, from the Files app or Mail.
-        .onOpenURL { file in
-            guard file.isFileURL else { return }
-            Task { await savesImport.receive(file, in: context) }
+        // The file with someone's saves, from the Files app or Mail, and the widgets' links.
+        .onOpenURL { url in
+            guard url.isFileURL else { return router.open(url, duringWelcome: onboarding) }
+            Task { await savesImport.receive(url, in: context) }
         }
         .sheet(item: $sharePreview) { model in
             ShareSheetView(model: model)
@@ -189,7 +196,10 @@ struct RootView: View {
                 Task {
                     let known = Features.shared.set
                     await Features.shared.refresh()
-                    if Features.shared.set != known { CollectionAlerts.refresh(in: context) }
+                    if Features.shared.set != known {
+                        CollectionAlerts.refresh(in: context)
+                        Reminders.dropPlansIfSwitchedOff()
+                    }
                     await suggestions.refresh()
                     await sharing.opened()
                     offerCollections()
@@ -215,6 +225,8 @@ struct RootView: View {
             }
             // The sheet is used from other apps, so this is when it has to be up to date.
             if phase != .active { offerCollections() }
+            // What changed without the app hearing of it, such as a picture that arrived.
+            widget.update(in: context)
         }
     }
 
@@ -260,6 +272,7 @@ enum SharePreview {
         }
         #if DEBUG
         if AppConfig.hasArgument("-shareFails") { return failing() }
+        if AppConfig.hasArgument("-shareScreenshot") { return sharingAScreenshot() }
         if AppConfig.hasArgument("-sharePictures") { return sharing(["cherries", "coast", "cookies"]) }
         if AppConfig.hasArgument("-onePictureFails") { return sharing(["cherries", nil, "cookies"]) }
         #endif
@@ -291,6 +304,26 @@ enum SharePreview {
             let data = file.flatMap { try? Data(contentsOf: $0) } ?? Data("not a picture".utf8)
             return NSItemProvider(item: data as NSData, typeIdentifier: "public.jpeg")
         }
+        Task { await model.start(with: [item]) }
+        return model
+    }
+
+    /// A screenshot full of words, drawn here.
+    @MainActor
+    private static func sharingAScreenshot() -> ShareModel {
+        let words = "Garden party on Saturday\nBring a chair and a plate\nSign up by Friday"
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let data = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 1300), format: format).jpegData(withCompressionQuality: 0.9) { drawn in
+            UIColor.white.setFill()
+            drawn.fill(CGRect(x: 0, y: 0, width: 600, height: 1300))
+            for (index, line) in words.split(separator: "\n").enumerated() {
+                String(line).draw(at: CGPoint(x: 40, y: 160 + 130 * index), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 40), .foregroundColor: UIColor.black])
+            }
+        }
+        let model = ShareModel(inbox: AppConfig.inbox, pipeline: ExtractionPipeline(fetcher: nil)) { _ in words }
+        let item = NSExtensionItem()
+        item.attachments = [NSItemProvider(item: data as NSData, typeIdentifier: "public.jpeg")]
         Task { await model.start(with: [item]) }
         return model
     }

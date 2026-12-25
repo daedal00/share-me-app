@@ -6,6 +6,7 @@ struct ItemCard: View {
     let item: Item
     var height: CGFloat = 214
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(PictureImport.self) private var imports
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -13,7 +14,7 @@ struct ItemCard: View {
             Text(item.status == .pending ? item.title : item.digest.glance.name)
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(Color.ink)
-                .lineLimit(2)
+                .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
             if !asksName {
                 facts
                     .font(.subheadline)
@@ -26,7 +27,7 @@ struct ItemCard: View {
     }
 
     /// "Name It" goes where the facts would.
-    private var asksName: Bool { item.needsName && !item.isDone && !item.isFavorite }
+    private var asksName: Bool { item.needsName && !item.isDone && !item.isFavorite && !imports.isWaiting(item.id) }
 
     @ViewBuilder
     private var facts: some View {
@@ -36,6 +37,8 @@ struct ItemCard: View {
             Label { Text(item.category.doneLabel) } icon: { Image(systemName: "checkmark").foregroundStyle(Color.done) }
                 .labelStyle(TightLabelStyle())
                 .foregroundStyle(Color.inkSecondary)
+        } else if item.needsName, imports.isWaiting(item.id) {
+            Text(Self.notRead).foregroundStyle(Color.inkSecondary)
         } else if item.isFavorite {
             Label { factsText } icon: { Image(systemName: "star.fill").imageScale(.small).foregroundStyle(Color.ink) }
                 .labelStyle(TightLabelStyle())
@@ -48,6 +51,8 @@ struct ItemCard: View {
         Text(item.isLinkOnly ? item.missingPart : item.digest.subtitle)
             .foregroundStyle(item.isLinkOnly ? Color.accentText : Color.inkSecondary)
     }
+
+    static let notRead = "Not read yet"
 
     static func label(for item: Item) -> String {
         ["\(item.category.displayName): \(item.title)", item.digest.subtitle, item.isDone ? item.category.doneLabel : ""].filter { !$0.isEmpty }.joined(separator: ". ")
@@ -69,11 +74,12 @@ struct SavedLink: View {
     var height: CGFloat = 214
     var label: String?
     @State private var naming: Item?
+    @Environment(PictureImport.self) private var imports
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             card
-            if item.needsName { nameButton }
+            if item.needsName, !imports.isWaiting(item.id) { nameButton }
         }
         .naming($naming)
     }
@@ -98,6 +104,7 @@ struct SavedLink: View {
             .buttonStyle(PressScaleStyle())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label ?? ItemCard.label(for: item))
+            .accessibilityValue(item.needsName && imports.isWaiting(item.id) ? ItemCard.notRead : "")
             .accessibilityAddTraits(.isButton)
     }
 }
@@ -136,6 +143,7 @@ struct SectionRows: View {
     var gap: CGFloat = 0
     var onNameAFew: (() -> Void)?
     let onOrganize: (Item) -> Void
+    @Environment(PictureImport.self) private var imports
 
     var body: some View {
         ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
@@ -162,7 +170,7 @@ struct SectionRows: View {
                     ForEach(row.items) { item in
                         SavedLink(item: item, height: height(of: row))
                             // All of "Name It" can be tapped, without pushing the next row further off.
-                            .padding(.bottom, item.needsName ? -Metrics.rowGap : 0)
+                            .padding(.bottom, item.needsName && !imports.isWaiting(item.id) ? -Metrics.rowGap : 0)
                             .contextMenu { ItemMenu(item: item) { onOrganize(item) } }
                     }
                 }
@@ -315,6 +323,7 @@ struct EmptyLibraryView: View {
     let onAdd: () -> Void
     /// Nil hides it.
     var onStartCollection: (() -> Void)?
+    let onScreenshots: ([() async -> Data?]) -> Void
     let onSample: () -> Void
     let onConnectInstagram: () -> Void
     let onBringSaves: () -> Void
@@ -379,14 +388,17 @@ struct EmptyLibraryView: View {
                 .buttonStyle(.main)
                 .accessibilityIdentifier("emptyAddButton")
                 .padding(.bottom, 8)
+            Button(action: onSample) { OptionLabel(text: "Try a Sample", symbol: PracticeSave.category(for: AppConfig.interests).symbolName, leadsOn: false) }
+                .buttonStyle(.option)
+                .accessibilityIdentifier("sampleButton")
+            ManyScreenshotsButton(onPick: onScreenshots)
+                .buttonStyle(.option)
+                .accessibilityIdentifier("emptyAddScreenshots")
             if let onStartCollection {
                 Button(action: onStartCollection) { OptionLabel(text: "Start a Collection", symbol: "square.grid.2x2") }
                     .buttonStyle(.option)
                     .accessibilityIdentifier("startCollection")
             }
-            Button(action: onSample) { OptionLabel(text: "Try a Sample", symbol: PracticeSave.category(for: AppConfig.interests).symbolName, leadsOn: false) }
-                .buttonStyle(.option)
-                .accessibilityIdentifier("sampleButton")
             if sharing.canStart { JoinButton() }
             if instagram.isAvailable, !instagram.isConnected {
                 Button(action: onConnectInstagram) { OptionLabel(text: "Save by Sending on Instagram", symbol: "paperplane") }

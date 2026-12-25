@@ -49,6 +49,7 @@ struct InterestMadeRow: View {
     }
 }
 
+
 /// Which saves it would be, each of which can be left out, and the answer.
 struct InterestSuggestionSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -77,6 +78,7 @@ struct InterestSuggestionSheet: View {
             }
             .navigationTitle(existing.map(\.name) ?? offer.interest.name)
             .navigationBarTitleDisplayMode(.inline)
+            .modifier(SolidBarAtLargeText(title: existing.map(\.name) ?? offer.interest.name))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }

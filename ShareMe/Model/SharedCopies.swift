@@ -16,6 +16,12 @@ enum SharedCopies {
         }
     }
 
+    /// Those in the library that are among what's shared there: put there from here, or the same post from someone else.
+    static func inside(_ shared: SharedDisplay, of library: [Item]) -> Set<UUID> {
+        let posts = Set(shared.posts.compactMap { PostIdentity.key(for: $0.content.url) }), sources = Set(shared.posts.compactMap(\.source))
+        return Set(library.filter { item in sources.contains(item.id) || PostIdentity.key(for: item.sourceURL).map(posts.contains) == true }.map(\.id))
+    }
+
     /// The person's own collection of what's in a shared one: the one it was shared from, or else one just for this.
     static func collection(for shared: SharedDisplay, in collections: [ItemCollection]) -> ItemCollection? {
         collections.first { $0.id == shared.startedFrom } ?? collections.first { $0.id == shared.id }

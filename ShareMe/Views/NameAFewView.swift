@@ -73,49 +73,64 @@ struct NameAFewView: View {
 
     @ViewBuilder
     private func question(_ item: Item) -> some View {
-        let hasPicture = item.imageURLString != nil, isShort = isTyping && (hasPicture || typeSize.isAccessibilitySize)
+        let isLarge = typeSize.isAccessibilitySize
+        let hasPicture = item.imageURLString != nil, isShort = isTyping && (hasPicture || isLarge)
         let post = Features.isOn(.playPosts) ? PostEmbed(for: item.sourceURL) : nil
         let isPlaying = post != nil && playing == item.id
+        // With the largest text the name box has to be on screen, so what can wait goes under it.
         // There's little room above the keyboard: only the picture stays while typing, and with the largest text nothing does.
-        if !isShort, choices.count > 1 { collectionMenu }
-        let showsPicture = hasPicture && !(isTyping && typeSize.isAccessibilitySize)
+        if !isShort, !isLarge, choices.count > 1 { collectionMenu }
+        let showsPicture = hasPicture && !(isTyping && isLarge)
+        // "View Post" in words is too large to lie on a low picture.
+        let playsFromPicture = showsPicture && (!isLarge || post?.isVideo == true)
         if isPlaying, let post {
             // Stays while its name is typed, smaller, so what's being named is in sight. Never so tall that "Hide" is under the bar.
             PostPlayer(item: item, post: post) { playing = nil }
                 .frame(maxHeight: isTyping ? 260 : 440)
                 .id(item.id)
         } else if showsPicture {
-            CoverView(item: item, height: isTyping ? 130 : 232)
+            CoverView(item: item, height: isTyping ? 200 : isLarge ? 240 : 320, isWhole: true)
                 .accessibilityHidden(true)
                 .overlay(alignment: .bottomTrailing) {
-                    if let post { playButton(post, of: item).padding(12) }
+                    if playsFromPicture, let post { playButton(post, of: item).padding(12) }
                 }
+        }
+        // Where there's no picture to play from, it goes beside the way out, so nothing is pushed further down.
+        let ways = HStack(spacing: 12) {
+            // The player has its own.
+            if !isPlaying, let url = item.sourceURL {
+                Button { open(url) } label: { ActionLabel(item.platform.openLabel, symbol: "arrow.up.right") }
+                    .buttonStyle(.quiet)
+                    .accessibilityIdentifier("openToName")
+            }
+            if !isPlaying, !playsFromPicture, let post { playButton(post, of: item) }
         }
         if !isShort {
             VStack(alignment: .leading, spacing: 6) {
-                NameText(text: item.title, size: 46, line: 43)
-                Text(facts(of: item)).foregroundStyle(Color.inkSecondary).accessibilityIdentifier("factsToName")
-                if let note = item.note?.nonEmpty { Text(note) }
+                // "Picture" over the picture says nothing.
+                if !(showsPicture && item.digest.isUnnamed) { NameText(text: item.title, size: 46, line: 43) }
+                let facts = facts(of: item, isDated: !isLarge)
+                if !facts.isEmpty { Text(facts).foregroundStyle(Color.inkSecondary).accessibilityIdentifier("factsToName") }
+                if !isLarge, let note = item.note?.nonEmpty { Text(note) }
             }
-            // Where there's no picture to play from, it goes beside the way out, so nothing is pushed further down.
-            HStack(spacing: 12) {
-                // The player has its own.
-                if !isPlaying, let url = item.sourceURL {
-                    Button { open(url) } label: { ActionLabel(item.platform.openLabel, symbol: "arrow.up.right") }
-                        .buttonStyle(.quiet)
-                        .accessibilityIdentifier("openToName")
-                }
-                if !isPlaying, !showsPicture, let post { playButton(post, of: item) }
-            }
+            if !isLarge { ways }
         }
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("What is it?")
+            // The box's own example says what to type.
+            if !isLarge { SectionTitle("What is it?") }
             TextField("What is it?", text: $name, prompt: .hint("Chrome nails, ramen place…"))
                 .submitLabel(.next)
                 .onSubmit(next)
                 .focused($isTyping)
                 .accessibilityIdentifier("nameField")
+                // Or VoiceOver hears only the example. With the largest text there's no heading either.
+                .accessibilityLabel("What is it?")
                 .fieldStyle(isFocused: isTyping)
+        }
+        if !isShort, isLarge {
+            if let note = item.note?.nonEmpty { Text(note) }
+            ways
+            if choices.count > 1 { collectionMenu }
         }
     }
 
@@ -136,9 +151,10 @@ struct NameAFewView: View {
         }
     }
 
-    private func facts(of item: Item) -> String {
+    private func facts(of item: Item, isDated: Bool) -> String {
         let names = (item.collections ?? []).map(\.name).sorted()
-        return (["Saved \(SavedDate.phrase(item.createdAt, now: AppConfig.now))"] + names).joined(separator: " · ")
+        let saved = isDated ? ["Saved \(SavedDate.phrase(item.createdAt, now: AppConfig.now))"] : []
+        return (saved + names).joined(separator: " · ")
     }
 
     private var typed: String? { SaveName.typed(name) }

@@ -1,5 +1,6 @@
 import Observation
 import SwiftData
+import SwiftUI
 import XCTest
 import ShareMeKit
 @testable import ShareMe
@@ -24,6 +25,29 @@ final class LargeLibraryTests: XCTestCase {
     override func tearDown() async throws {
         (AppConfig.interests, AppConfig.dailyPick, AppConfig.dailyOffers) = ([], false, [])
         library = nil
+    }
+
+    /// It goes over the whole library, so not at every tick, and not on every redraw either.
+    func testTheSavePickerWorksOutWhatFitsOncePerOpening() async throws {
+        try fill(50)
+        let items = try library.items()
+        for item in items.prefix(3) { item.title = "Lisbon tram \(item.title)" }
+        let before = LibraryWork.soFar.fitsWorkedOut
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        window.rootViewController = UIHostingController(rootView: SavePicker(inside: [], library: items, name: "Lisbon") { _ in }.modelContainer(library.container))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(LibraryWork.soFar.fitsWorkedOut - before, 1)
+
+        // Ten ticks, each followed by what a redraw asks.
+        let picks = SavePicks()
+        await picks.workOut(for: "Lisbon", in: items)
+        for item in items.prefix(10) {
+            picks.chosen.formSymmetricDifference([item.id])
+            XCTAssertEqual(Set(picks.split(items, offering: nil).offered.map(\.id)), Set(items.prefix(3).map(\.id)))
+        }
+        XCTAssertEqual(LibraryWork.soFar.fitsWorkedOut - before, 2, "one for each of the two openings")
     }
 
     // MARK: Helpers
