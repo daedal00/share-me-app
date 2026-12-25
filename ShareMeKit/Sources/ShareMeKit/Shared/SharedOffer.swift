@@ -91,11 +91,13 @@ public struct SharedOffer: Equatable, Sendable {
     }
 
     /// The saves as a message to anyone: the collection's name, then each one's name and link, as sharing them would send
-    /// with nobody asked about their own words.
+    /// with nobody asked about their own words. Nobody looks at the links first either, so a doubtful one stays here.
     public static func message(name: String, saves: [Save]) -> String {
         let offer = SharedOffer(saves, room: .max)
         let entries = offer.parts.map { part in
-            ([SharedInvite.withoutSecrets(part.content.title), part.content.url?.absoluteString]).compactMap { $0 }.joined(separator: "\n")
+            let title = SharedInvite.withoutSecrets(part.content.title)
+            guard let link = part.content.url else { return title }
+            return SharedLink.isDoubtful(link) ? "\(title) (link left out)" : "\(title)\n\(link.absoluteString)"
         }
         let unlisted = offer.onlyPhotos + offer.leftOut
         let rest = unlisted == 0 ? [] : ["And \(unlisted) that \(unlisted == 1 ? "isn’t" : "aren’t") listed."]

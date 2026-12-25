@@ -43,4 +43,46 @@ final class SendAsTextTests: XCTestCase {
         let text = SharedOffer.message(name: "Trip \(invite)", saves: [save("Join \(invite)", named: true)])
         XCTAssertFalse(text.contains("SECRET"), text)
     }
+
+    /// Nobody looks at the links before a message goes, so one that may be for one person stays here, and so does what its page is called.
+    func testADoubtfulLinkStaysHereAndSoDoesItsPageTitle() {
+        let document = "https://docs.google.com/document/d/1qZx8Rk3mVb7TnY2pLw9sHd4JfA6cEu0iOgK5aNvB1xM/edit?usp=sharing"
+        let order = "https://shop.example/orders/48213377/status"
+        let keyed = "https://files.example/minutes?token=Zk39dPq81LmAx7"
+        let text = SharedOffer.message(name: "Mixed", saves: [
+            save("x", link: document, pageTitle: "Salary review for Alex"),
+            save("x", link: order, origin: .page, pageTitle: "Order for 12 Elm Street"),
+            save("The plan", link: document, named: true),
+            save("x", link: keyed, pageTitle: "Minutes, board only"),
+        ])
+        XCTAssertEqual(text, """
+        Mixed
+
+        docs.google.com (link left out)
+
+        shop.example (link left out)
+
+        The plan (link left out)
+
+        files.example
+        https://files.example/minutes
+        """)
+    }
+
+    /// An unlisted video has the same kind of address as any other, so it can't be told apart.
+    func testShopAndVideoLinksStillGo() {
+        let text = SharedOffer.message(name: "Mixed", saves: [
+            save("x", link: "https://shop.example/products/linen-shirt?variant=39481726354&size=M", pageTitle: "Linen shirt"),
+            save("x", link: "https://youtu.be/q7Rm2xKp9Lc", pageTitle: "Our rehearsal"),
+        ])
+        XCTAssertEqual(text, """
+        Mixed
+
+        Linen shirt
+        https://shop.example/products/linen-shirt?variant=39481726354&size=M
+
+        Our rehearsal
+        https://youtu.be/q7Rm2xKp9Lc
+        """)
+    }
 }
