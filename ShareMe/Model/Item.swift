@@ -260,16 +260,18 @@ final class Item {
 
     /// The person put it in a collection, or took it out, with a tap.
     func choose(_ collection: ItemCollection, isIn: Bool) {
-        if isIn { file(in: collection) } else { takeOut(of: collection) }
+        if isIn {
+            file(in: collection)
+            CollectionUse.used(collection.id)
+        } else {
+            takeOut(of: collection)
+        }
         modelContext?.storeNow()
     }
 
     /// - Parameter byHand: false for what an import or its Undo does, which says nothing about the person.
     func file(in collection: ItemCollection, byHand: Bool = true) {
-        if byHand {
-            noteHandFiled(collection)
-            CollectionUse.used(collection.id)
-        }
+        if byHand { noteHandFiled(collection) }
         guard collections?.contains(where: { $0.id == collection.id }) != true else { return }
         collections = (collections ?? []) + [collection]
     }

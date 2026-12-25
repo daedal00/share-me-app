@@ -76,6 +76,8 @@ final class InboxProcessor {
         var new: [(item: Item, isRead: Bool)] = []
         /// Shares whose picture couldn't be copied. They wait in the inbox, whole, for the next time.
         var held = Set<UUID>()
+        /// The collections shares went into, the latest last.
+        var filedIn: [UUID] = []
 
         let collections = (try? context.fetch(FetchDescriptor<ItemCollection>())) ?? []
         for arrival in entries where unsaved[arrival.id] != arrival {
@@ -126,11 +128,14 @@ final class InboxProcessor {
             // Deleted in the meantime: the save just stays in the library.
             if let id = entry.collectionID, let collection = collections.first(where: { $0.id == id }) {
                 filed.file(in: collection)
+                filedIn.removeAll { $0 == id }
+                filedIn.append(id)
                 if filed.id == entry.id { CollectionUse.arrived(filed.id, in: id) }
             }
             unsaved[arrival.id] = arrival
         }
 
+        filedIn.forEach(CollectionUse.used)
         entries.removeAll { held.contains($0.id) }
         if saver.save(context) {
             entries.forEach(inbox.removeIfUnchanged)
@@ -235,6 +240,7 @@ final class InboxProcessor {
     /// The same, giving the save it became: a new one, or the one that was already here.
     func save(_ input: ShareInput, picture: Data? = nil, to collection: ItemCollection? = nil, into context: ModelContext) -> Item? {
         let normalized = input.withoutInviteSecret.normalized()
+        if let collection { CollectionUse.used(collection.id) }
         if let existing = Self.existing(normalized.url, in: context) {
             if let collection { existing.file(in: collection) }
             saveAgain(existing, input: normalized, note: nil, category: nil, at: .now, in: context)

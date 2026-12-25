@@ -110,6 +110,8 @@ final class PictureImport {
                 statuses[id]?.outcome.added += 1
                 statuses[id]?.added.append(item.id)
                 statuses[id]?.unreadYet.insert(item.id)
+                // Once for them all.
+                if new.isEmpty, let home = home() { CollectionUse.used(home.id) }
                 new.append((item, small))
             case .repeated: statuses[id]?.outcome.repeated += 1
             case .unopened: statuses[id]?.outcome.unopened += 1

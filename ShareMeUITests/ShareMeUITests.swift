@@ -194,6 +194,15 @@ final class ShareMeUITests: XCTestCase {
                 let heading = app.staticTexts[argument == "-sharePictures" ? "Add all to a collection" : "Add to a collection"]
                 sleep(1)
                 snapshot("\(shot)-\(mode)-top")
+                // In a row, all of them and the note's heading are above Done as the sheet opens.
+                if mode != "large", argument != "-onlyALink" {
+                    for name in ["Highway 1", "K-pop photocards", "Nails"] {
+                        let choice = app.buttons[name]
+                        XCTAssertLessThanOrEqual(choice.frame.maxY, done.frame.minY, name)
+                        XCTAssertGreaterThanOrEqual(choice.frame.height, 44, name)
+                    }
+                    XCTAssertLessThanOrEqual(app.staticTexts[argument == "-sharePictures" ? "Note for all" : "Note"].frame.maxY, done.frame.minY)
+                }
                 for _ in 0..<6 where !nails.exists || !nails.isHittable || nails.frame.maxY > done.frame.minY { app.swipeUp() }
                 XCTAssertTrue(heading.exists)
                 XCTAssertFalse(nails.isSelected)
@@ -202,6 +211,7 @@ final class ShareMeUITests: XCTestCase {
                 sleep(1)
                 snapshot("\(shot)-\(mode)")
                 XCTAssertTrue(done.isHittable)
+                XCTAssertLessThanOrEqual(nails.frame.maxX, app.frame.maxX, "the chosen one is all in view")
                 guard argument == "-onlyALink", mode == "light" else { continue }
                 nails.tap()
                 wait(for: [expectation(for: NSPredicate(format: "isSelected == false"), evaluatedWith: nails)], timeout: 3)

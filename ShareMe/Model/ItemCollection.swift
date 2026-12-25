@@ -53,6 +53,7 @@ final class ItemCollection {
     @MainActor
     func add(_ saves: [Item]) {
         for save in saves where !save.isDeleted && save.modelContext != nil { save.file(in: self) }
+        if !saves.isEmpty { CollectionUse.used(id) }
         modelContext?.storeNow()
     }
 

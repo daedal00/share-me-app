@@ -162,11 +162,58 @@ final class ShareToCollectionTests: XCTestCase {
             return collection
         }
         XCTAssertEqual(offered(library), ["Four", "Three", "Two"])
-        item.file(in: made[0])
+        item.choose(made[0], isIn: true)
         XCTAssertEqual(offered(library), ["One", "Four", "Three"])
         // Not by an import, which says nothing about the person.
         item.file(in: made[1], byHand: false)
         XCTAssertEqual(offered(library), ["One", "Four", "Three"])
+    }
+
+    /// Filing happens hundreds at a time, so the use is noted once by what did it, not by every save.
+    func testFilingByItselfNotesNothing() throws {
+        let library = try TestLibrary()
+        let item = Item(category: .idea, title: "Sofa")
+        library.context.insert(item)
+        let home = try collection("New home", in: library)
+        item.file(in: home)
+        XCTAssertNil(CollectionUse.last[home.id.uuidString])
+    }
+
+    func testEachActionNotesItsCollection() async throws {
+        let library = try TestLibrary()
+        let item = Item(category: .idea, title: "Sofa")
+        library.context.insert(item)
+        func isNoted(_ collection: ItemCollection) -> Bool { CollectionUse.last[collection.id.uuidString] != nil }
+
+        let chosen = try collection("Chosen", in: library)
+        item.choose(chosen, isIn: false)
+        XCTAssertFalse(isNoted(chosen), "taking out isn’t using it")
+        item.choose(chosen, isIn: true)
+        XCTAssertTrue(isNoted(chosen))
+
+        let added = try collection("Added", in: library)
+        added.add([item])
+        XCTAssertTrue(isNoted(added))
+
+        let pasted = try collection("Pasted", in: library)
+        library.processor.add(ShareInput(text: "A lamp"), to: pasted, into: library.context)
+        XCTAssertTrue(isNoted(pasted))
+
+        let pictured = try collection("Pictured", in: library)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        await PictureImport(defaults: defaults) { _ in nil }.add([Sample.photo(width: 310, height: 300)], to: pictured, with: library.processor, in: library.context) { $0 }
+        XCTAssertTrue(isNoted(pictured))
+
+        let suggested = try collection("Suggested", in: library)
+        let offer = InterestSuggester.Offer(interest: try XCTUnwrap(Interest.all.first { $0.id == "nails" }), saves: [item])
+        InterestSuggester(defaults: defaults).accept(offer, leaving: [], into: suggested, in: library.context, undo: library.undoableDelete)
+        XCTAssertTrue(isNoted(suggested))
+
+        let kept = try XCTUnwrap(SharedCopies.save(SharedDisplay(name: "Trip", style: CollectionStyle(.map, .been), people: [], posts: []),
+                                                   into: library.context, saver: library.saver, undoing: library.undoableDelete))
+        XCTAssertTrue(isNoted(kept))
+        await library.settle()
+        for item in try library.items() where item.hasOwnPicture { await ImageStore.shared.remove(item.id) }
     }
 
     func testSharedCollectionsAreLeftOut() throws {
