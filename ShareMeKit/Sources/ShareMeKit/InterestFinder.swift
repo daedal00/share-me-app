@@ -38,7 +38,7 @@ struct Words {
     let mentionsPrEP: Bool
 
     /// More than any caption has, so a whole web page can't slow things down.
-    private static let maximumText = 6_000
+    static let maximumText = 6_000
 
     init(_ text: String) {
         let text = String(text.prefix(Self.maximumText)).precomposedStringWithCanonicalMapping

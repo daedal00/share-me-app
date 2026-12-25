@@ -104,8 +104,7 @@ final class CollectionWidget {
         for item in collection.saves(without: undoableDelete.pending?.id) where item.imageURLString != nil {
             guard names.count < 4 else { break }
             let read = words(item.id)
-            let said = [item.title, item.rawText, item.summary ?? "", item.note ?? "", read?.text ?? ""] + (item.collections ?? []).map(\.name)
-            guard !SearchIndex.isAboutPrivateSubject(said, category: item.category) else { continue }
+            guard !SearchIndex.isAboutPrivateSubject(SearchableItem(item).document(picture: read ?? PictureWords())) else { continue }
             let data = picture(item.id)
             // Named after the size of the picture it's from, so a new picture gets a new copy. While the phone is locked
             // neither can be read, and a copy that's there was looked at when it was made.

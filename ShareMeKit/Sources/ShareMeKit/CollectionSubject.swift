@@ -12,16 +12,15 @@ extension SearchIndex {
         let found = ranked(subject, among: among, now: now, calendar: calendar)
         guard !found.isWeak else { return [] }
         let says = Self.saying(subject)
-        return Array(found.sure.lazy.filter { document($0).map { !Self.isPrivate($0) && says($0) } ?? false }.prefix(Self.mostOffered))
+        return Array(found.sure.lazy.filter { document($0).map { !Self.isAboutPrivateSubject($0) && says($0) } ?? false }.prefix(Self.mostOffered))
     }
 
-    private static func isPrivate(_ save: SearchDocument) -> Bool {
-        isAboutPrivateSubject([save.title, save.caption, save.note, save.picture.text] + save.collections, category: save.category)
-    }
-
-    /// Whether a save with these words is about something that mustn't be shown unasked. See `PrivateSubjects`.
-    public static func isAboutPrivateSubject(_ words: [String], category: ItemCategory) -> Bool {
-        PrivateSubjects.isIn(Words(words.joined(separator: "\n")), category: category)
+    /// Whether a save is about something that mustn't be shown unasked. See `PrivateSubjects`. Every field search reads
+    /// is looked at by itself, so a long one can't push another out. One too long to look through counts as private.
+    public static func isAboutPrivateSubject(_ save: SearchDocument) -> Bool {
+        fields(of: save).contains { !$0.text.isEmpty && PrivateSubjects.isIn(field: $0.text, category: save.category) }
+            // Names run together: an account's, and a website's among the details.
+            || PrivateSubjects.isInName(save.author) || save.details.contains { $0.contains(".") && !$0.contains(" ") && PrivateSubjects.isInName($0) }
     }
 
     /// Whether a save has every word itself: the word, a form of it, or the same thing said otherwise. What search finds

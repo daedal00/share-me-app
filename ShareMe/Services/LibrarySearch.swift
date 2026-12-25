@@ -128,7 +128,7 @@ extension [Item] {
 }
 
 /// What search needs of an item, free of the library, so it can be worked on away from the main thread.
-private struct SearchableItem: Sendable {
+struct SearchableItem: Hashable, Sendable {
     let id: UUID
     private let category: ItemCategory
     private let platform: SourcePlatform

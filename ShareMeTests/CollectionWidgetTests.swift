@@ -181,9 +181,15 @@ final class CollectionWidgetTests: XCTestCase {
         let byNote = save("Card", in: album)
         byNote.note = "before therapy on Monday"
         let unread = save("Not looked at yet", in: album, text: nil)
+        let byAuthor = save("Card two", in: album)
+        byAuthor.author = "@ivf.diaries"
+        let byPlace = save("Card three", in: album)
+        byPlace.details = ItemDetails(place: PlaceDetails(name: "Fertility clinic"))
+        let byThing = save("Card four", in: album)
+        words[byThing.id] = PictureWords(things: ["church"])
         let fine = save("Cherries", in: album)
         widget.choose(album, in: library.context)
-        for item in [byName, byPicture, byNote, unread] { XCTAssertFalse(hasCopy(of: item), item.title) }
+        for item in [byName, byPicture, byNote, unread, byAuthor, byPlace, byThing] { XCTAssertFalse(hasCopy(of: item), item.title) }
         XCTAssertTrue(hasCopy(of: fine))
         // Once it's known to be about something private, a copy goes.
         fine.note = "after my diagnosis"

@@ -18,7 +18,7 @@ final class InterestSuggester {
     /// under a finger sends Home back to the top.
     private(set) var made: (id: UUID, isNew: Bool)?
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let sorter = Sorter()
+    @ObservationIgnored private let sorter: Sorter
     /// The last pass that was started. A new one stops it, and `sorter` takes one at a time.
     @ObservationIgnored private var pass: Task<InterestSuggestion?, Never>?
 
@@ -27,8 +27,9 @@ final class InterestSuggester {
 
     private static let declinedKey = "interestsDeclined", leftOutKey = "interestLeftOut"
 
-    init(defaults: UserDefaults = AppConfig.perInstall) {
+    init(defaults: UserDefaults = AppConfig.perInstall, pictures: ImageStore = .shared) {
         self.defaults = defaults
+        sorter = Sorter(pictures: pictures)
     }
 
     /// `Interest.id`s nobody is asked about again.
@@ -140,6 +141,8 @@ final class InterestSuggester {
         let id: UUID
         private let category: ItemCategory
         private let text: [String]
+        /// Every field, for what mustn't be asked about.
+        private let all: SearchableItem
 
         /// In no collection, and not being read.
         @MainActor
@@ -153,7 +156,10 @@ final class InterestSuggester {
             id = item.id
             category = item.category
             text = [item.title, item.rawText, item.note ?? ""]
+            all = SearchableItem(item)
         }
+
+        func isPrivate(picture: PictureWords) -> Bool { SearchIndex.isAboutPrivateSubject(all.document(picture: picture)) }
 
         var save: InterestSave { InterestSave(id: id, category: category, text: text.joined(separator: "\n")) }
     }
@@ -161,6 +167,19 @@ final class InterestSuggester {
     /// Remembers what each save was found to be about, so it's only worked out again when its words or category change.
     private actor Sorter {
         private var known: [UUID: (hash: Int, interest: Interest?)] = [:]
+        /// Kept apart: a picture may be read later, without the save changing.
+        private var checked: [UUID: (hash: Int, picture: PictureWords?, isPrivate: Bool)] = [:]
+        private let pictures: ImageStore
+
+        init(pictures: ImageStore) { self.pictures = pictures }
+
+        private func isPrivate(_ copy: Copy) -> Bool {
+            let hash = copy.hashValue, picture = pictures.words(for: [copy.id])[copy.id]
+            if let last = checked[copy.id], last.hash == hash, last.picture == picture { return last.isPrivate }
+            let isPrivate = copy.isPrivate(picture: picture ?? PictureWords())
+            checked[copy.id] = (hash, picture, isPrivate)
+            return isPrivate
+        }
 
         /// Nil if there's nothing to suggest, or the task was cancelled. What was worked out by then is kept.
         func best(in copies: [Copy], declined: Set<String>) -> InterestSuggestion? {
@@ -172,7 +191,7 @@ final class InterestSuggester {
                     LibraryWork.count(\.savesSorted)
                     known[copy.id] = (hash, InterestSuggestion.sure(of: copy.save))
                 }
-                if let interest = known[copy.id]?.interest { sorted.append((copy.id, interest)) }
+                if let interest = known[copy.id]?.interest, !isPrivate(copy) { sorted.append((copy.id, interest)) }
             }
             return InterestSuggestion.best(of: sorted, declined: declined)
         }

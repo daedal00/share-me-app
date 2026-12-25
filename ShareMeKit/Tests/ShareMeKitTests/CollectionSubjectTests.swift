@@ -85,6 +85,60 @@ final class CollectionSubjectTests: XCTestCase {
         XCTAssertEqual(SearchIndex(saves).belonging(to: "Lisbon"), [saves[1].id])
     }
 
+    private func isPrivate(_ text: String, _ category: ItemCategory = .idea) -> Bool {
+        SearchIndex.isAboutPrivateSubject(SearchDocument(id: UUID(), category: category, title: text))
+    }
+
+    func testEveryFieldIsChecked() {
+        func save(_ change: (inout SearchDocument) -> Void) -> SearchDocument {
+            var made = SearchDocument(id: UUID(), category: .place, title: "Lisbon place")
+            change(&made)
+            return made
+        }
+        let private_ = [
+            save { $0.author = "Lisbon Fertility Clinic" }, save { $0.author = "@pregnancy.after.loss" }, save { $0.author = "@debtfreejourney" },
+            save { $0.caption = "with @ivf.diaries" }, save { $0.details = ["Fertility clinic"] }, save { $0.details = ["HIV Test Center"] },
+            save { $0.details = ["debtfree.example.com"] }, save { $0.picture.things = ["church"] }, save { $0.note = "after my diagnosis" },
+            save { $0.picture.text = "oncology" }, save { $0.collections = ["IVF"] },
+        ]
+        let fine = save { $0.author = "@lisbon.eats"; $0.details = ["Tasca do Chico", "lisboneats.example.com"] }
+        for one in private_ { XCTAssertTrue(SearchIndex.isAboutPrivateSubject(one), "\(one.author) \(one.details) \(one.note) \(one.caption)") }
+        XCTAssertFalse(SearchIndex.isAboutPrivateSubject(fine))
+        XCTAssertEqual(SearchIndex(private_ + [fine]).belonging(to: "Lisbon"), [fine.id])
+    }
+
+    func testNoFieldPushesAnotherOutAndOneTooLongToCheckIsNotOffered() {
+        let long = String(repeating: "lisbon tram ", count: 2_000)
+        for save in [SearchDocument(id: UUID(), category: .idea, title: "Lisbon", caption: long + "ivf"),
+                     SearchDocument(id: UUID(), category: .idea, title: "Lisbon", caption: long),
+                     SearchDocument(id: UUID(), category: .idea, title: "Lisbon", caption: String(long.prefix(5_900)), note: String(long.prefix(500)) + " ivf")] {
+            XCTAssertTrue(SearchIndex.isAboutPrivateSubject(save), "\(save.caption.count)")
+        }
+    }
+
+    func testTheWordsSecurityListed() {
+        for text in ["my psychiatrist", "a psychologist", "oncologist visit", "mammogram due", "schizophrenia", "dementia care", "Alzheimer's", "Parkinson's", "dialysis",
+                     "lupus", "Crohn's", "methadone", "drug detox", "a detox clinic", "hospice", "Planned Parenthood", "Plan B pill", "morning after pill", "birth control",
+                     "egg freezing", "sperm donor", "surrogacy", "stillbirth", "vasectomy", "viagra", "erectile dysfunction", "sex shop", "sex toys", "porn", "OnlyFans",
+                     "Grindr", "fetish", "BDSM", "lingerie", "escort service", "escort agency", "strip club", "drag show", "top surgery", "synagogue", "Sunday mass",
+                     "mass times at St Anne", "St Anne mass times", "loan shark", "food bank", "bailiff", "deportation", "immigration lawyer", "custody lawyer",
+                     "H.I.V. results", "A.A. meeting", "VIH", "prueba del sida", "sexo", "psicólogo", "psiquiatra", "grávida", "enceinte", "schwanger",
+                     "산부인과", "정신건강", "성인용품", "#psychiatrist", "#stripclub"] {
+            XCTAssertTrue(isPrivate(text), text)
+        }
+    }
+
+    func testOrdinaryWordsNearTheNewOnesStay() {
+        let cases: [(String, ItemCategory)] = [
+            ("Green detox smoothie", .recipe), ("detox soup for after the holidays", .recipe), ("#detoxwater", .recipe), ("1998 Ford Escort", .product),
+            ("Escorts and Fiestas for sale", .product), ("Plan B: order pizza", .recipe), ("the plan b if the dough won't rise", .recipe),
+            ("Force is mass times acceleration", .product), ("#foodporn", .recipe), ("pure food porn", .recipe), ("Essex office tour", .place),
+            ("Deportes en Madrid", .idea), ("the only fan you need", .product), ("strip steak", .recipe), ("Sussex outfit #sussexoutfit", .idea),
+            ("critical mass of garlic", .recipe), ("breakup playlist", .idea), ("credit score tips", .idea),
+        ]
+        for (text, category) in cases { XCTAssertFalse(isPrivate(text, category), text) }
+    }
+
     func testAtMostThirtyAndNoneThatAreThereAlready() {
         let saves = (0..<40).map { SearchDocument(id: UUID(), category: .idea, title: "Lisbon \($0)") }
         let index = SearchIndex(saves)
