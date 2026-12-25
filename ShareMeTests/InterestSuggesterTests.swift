@@ -7,16 +7,16 @@ import ShareMeKit
 final class InterestSuggesterTests: XCTestCase {
     private var library: TestLibrary!
     private var defaults: UserDefaults!
-    private let name = "interest-suggester-tests"
+    private let suite = "interest-suggester-tests"
 
     override func setUp() async throws {
         library = try TestLibrary()
-        defaults = UserDefaults(suiteName: name)
-        defaults.removePersistentDomain(forName: name)
+        defaults = UserDefaults(suiteName: suite)
+        defaults.removePersistentDomain(forName: suite)
     }
 
     override func tearDown() async throws {
-        defaults.removePersistentDomain(forName: name)
+        defaults.removePersistentDomain(forName: suite)
         library = nil
     }
 

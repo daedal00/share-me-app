@@ -76,6 +76,24 @@ enum SampleData {
         try? context.save()
     }
 
+    /// Nine saves about nails in no collection, among a few about something else (`-sampleNails`): enough for Home to ask.
+    @MainActor
+    static func insertNails(into context: ModelContext) {
+        let nails = [("Aura nails in soft pink", "aura"), ("Cat eye gel in deep green", "cat"), ("Cherry red, two thin coats", "red"), ("Milky white with daisies", "daisy"),
+                     ("Matte navy with a gold line", "gold"), ("Lilac french tips", "lilac"), ("Tortoise shell, step by step", "tortoise"), ("Checkerboard accent nail", "check"),
+                     ("Short almond shape for work", "aura")]
+        let others = [("Tonkotsu at Menya Sora", "Go before noon #ramen"), ("Five paperbacks for a long flight", "All under 300 pages #books")]
+        func add(_ title: String, _ caption: String, _ picture: String?, hoursAgo: Int) {
+            let item = Item(createdAt: AppConfig.now.addingTimeInterval(Double(-hoursAgo) * 3600), platform: .instagram, title: title, status: .parsed)
+            item.rawText = caption
+            item.imageURLString = picture.map { "sample:\($0)" }
+            context.insert(item)
+        }
+        for (number, save) in nails.enumerated() { add(save.0, "\(save.0) #nails", "nail-\(save.1)", hoursAgo: 30 + number * 20) }
+        for (number, save) in others.enumerated() { add(save.0, save.1, nil, hoursAgo: 300 + number) }
+        try? context.save()
+    }
+
     /// Thirty links that came by themselves, three days apart, so nothing says what any of them is (`-sampleLinks`).
     @MainActor
     static func insertLinks(into context: ModelContext) {
