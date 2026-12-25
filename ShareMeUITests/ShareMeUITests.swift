@@ -1414,6 +1414,80 @@ final class ShareMeUITests: XCTestCase {
         snapshot("21-recipe-dark")
     }
 
+    // MARK: The lock screen button
+
+    private static let searchLink = URL(string: "shareme-search://open")!
+
+    /// The link, to the app as it is. `app.open` would start it again.
+    private func tapSearchButton() { XCUIDevice.shared.system.open(Self.searchLink) }
+
+    private func assertSearching(_ words: String = "", file: StaticString = #filePath, line: UInt = #line) {
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "no search field", file: file, line: line)
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field)
+        XCTAssertEqual(XCTWaiter().wait(for: [focused], timeout: 10), .completed, "no keyboard", file: file, line: line)
+        if !words.isEmpty { XCTAssertEqual(field.value as? String, words, file: file, line: line) }
+    }
+
+    func testTheSearchButtonOpensSearchWhenTheAppWasClosed() {
+        app.launchArguments = ["-uiTesting", "-seedSampleData"]
+        app.open(Self.searchLink)
+        assertSearching()
+    }
+
+    func testTheSearchButtonOpensSearchFromAnotherPageAndASheet() {
+        launch("-seedSampleData")
+        app.buttons["addButton"].tap()
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
+        tapSearchButton()
+        assertSearching()
+        // Already there: what was typed stays, and the keyboard comes back.
+        app.searchFields.firstMatch.typeText("zz")
+        app.swipeUp()
+        tapSearchButton()
+        assertSearching("zz")
+    }
+
+    func testTheSearchButtonOpensSearchFromAPage() {
+        launch("-seedSampleData")
+        button(beginning: "Recipe").tap()
+        XCTAssertTrue(app.buttons["searchButton"].waitForNonExistence(timeout: 5), "still on Home")
+        tapSearchButton()
+        assertSearching()
+    }
+
+    func testTheSearchButtonLeavesASheetWithWordsInIt() {
+        launch("-seedSampleData")
+        app.buttons["addButton"].tap()
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
+        app.typeText("Lemon bars")
+        tapSearchButton()
+        sleep(2)
+        XCTAssertFalse(app.searchFields.firstMatch.exists)
+        XCTAssertTrue(app.buttons["Cancel"].exists)
+    }
+
+    func testTheSearchButtonOnlyOpensTheAppDuringTheWelcome() {
+        launch("-showOnboarding")
+        tapSearchButton()
+        sleep(2)
+        XCTAssertFalse(app.searchFields.firstMatch.exists)
+    }
+
+    func testDesignLockScreenRow() {
+        for (mode, arguments) in [("light", []), ("dark", ["-forceDarkMode"]), ("largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
+            app.launchArguments = ["-uiTesting", "-seedSampleData"] + arguments
+            app.launch()
+            app.buttons["Settings"].firstMatch.tap()
+            let row = app.staticTexts["lockScreenRow"]
+            for _ in 0..<15 where !row.exists || row.frame.maxY > app.frame.height * 0.9 { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(row.exists)
+            sleep(1)
+            snapshot("lock-screen-row-\(mode)")
+            app.terminate()
+        }
+    }
+
     // MARK: Onboarding and Pro
 
     private func launch(_ arguments: String...) {

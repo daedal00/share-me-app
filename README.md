@@ -14,6 +14,7 @@ The code still uses the project's first name, ShareMe. The name people see is se
 |---|---|
 | `ShareMe/` | The iOS app: library, detail screens, settings, SwiftData model, inbox processing |
 | `ShareExtension/` | The share sheet extension: saves the raw share instantly, then enriches it |
+| `ShareMeWidgets/` | The lock screen button that opens search. It reads nothing of the library |
 | `ShareMeKit/` | Swift package used by both: link metadata (Open Graph, oEmbed, JSON-LD), classifier, recipe/place/product/trip parsers, App Group inbox. Foundation-only, tested on Linux |
 | `ShareMeTests/` | Tests that need SwiftData: importing, saving when the phone is full, reading offline, opening older libraries |
 | `ShareMeUITests/` | UI tests that walk the main flows and capture screenshots |

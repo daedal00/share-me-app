@@ -77,6 +77,13 @@ struct SettingsView: View {
 
                 Section("How to Save") { HowToRow() }
 
+                Section("Search From the Lock Screen") {
+                    Text("Touch and hold your lock screen and tap Customize. Then add \(AppInfo.name) under the time.")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.inkSecondary)
+                        .accessibilityIdentifier("lockScreenRow")
+                }
+
                 // Without an address to write to, there's nobody to tell.
                 if AppConfig.supportEmail != nil {
                     Section {

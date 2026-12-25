@@ -154,10 +154,10 @@ struct RootView: View {
             await processor.useWordsAlreadyRead(in: context)
             await LibrarySearch.shared.readOldPictures { processor.use($1, from: $0, in: context) }
         }
-        // The file with someone's saves, from the Files app or Mail.
-        .onOpenURL { file in
-            guard file.isFileURL else { return }
-            Task { await savesImport.receive(file, in: context) }
+        // The file with someone's saves, from the Files app or Mail, and the lock screen button's link.
+        .onOpenURL { url in
+            guard url.isFileURL else { return router.open(url, duringWelcome: onboarding) }
+            Task { await savesImport.receive(url, in: context) }
         }
         .sheet(item: $sharePreview) { model in
             ShareSheetView(model: model)
