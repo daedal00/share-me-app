@@ -108,6 +108,7 @@ final class UndoableDelete {
         for item in items { context.delete(item) }
         guard saver.save(context) else { return }
         for id in ids { Reminders.forget(id) }
+        GivenByShares.shared.forget(ids)
         Task { for id in ids { await ImageStore.shared.remove(id) } }
     }
 
