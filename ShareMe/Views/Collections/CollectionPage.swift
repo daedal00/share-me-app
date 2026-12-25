@@ -47,6 +47,7 @@ struct CollectionPage: View {
     @Environment(PictureImport.self) private var imports
     @Environment(Sharing.self) private var sharing
     @Environment(UndoableDelete.self) private var undoableDelete
+    @Environment(CollectionWidget.self) private var widget
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let collection: ItemCollection
@@ -68,6 +69,7 @@ struct CollectionPage: View {
     @State private var hasShownLooks = false
     @State private var hasOffered = false
     @State private var renaming = false
+    @State private var askingWidget = false
     @State private var draft = ""
 
     init(collection: ItemCollection, library: [Item], opening: CollectionOpening, backTint: Binding<Color?>) {
@@ -134,6 +136,13 @@ struct CollectionPage: View {
                     let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !name.isEmpty { collection.rename(to: name) }
                 }
+            }
+            .alert("Show on Home Screen", isPresented: $askingWidget) {
+                Button("Cancel", role: .cancel) {}
+                Button("Show") { widget.choose(collection, in: context) }
+            } message: {
+                // A plain string: the app's name is filled in.
+                Text("Its pictures can also be seen where widgets show on a locked phone. To see it, add the " + AppInfo.name + " widget to your Home Screen.")
             }
             .sensoryFeedback(.success, trigger: isAdding) { was, isRunning in was && !isRunning }
     }
@@ -369,6 +378,13 @@ struct CollectionPage: View {
             renaming = true
         } label: {
             Label("Rename", systemImage: "pencil")
+        }
+        if widget.isAvailable {
+            if widget.chosen == collection.id {
+                Button { widget.choose(nil, in: context) } label: { Label("Remove From Home Screen", systemImage: "minus.square") }
+            } else {
+                Button { askingWidget = true } label: { Label("Show on Home Screen", systemImage: "plus.square.on.square") }
+            }
         }
         if sharing.canStart, sharing.shared(from: collection.id) == nil, collection.items?.isEmpty == false {
             Divider()

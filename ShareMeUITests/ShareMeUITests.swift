@@ -1488,6 +1488,79 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    // MARK: The Home Screen widget
+
+    private static let collectionLink = URL(string: "shareme-search://collection")!
+
+    private func openNails(_ extra: [String] = []) {
+        app.launchArguments = ["-uiTesting", "-sampleCollections"] + extra
+        app.launch()
+        let nails = button(beginning: "Collection: Nails")
+        reveal(nails)
+        nails.tap()
+        XCTAssertTrue(app.buttons["Collection Options"].waitForExistence(timeout: 5))
+    }
+
+    private func back() { app.navigationBars.buttons.element(boundBy: 0).tap() }
+
+    private func showOnHomeScreen() {
+        choose(app.buttons["Show on Home Screen"], from: app.buttons["Collection Options"])
+        XCTAssertTrue(app.alerts.buttons["Show"].waitForExistence(timeout: 5))
+        app.alerts.buttons["Show"].tap()
+    }
+
+    func testTheWidgetOpensTheChosenCollectionAndNothingBeforeThat() {
+        openNails()
+        back()
+        XCUIDevice.shared.system.open(Self.collectionLink)
+        sleep(2)
+        XCTAssertFalse(app.buttons["Collection Options"].exists, "nothing is chosen")
+        button(beginning: "Collection: Nails").tap()
+        showOnHomeScreen()
+        open(app.buttons["Collection Options"], showing: app.buttons["Remove From Home Screen"])
+        // Closes the menu.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Remove From Home Screen"].waitForNonExistence(timeout: 5))
+        back()
+        XCUIDevice.shared.system.open(Self.collectionLink)
+        XCTAssertTrue(app.buttons["Collection Options"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["collectionName"].label.localizedCaseInsensitiveContains("Nails"))
+    }
+
+    func testTheWidgetsLinkLeavesASheetWithWordsInIt() {
+        openNails()
+        showOnHomeScreen()
+        back()
+        app.buttons["addButton"].tap()
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
+        app.typeText("Lemon bars")
+        XCUIDevice.shared.system.open(Self.collectionLink)
+        sleep(2)
+        XCTAssertTrue(app.buttons["Cancel"].exists)
+        XCTAssertFalse(app.buttons["Collection Options"].exists)
+    }
+
+    func testDesignShowOnHomeScreen() {
+        for (mode, arguments) in [("light", []), ("dark", ["-forceDarkMode"]), ("largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
+            openNails(arguments)
+            let item = app.buttons["Show on Home Screen"]
+            open(app.buttons["Collection Options"], showing: app.buttons["Send as Text"])
+            // At the largest text the menu is longer than the screen, and what's below isn't there until it's scrolled to.
+            for _ in 0..<6 where !item.exists || !item.isHittable {
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)), withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
+            XCTAssertTrue(item.waitForExistence(timeout: 3))
+            sleep(1)
+            snapshot("widget-menu-\(mode)")
+            item.tap()
+            XCTAssertTrue(app.alerts.buttons["Show"].waitForExistence(timeout: 5))
+            sleep(1)
+            snapshot("widget-line-\(mode)")
+            app.terminate()
+        }
+    }
+
     // MARK: Onboarding and Pro
 
     private func launch(_ arguments: String...) {

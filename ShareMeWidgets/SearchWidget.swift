@@ -2,7 +2,6 @@ import SwiftUI
 import WidgetKit
 
 /// A magnifying glass for the lock screen. It shows nothing of the library and reads nothing.
-@main
 struct SearchWidget: Widget {
     /// The app's name, which the extension has too.
     private let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Olmi"
