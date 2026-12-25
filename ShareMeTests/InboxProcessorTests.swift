@@ -506,6 +506,23 @@ final class InboxProcessorTests: XCTestCase {
         for item in try library.items() { await ImageStore.shared.remove(item.id) }
     }
 
+    /// Every picture that isn't in yet has to be chosen again, also one that couldn't be opened before the app closed.
+    func testAClosedAppSaysExactlyHowManyAreNotIn() async throws {
+        let library = try TestLibrary()
+        let defaults = try emptyDefaults()
+        var left: [Int] = []
+        let adding = PictureImport(defaults: defaults) { _ in "" }
+        let photos = [Sample.photo(width: 650, height: 300), nil, Sample.photo(width: 550, height: 300)]
+        await adding.add(photos, to: nil, with: library.processor, in: library.context) { photo in
+            left.append(PictureImport(defaults: defaults).interrupted.values.reduce(0, +))
+            return photo
+        }
+        XCTAssertEqual(left, [3, 2, 2])
+        XCTAssertTrue(PictureImport(defaults: defaults).interrupted.isEmpty, "a finished batch has said what it couldn't do")
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
     func testPictureOnAFullPhoneComesBackToItsCollection() async throws {
         let library = try TestLibrary()
         let nails = ItemCollection(name: "Nails")

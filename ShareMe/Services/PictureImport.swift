@@ -154,7 +154,8 @@ final class PictureImport {
 
     /// Written before and after every picture, because nothing says when the app is about to be closed.
     private func remember() {
-        let running = statuses.filter(\.value.isRunning).mapValues { $0.total - $0.outcome.count }
+        // One that couldn't be opened or stored isn't in either, and only the number of them can be kept.
+        let running = statuses.filter(\.value.isRunning).mapValues { $0.total - $0.outcome.added - $0.outcome.repeated }
         let left = running.merging(interrupted, uniquingKeysWith: +)
         if left.isEmpty {
             defaults.removeObject(forKey: Self.key)
@@ -195,7 +196,8 @@ struct InterruptedPictures: ViewModifier {
             if let collection { Button("Open \(collection.name)") { onOpen(collection) } }
             Button("OK", role: .cancel) {}
         } message: {
-            Text("\(AppInfo.name) was closed too early. Choose them again: the ones already there are skipped.")
+            // The picker hands over nothing that lasts, so only the person can choose them again.
+            Text("\(AppInfo.name) was closed too early. Choose \(count == 1 ? "that 1" : "those \(count)") again. If you can’t tell which, choose them all: the ones already here are skipped.")
         }
     }
 }
