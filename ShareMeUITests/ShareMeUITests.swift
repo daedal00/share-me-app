@@ -1022,11 +1022,19 @@ final class ShareMeUITests: XCTestCase {
         first.tap()
         XCTAssertFalse(first.isSelected)
         XCTAssertEqual(app.buttons["interestYes"].label, "Make Collection with 8")
+        let place = row.frame.minY
         app.buttons["interestYes"].tap()
         XCTAssertTrue(app.staticTexts["Made “Nails” with 8 saves"].waitForExistence(timeout: 5))
+        // The row says so where the question was, though a collection came above it: Home stays where it is.
+        let made = app.buttons["interestMade"]
+        XCTAssertTrue(made.waitForExistence(timeout: 5))
+        XCTAssertTrue(made.label.contains("Made “Nails”"), made.label)
+        XCTAssertEqual(made.frame.minY, place, accuracy: 40)
         XCTAssertFalse(row.exists)
         app.buttons["undoDelete"].tap()
         XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertEqual(row.frame.minY, place, accuracy: 40)
+        XCTAssertFalse(made.exists)
         XCTAssertTrue(row.label.contains("9 saves could go in “Nails”"), row.label)
 
         row.tap()
@@ -1037,6 +1045,15 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["undoDelete"].waitForNonExistence(timeout: 15))
         XCTAssertFalse(row.exists)
         XCTAssertTrue(button(beginning: "Nails").exists)
+        made.tap()
+        XCTAssertTrue(app.navigationBars["Nails"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        // Once Home is back at the top and left in peace, the row goes.
+        XCTAssertTrue(made.waitForExistence(timeout: 5))
+        for _ in 0..<8 where !app.buttons["Not Now"].isHittable { app.swipeDown() }
+        sleep(4)
+        for _ in 0..<4 { app.swipeUp(velocity: .slow) }
+        XCTAssertFalse(made.exists)
     }
 
     func testSayingNoToTheSuggestedCollection() {

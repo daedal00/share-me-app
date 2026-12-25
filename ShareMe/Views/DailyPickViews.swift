@@ -6,6 +6,8 @@ import ShareMeKit
 final class Movement {
     var last = Date.distantPast
     var isAtTop = true
+    /// Where the suggestion row is in the list, as a scroll anchor.
+    var rowAnchor: CGFloat = 0
 
     /// At the very top, and neither scrolled nor just come back to for a moment.
     func isStillAtTop(since shown: Date, now: Date = .now) -> Bool {
