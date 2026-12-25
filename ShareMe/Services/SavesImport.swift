@@ -52,6 +52,8 @@ final class SavesImport {
 
     private(set) var isReading = false
     private(set) var found: Found?
+    /// What was waiting when the page was closed with Done.
+    @ObservationIgnored private var closed: (export: InstagramExport, at: Date)?
     private(set) var job: Job?
     private(set) var isRunning = false
     private(set) var isUndoing = false
@@ -109,31 +111,37 @@ final class SavesImport {
         guard !isReading, !arrived.isEmpty else { return }
         let files = arrived
         arrived = []
-        await open(files, in: context)
+        await open(files, in: context, areHandedOver: true)
     }
 
     /// Files chosen or opened by the person: the zip, or what's inside it.
-    func open(_ files: [URL], in context: ModelContext) async {
+    func open(_ files: [URL], in context: ModelContext, areHandedOver: Bool = false) async {
         guard !files.isEmpty, !isReading else { return Self.removeCopies(files) }
         isReading = true
         // One that was being read when the app was closed is still there.
         emptyOld(keeping: files + arrived)
-        var files = files
+        var files = files, areHandedOver = areHandedOver
         var result = await Task.detached(priority: .userInitiated) { [files] in Self.read(files) }.value
         // Handed over meanwhile. Posts and collections belong together, so they're all read again.
         while !arrived.isEmpty, isOn() {
             files += arrived
             arrived = []
+            areHandedOver = true
             result = await Task.detached(priority: .userInitiated) { [files] in Self.read(files) }.value
         }
         Self.removeCopies(files)
         isReading = false
         guard isOn() else { return drop() }
+        // With one that's still waiting to be brought in: posts and collections may come one at a time. One that was closed
+        // is only joined by what another app hands over soon after.
+        var earlier = found?.export
+        if earlier == nil, areHandedOver, let closed, now().timeIntervalSince(closed.at) < Self.keptFor { earlier = closed.export }
         switch result {
-        // With one that's still waiting to be brought in: posts and collections may come one at a time.
-        case .success(let export): show(found?.export.joined(export) ?? export, in: context)
+        case .success(let export): show(earlier?.joined(export) ?? export, in: context)
         case .failure(let failure):
-            guard var waiting = found?.export else { return problem = failure }
+            guard var waiting = earlier else { return problem = failure }
+            // It says what to do instead, which a count of files doesn't.
+            if failure == .tooLarge { problem = failure }
             // One with no saves in it was read all right.
             if failure != .noSaves { waiting.unreadFiles += files.count }
             show(waiting, in: context)
@@ -151,9 +159,17 @@ final class SavesImport {
         guard let library = try? context.saves() else { return }
         let known = Set(library.compactMap { PostIdentity.key(for: $0.sourceURL) })
         found = Found(export: export, here: known.intersection(export.saves.map(\.key)))
+        closed = nil
     }
 
-    func forgetFound() { found = nil }
+    /// Back: the file wasn't the one.
+    func forgetFound() { (found, closed) = (nil, nil) }
+
+    /// Done: the page starts over next time. Instagram's files may be shared here one at a time, so see `open`.
+    func closePage() {
+        if let found { closed = (found.export, now()) }
+        found = nil
+    }
 
     private nonisolated static func read(_ files: [URL]) -> Result<InstagramExport, InstagramExport.Problem> {
         let opened = files.filter { $0.startAccessingSecurityScopedResource() }

@@ -552,6 +552,50 @@ final class SavesImportTests: XCTestCase {
         XCTAssertNil(imports.problem)
     }
 
+    func testClosingWithDoneDropsWhatWasWaiting() async throws {
+        await imports.receive(try handedOver(postsFile), in: library.context)
+        imports.closePage()
+        XCTAssertNil(imports.found)
+        // Chosen on the page: the right file, after the wrong one was closed.
+        await imports.open([try handedOver(collectionsFile)], in: library.context)
+        XCTAssertEqual(imports.found?.export.saves.map(\.url.lastPathComponent), ["C2b"])
+    }
+
+    func testAFileHandedOverSoonAfterDoneStillJoins() async throws {
+        await imports.receive(try handedOver(postsFile), in: library.context)
+        imports.closePage()
+        let second = try handedOver(collectionsFile)
+        await imports.receive(second, in: library.context)
+        assertBothWereRead([second])
+    }
+
+    func testAFileHandedOverLongAfterDoneIsOnItsOwn() async throws {
+        var later: TimeInterval = 0
+        imports = SavesImport(saver: library.saver, file: file, now: { Date.now.addingTimeInterval(later) })
+        await imports.receive(try handedOver(postsFile), in: library.context)
+        imports.closePage()
+        later = 3600
+        await imports.receive(try handedOver(collectionsFile), in: library.context)
+        XCTAssertEqual(imports.found?.export.saves.count, 1)
+    }
+
+    func testBackLeavesNothingToJoin() async throws {
+        await imports.receive(try handedOver(postsFile), in: library.context)
+        imports.closePage()
+        await imports.receive(try handedOver(postsFile), in: library.context)
+        imports.forgetFound()
+        await imports.receive(try handedOver(collectionsFile), in: library.context)
+        XCTAssertEqual(imports.found?.export.saves.count, 1)
+    }
+
+    func testATooLargeSecondFileSaysWhatToDoAndTheResultStays() async throws {
+        await imports.receive(try handedOver(postsFile), in: library.context)
+        await imports.receive(try handedOver(String(repeating: " ", count: 61_000_000)), in: library.context)
+        XCTAssertEqual(imports.problem, .tooLarge)
+        XCTAssertEqual(imports.found?.export.saves.count, 1)
+        XCTAssertEqual(imports.found?.export.unreadFiles, 1)
+    }
+
     // MARK: Old copies and switching off
 
     /// As if the files that are there now had waited a while.

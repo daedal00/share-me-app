@@ -22,11 +22,17 @@ struct BringSavesView: View {
                 .background(Color.page)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }.fontWeight(.semibold)
+                        Button("Done") {
+                            imports.closePage()
+                            dismiss()
+                        }
+                        .fontWeight(.semibold)
                     }
                 }
                 .sheet(isPresented: $isNaming) { NameAFewView(onlyImported: true) }
         }
+        // With a file waiting, Done or Back says what becomes of it. A swipe wouldn't.
+        .interactiveDismissDisabled(imports.found != nil)
         .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.zip, .json, .html], allowsMultipleSelection: true) { result in
             guard let files = try? result.get() else { return }
             Task { await imports.open(files, in: context) }
