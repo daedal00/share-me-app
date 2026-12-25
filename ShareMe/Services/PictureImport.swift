@@ -16,6 +16,8 @@ final class PictureImport {
         var added: [UUID] = []
         var unreadYet: Set<UUID> = []
         var pause: AddingPause?
+        /// Reading screenshots can take long enough to look away, so what came of them waits to be seen.
+        var staysUntilClosed = false
 
         var isRunning: Bool { outcome.count < total }
         var progress: String { "Adding \(min(outcome.count + 1, total)) of \(total)…" }
@@ -62,13 +64,14 @@ final class PictureImport {
 
     static func pauseNow(isReading: Bool) -> AddingPause? {
         #if DEBUG
-        // For pictures of the screens: no simulator saves power.
-        if AppConfig.hasArgument("-picturesPaused"), isReading { return .savingPower }
+        // For pictures of the screens: no simulator runs low.
+        if AppConfig.hasArgument("-picturesPaused"), isReading { return .lowBattery }
         #endif
         let device = UIDevice.current, process = ProcessInfo.processInfo
         device.isBatteryMonitoringEnabled = true
         let room = try? URL.applicationSupportDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return AddingPause.now(isReading: isReading, isHot: [.serious, .critical].contains(process.thermalState), isSavingPower: process.isLowPowerModeEnabled,
+        let isOnScreen = UIApplication.shared.applicationState != .background
+        return AddingPause.now(isReading: isReading, isOnScreen: isOnScreen, isHot: [.serious, .critical].contains(process.thermalState), isSavingPower: process.isLowPowerModeEnabled,
                                isCharging: device.batteryState == .charging || device.batteryState == .full, battery: Double(device.batteryLevel),
                                freeBytes: room?.volumeAvailableCapacityForImportantUsage)
     }
@@ -84,14 +87,19 @@ final class PictureImport {
     /// Nil for the ones added to no collection.
     func status(of collection: ItemCollection?) -> Status? { statuses[collection?.id ?? Self.noCollection] }
 
-    /// Returns when these are done. A second batch waits for the first.
+    /// Returns when these are done. A second batch waits for the first, and is counted with it until all of both are read.
     /// `load` gets one picture at a time, because 30 photos at full size wouldn't fit in memory.
-    /// A paced batch, which may be hundreds, waits while the phone is hot, nearly full or saving power.
+    /// A paced batch, which may be hundreds, waits while the phone is hot, nearly full or low on power.
     func add<Source>(_ sources: [Source], to collection: ItemCollection?, with processor: InboxProcessor, in context: ModelContext, isPaced: Bool = false,
                      load: @escaping (Source) async -> Data?) async {
         guard !sources.isEmpty else { return }
         let id = collection?.id ?? Self.noCollection
-        if statuses[id]?.isRunning == true { statuses[id]?.total += sources.count } else { statuses[id] = Status(total: sources.count) }
+        if let status = statuses[id], status.isRunning || !status.unreadYet.isEmpty {
+            statuses[id]?.total += sources.count
+        } else {
+            statuses[id] = Status(total: sources.count)
+        }
+        if isPaced { statuses[id]?.staysUntilClosed = true }
         remember()
         let earlier = last
         let task = Task {

@@ -186,6 +186,9 @@ struct AddLinkSheet: View {
         #if DEBUG
         if AppConfig.hasArgument("-samplePhotos") {
             Button { addSeveral(SampleData.photos(for: .looks) + [SampleData.screenshotName], isPaced: true) { SampleData.photo($0) } } label: { label }
+        } else if AppConfig.hasArgument("-samplePicture") {
+            // Only one with words.
+            Button { addSeveral([SampleData.screenshotName], isPaced: true) { SampleData.photo($0) } } label: { label }
         } else {
             PhotosPicker(selection: $screenshots, maxSelectionCount: 300, matching: .screenshots) { label }
         }

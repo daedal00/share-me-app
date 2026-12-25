@@ -407,7 +407,7 @@ final class ShareMeUITests: XCTestCase {
             }
             add.tap()
             if paused {
-                XCTAssertTrue(text(containing: "Low Power Mode").waitForExistence(timeout: 30))
+                XCTAssertTrue(text(containing: "until your iPhone is charging").waitForExistence(timeout: 30))
                 XCTAssertFalse(app.buttons["nameThem"].exists, "no numbers until the words are read")
                 sleep(1)
                 XCTAssertTrue(app.buttons["closePictures"].exists, "it can be put away while it waits")
@@ -420,6 +420,20 @@ final class ShareMeUITests: XCTestCase {
         snapshot("screenshots-\(mode)-3-receipt")
         app.buttons["nameThem"].tap()
         XCTAssertTrue(app.navigationBars["1 of 4"].waitForExistence(timeout: 5))
+    }
+
+    /// Reading screenshots can take long enough to look away, so what came of it waits to be seen.
+    func testTheReceiptForScreenshotsStaysUntilClosed() {
+        launch("-sampleLinks", "-samplePicture", "-features", "instagramImport=off")
+        app.buttons["addButton"].tap()
+        let add = app.buttons["addScreenshots"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        let receipt = app.staticTexts["1 came in. It has words to search."]
+        XCTAssertTrue(receipt.waitForExistence(timeout: 60))
+        XCTAssertFalse(receipt.waitForNonExistence(timeout: 12))
+        app.buttons["closePictures"].tap()
+        XCTAssertTrue(receipt.waitForNonExistence(timeout: 5))
     }
 
     /// Closed in the middle: the next time, it says how many to choose again.

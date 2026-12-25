@@ -76,7 +76,7 @@ struct PicturesAdded: View {
 
     /// Once there's nothing left to do about them. Not from under someone who needs longer to get to it.
     private var leavesByItself: Bool {
-        onClose != nil && !isVoiceOverOn && !typeSize.isAccessibilitySize && status.outcome.isComplete
+        onClose != nil && !status.staysUntilClosed && !isVoiceOverOn && !typeSize.isAccessibilitySize && status.outcome.isComplete
     }
 
     private func said(_ message: String) -> some View {

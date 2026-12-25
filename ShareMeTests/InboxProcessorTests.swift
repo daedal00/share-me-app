@@ -429,6 +429,7 @@ final class InboxProcessorTests: XCTestCase {
         await adding.add(photos, to: nails, with: library.processor, in: library.context) { $0 }
         XCTAssertEqual(adding.status(of: nails)?.outcome, AddedPictures(added: 2, unopened: 1))
         XCTAssertEqual(adding.status(of: nails)?.isRunning, false)
+        for _ in 0..<500 where adding.status(of: nails)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
         // Chosen again, together with a new one.
         await adding.add([photos[0], photos[2], Sample.photo(width: 500, height: 500)], to: nails, with: library.processor, in: library.context) { $0 }
         XCTAssertEqual(adding.status(of: nails)?.outcome, AddedPictures(added: 1, repeated: 2))
@@ -573,6 +574,24 @@ final class InboxProcessorTests: XCTestCase {
         for item in try library.items() { await ImageStore.shared.remove(item.id) }
     }
 
+    func testASecondBatchChosenDuringTheReadingGetsOneReceiptWithTheFirst() async throws {
+        let library = try TestLibrary()
+        var finish: [CheckedContinuation<String?, Never>] = []
+        let adding = PictureImport(defaults: try emptyDefaults()) { _ in await withCheckedContinuation { finish.append($0) } }
+        await adding.add([Sample.photo(width: 680, height: 300)], to: nil, with: library.processor, in: library.context) { $0 }
+        for _ in 0..<200 where finish.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        await adding.add([Sample.photo(width: 580, height: 300)], to: nil, with: library.processor, in: library.context) { $0 }
+        XCTAssertEqual(adding.status(of: nil)?.outcome, AddedPictures(added: 2))
+        XCTAssertEqual(adding.status(of: nil)?.added.count, 2)
+        for _ in 0..<200 where finish.count < 2 { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(adding.status(of: nil)?.unreadYet.count, 2)
+        finish.forEach { $0.resume(returning: "") }
+        for _ in 0..<200 where adding.status(of: nil)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(adding.status(of: nil)?.unreadYet, [])
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
     func testPictureOnAFullPhoneComesBackToItsCollection() async throws {
         let library = try TestLibrary()
         let nails = ItemCollection(name: "Nails")
@@ -657,6 +676,7 @@ final class InboxProcessorTests: XCTestCase {
         await adding.add(photos, to: nil, with: library.processor, in: library.context) { $0 }
         XCTAssertEqual(adding.status(of: nil)?.outcome, AddedPictures(added: 2))
         XCTAssertEqual(Set(adding.status(of: nil)?.added ?? []), Set(try library.items().map(\.id)))
+        for _ in 0..<200 where adding.status(of: nil)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
         await adding.add(photos, to: nil, with: library.processor, in: library.context) { $0 }
         XCTAssertEqual(adding.status(of: nil)?.outcome, AddedPictures(repeated: 2))
         XCTAssertEqual(adding.status(of: nil)?.added, [], "only the ones just added")

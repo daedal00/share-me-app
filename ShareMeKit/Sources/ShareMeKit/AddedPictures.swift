@@ -70,12 +70,13 @@ public enum AddingPause: Equatable, Sendable {
     /// Nil to go on. `battery` is from 0 to 1, or less than 0 if unknown.
     ///
     /// Copying pictures in costs little, and only what's in is safe if the app is closed, so saving power doesn't hold
-    /// that up. Reading them does.
-    public static func now(isReading: Bool, isHot: Bool, isSavingPower: Bool, isCharging: Bool, battery: Double, freeBytes: Int64?) -> AddingPause? {
+    /// that up. Reading them does, but some leave Low Power Mode on all day, so it alone doesn't hold up someone who has
+    /// the app on the screen.
+    public static func now(isReading: Bool, isOnScreen: Bool, isHot: Bool, isSavingPower: Bool, isCharging: Bool, battery: Double, freeBytes: Int64?) -> AddingPause? {
         if let freeBytes, freeBytes < roomLeftAlone { return .lowStorage }
         if isHot { return .hot }
         guard isReading else { return nil }
-        if isSavingPower { return .savingPower }
+        if isSavingPower && !isOnScreen { return .savingPower }
         return !isCharging && battery >= 0 && battery < 0.2 ? .lowBattery : nil
     }
 

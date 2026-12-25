@@ -31,8 +31,8 @@ final class AddedPicturesTests: XCTestCase {
 
     func testALongBatchWaitsForABetterMoment() {
         func pause(reading: Bool = true, hot: Bool = false, saving: Bool = false, charging: Bool = false, battery: Double = 0.8,
-                   free: Int64? = 5_000_000_000) -> AddingPause? {
-            AddingPause.now(isReading: reading, isHot: hot, isSavingPower: saving, isCharging: charging, battery: battery, freeBytes: free)
+                   free: Int64? = 5_000_000_000, onScreen: Bool = false) -> AddingPause? {
+            AddingPause.now(isReading: reading, isOnScreen: onScreen, isHot: hot, isSavingPower: saving, isCharging: charging, battery: battery, freeBytes: free)
         }
         XCTAssertNil(pause())
         XCTAssertNil(pause(battery: -1, free: nil), "unknown, as in the simulator")
@@ -41,6 +41,10 @@ final class AddedPicturesTests: XCTestCase {
             XCTAssertEqual(pause(reading: reading, free: 100_000_000), .lowStorage)
         }
         XCTAssertEqual(pause(saving: true), .savingPower)
+        // Some leave Low Power Mode on all day, so it alone doesn't hold up someone who's waiting.
+        XCTAssertNil(pause(saving: true, onScreen: true))
+        XCTAssertEqual(pause(saving: true, battery: 0.1, onScreen: true), .lowBattery)
+        XCTAssertEqual(pause(hot: true, saving: true, onScreen: true), .hot)
         XCTAssertEqual(pause(battery: 0.1), .lowBattery)
         XCTAssertNil(pause(charging: true, battery: 0.1))
         // Copying them in costs little, and only what's in is safe if the app is closed.
