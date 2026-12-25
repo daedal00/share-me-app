@@ -40,6 +40,15 @@ final class WeakSearchTests: XCTestCase {
         }
     }
 
+    /// Neither spelling has a list of its own: they find what each other finds.
+    func testOmeletteIsFoundAsOmletteIs() {
+        let index = SearchIndex([document("Fluffy omelette"), document("Tortilla de patatas")])
+        let right = index.find("omelette", now: now, calendar: calendar), short = index.find("omlette", now: now, calendar: calendar)
+        XCTAssertEqual(right.ids.count, 1)
+        XCTAssertEqual(short.ids, right.ids)
+        XCTAssertEqual(index.find("spanish omelette", now: now, calendar: calendar).ids, index.find("spanish omlette", now: now, calendar: calendar).ids)
+    }
+
     func testADateInTheSearchPicksWhatWasSavedAroundThen() throws {
         func date(_ month: Int, _ day: Int) -> Date { calendar.date(from: DateComponents(year: 2025, month: month, day: day))! }
         XCTAssertNil(SearchIndex.savedAround("chrome nails", now: now, calendar: calendar))
