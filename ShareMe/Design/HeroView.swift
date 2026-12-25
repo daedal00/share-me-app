@@ -286,18 +286,18 @@ extension ToolbarContent {
 /// A word in the toolbar, on a capsule for the same reason.
 struct BarWord: View {
     let word: String
-    let look: HeroLook
+    let look: HeroLook?
 
     var body: some View {
         if #available(iOS 26.0, *) {
-            Text(word).foregroundStyle(BarIcon.ink(look))
+            Text(word).foregroundStyle(look.map(BarIcon.ink) ?? .ink)
         } else {
             Text(word)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(look.ink)
+                .foregroundStyle(look?.ink ?? .ink)
                 .padding(.horizontal, 18)
                 .frame(minHeight: 44)
-                .background(BarIcon.backing(look), in: .capsule)
+                .background(look.map(BarIcon.backing) ?? .panel, in: .capsule)
                 .contentShape(.capsule)
         }
     }
