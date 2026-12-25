@@ -251,19 +251,16 @@ struct LibraryView: View {
                 if filter == .all, deepReader.isWaitingForAnswer {
                     AIQuestionRow { showingAIQuestion = true }.padding(.horizontal, Metrics.margin).padding(.top, hasHero ? 22 : 0)
                 }
-                TodayRows(today: today, onCatchUp: { catchUp() })
                 if hasInterests, filter == .all {
                     CollectionShelf(collections: ownCollections, deleted: undoableDelete.pending?.id) { startingCollection = true }
-                        .padding(.top, hasHero || !today.isEmpty ? 26 : 4)
-                        .padding(.bottom, 14)
+                        .padding(.top, hasHero ? 26 : 4)
                 }
                 if sharing.isOn || !sharing.collections.isEmpty, filter == .all { SharedShelf().padding(.top, 12).padding(.bottom, 14) }
                 if !home.items.isEmpty {
                     FilterBar(selection: $filter, tabs: home.tabs)
-                        .padding(.top, today.isEmpty ? 0 : 14)
+                        .padding(.top, filter == .all && (hasHero || hasInterests) ? 14 : 0)
                         .id(Self.tabs)
-                    suggestionRow
-                    saves(home).padding(.top, 20)
+                    saves(home, today).padding(.top, 20)
                 }
             }
             // The last one got a name, and its tab is gone.
@@ -275,15 +272,19 @@ struct LibraryView: View {
         .refreshable { processor.drain(into: context) }
     }
 
-    /// Directly above the saves, and only there. Never with another question.
-    @ViewBuilder
-    private var suggestionRow: some View {
-        if hasInterests, filter == .all, !deepReader.isWaitingForAnswer, !savesImport.isRunning, let offer = suggester.offer(without: undoableDelete.pending?.id) {
-            let existing = ownCollections.first { offer.interest.isNamed($0.name) }
-            InterestSuggestionRow(offer: offer, existing: existing) { asked = AskedCollection(offer: offer, existing: existing) }
-                .padding(.horizontal, Metrics.margin)
-                .padding(.top, 4)
-        }
+    /// Never with another question.
+    private var suggestion: InterestSuggester.Offer? {
+        guard hasInterests, !deepReader.isWaitingForAnswer, !savesImport.isRunning else { return nil }
+        return suggester.offer(without: undoableDelete.pending?.id)
+    }
+
+    /// Below the first saves, so it doesn't push them down.
+    private func suggestionRow(_ offer: InterestSuggester.Offer) -> some View {
+        let existing = ownCollections.first { offer.interest.isNamed($0.name) }
+        return InterestSuggestionRow(offer: offer, existing: existing) { asked = AskedCollection(offer: offer, existing: existing) }
+            .overlay(alignment: .top) { Hairline() }
+            .padding(.horizontal, Metrics.margin)
+            .padding(.top, 36 - Metrics.rowGap)
     }
 
     /// Worked out again each time Home is left in peace after something may have changed.
@@ -302,7 +303,7 @@ struct LibraryView: View {
         await suggester.refresh(items, without: shared) { movement.isStillAtTop(since: shownAt) }
     }
 
-    private func saves(_ home: HomeContents) -> some View {
+    private func saves(_ home: HomeContents, _ today: Today) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let openCollection {
                 CollectionHeader(collection: openCollection) { filter = .all }.padding(.horizontal, Metrics.margin)
@@ -313,12 +314,12 @@ struct LibraryView: View {
                     .padding(.horizontal, Metrics.margin)
                     .accessibilityIdentifier("nameAFewUnnamed")
             }
-            rows(home)
+            rows(home, today)
         }
     }
 
     @ViewBuilder
-    private func rows(_ home: HomeContents) -> some View {
+    private func rows(_ home: HomeContents, _ today: Today) -> some View {
         let columns = LibraryRows.columns(for: typeSize, width), now = AppConfig.now
         let sections = keptSections.value(for: .init(home.items, in: filter, columns: columns, now: now)) {
             HomeContents.sections(home.items, in: filter, columns: columns, now: now)
@@ -327,8 +328,37 @@ struct LibraryView: View {
             ContentUnavailableView("Nothing Here Yet", systemImage: "rectangle.stack",
                                    description: openCollection == nil ? nil : Text("Touch and hold anything in your library, then choose Collections."))
                 .padding(.top, 40)
+        } else if filter == .all {
+            firstSavesAndTheRest(sections, columns: columns, today: today)
         } else {
-            LibraryRows(sections: sections, columns: columns, onNameAFew: { bringing = .importedNames }) { organizing = $0 }
+            libraryRows(sections, columns: columns)
+        }
+    }
+
+    private func libraryRows(_ sections: [LibraryLayout.Section<Item>], columns: Int) -> some View {
+        LibraryRows(sections: sections, columns: columns, onNameAFew: { bringing = .importedNames }) { organizing = $0 }
+    }
+
+    private func sectionRows(_ sections: [LibraryLayout.Section<Item>], columns: Int, continues: Bool = false, gap: CGFloat = 0) -> some View {
+        SectionRows(sections: sections, columns: columns, continues: continues, gap: gap, onNameAFew: { bringing = .importedNames }) { organizing = $0 }
+    }
+
+    /// The newest saves come first. The other ways back into the library wait below them. All of it is one lazy stack,
+    /// so the space above each part is what it needs less the space between rows.
+    private func firstSavesAndTheRest(_ sections: [LibraryLayout.Section<Item>], columns: Int, today: Today) -> some View {
+        let cut = LibraryLayout.cut(sections)
+        var today = today
+        today.leaveOut(Set(cut.first.flatMap(\.rows).flatMap(\.items).map(\.id)))
+        let offer = suggestion, isBroken = offer != nil || today.hasRows
+        let needsHeading = cut.isMidSection && isBroken
+        return LazyVStack(alignment: .leading, spacing: Metrics.rowGap) {
+            sectionRows(cut.first, columns: columns)
+            if let offer { suggestionRow(offer) }
+            if today.hasRows { TodayRows(today: today, followsSuggestion: offer != nil) { catchUp() } }
+            if needsHeading {
+                SectionTitle("More saves").padding(.horizontal, Metrics.margin).padding(.top, 36 - Metrics.rowGap).padding(.bottom, 12 - Metrics.rowGap)
+            }
+            sectionRows(cut.rest, columns: columns, continues: true, gap: isBroken && !needsHeading ? 36 - Metrics.rowGap : 0)
         }
     }
 

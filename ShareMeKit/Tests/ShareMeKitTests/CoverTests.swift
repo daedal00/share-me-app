@@ -243,6 +243,41 @@ final class LibraryLayoutTests: XCTestCase {
         XCTAssertEqual(alone.first?.rows.map(\.isLead), [true])
     }
 
+    func testTheStartOfALibraryIsCutFromTheRest() {
+        for columns in [1, 2] {
+            for leads in [true, false] {
+                for count in [0, 1, 3, 5, 16, 800] {
+                    let saves = Array(0..<count)
+                    // All of one day, so they're one long section.
+                    let all = LibraryLayout.sections(saves, columns: columns, now: now, calendar: calendar, date: { _ in now }, leads: { _ in leads })
+                    let cut = LibraryLayout.cut(all)
+                    let name = "\(count) saves, \(columns) columns, leads \(leads)"
+                    XCTAssertEqual((cut.first + cut.rest).flatMap(\.rows).flatMap(\.items), saves, name)
+                    let rows = all.first?.rows.count ?? 0
+                    XCTAssertEqual(cut.first.flatMap(\.rows).count, rows > 4 ? 3 : rows, name)
+                    XCTAssertEqual(cut.isMidSection, rows > 4, name)
+                    if cut.isMidSection {
+                        XCTAssertEqual(cut.first.first?.title, all.first?.title, name)
+                        XCTAssertNil(cut.rest.first?.title, name)
+                        XCTAssertLessThanOrEqual(cut.first.flatMap(\.rows).flatMap(\.items).count, 8, name)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The first date is kept whole when there's little of it, and the other dates follow as they are.
+    func testOnlyTheFirstDateIsCut() {
+        let all = sections([0, 0, 0, 0, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69])
+        let cut = LibraryLayout.cut(all)
+        XCTAssertEqual(cut.first.map(\.title), [all.first?.title])
+        XCTAssertEqual(cut.rest.map(\.title), all.dropFirst().map(\.title))
+        XCTAssertFalse(cut.isMidSection)
+        // One more row than the limit stays, so no row is left alone below what comes in between.
+        XCTAssertFalse(LibraryLayout.cut(sections([0, 0, 0, 0, 0, 0, 0, 0])).isMidSection)
+        XCTAssertTrue(LibraryLayout.cut(sections([0, 0, 0, 0, 0, 0, 0, 0, 0])).isMidSection)
+    }
+
     func testRowsKeepEverythingInOrder() {
         for count in 1...9 {
             for leads in [true, false] {

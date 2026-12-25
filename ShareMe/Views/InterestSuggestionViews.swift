@@ -1,7 +1,7 @@
 import SwiftUI
 import ShareMeKit
 
-/// The one quiet line above the saves. Nothing happens until it's opened and answered.
+/// The one quiet line below the first saves. Nothing happens until it's opened and answered.
 struct InterestSuggestionRow: View {
     let offer: InterestSuggester.Offer
     let existing: ItemCollection?
