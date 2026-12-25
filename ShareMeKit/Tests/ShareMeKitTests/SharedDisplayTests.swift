@@ -577,6 +577,30 @@ final class SharedOfferTests: XCTestCase {
         }
     }
 
+    /// A shop's marks written in code are taken out like any other.
+    func testAShopLinkWithItsMarksWrittenInCodeComesToAnEnd() throws {
+        let link = "https://shop.example/products/shoe?%5Fpos=1&%5Fsid=abcdef123&%5Fss=r", clean = "https://shop.example/products/shoe"
+        XCTAssertEqual(SharedOffer.message(name: "A", saves: [save("B", url: link)]), "A\n\nB\n" + clean)
+        var content = SharedContent(ParsedItem(category: .idea, title: "B", platform: .web))
+        content.url = URL(string: link)
+        XCTAssertEqual(content.limited().url?.absoluteString, clean)
+    }
+
+    func testMoreLinksThatBelongToOnePersonAreLeftOut() throws {
+        for link in ["https://www.booking.com/confirmation.en-gb.html?bn=1", "https://www.booking.com/mytrips.html?bn=1", "https://t.me/joinchat/QX7",
+                     "https://www.icloud.com/sharedalbum/#B0aQX7", "https://photos.app.goo.gl/QX7", "https://www.instagram.com/direct/t/123/",
+                     "https://www.amazon.com/hz/wishlist/ls/QX7", "https://zoom.us./j/99", "https://secure.booking.com./help", "https://www.instagram.com./direct/t/123/"] {
+            XCTAssertEqual(SharedOffer.message(name: "Trip", saves: [save("A", url: link)]), "Trip\n\nA (link left out)", link)
+            XCTAssertTrue(SharedOffer.isOwnLink(try XCTUnwrap(URL(string: link), link)), link)
+        }
+        for link in ["https://a.example/direct/sale", "https://icloud.com.example/sharedalbum/", "https://www.amazon.com/hz/mobile"] {
+            XCTAssertFalse(SharedOffer.isOwnLink(try XCTUnwrap(URL(string: link), link)), link)
+        }
+        // The dot goes, and the rest of the rules apply as they do without it.
+        XCTAssertEqual(SharedOffer.message(name: "A", saves: [save("B", url: "https://www.booking.com./hotel/pt/casa-azul.html?sid=CANARY")]),
+                       "A\n\nB\nhttps://www.booking.com/hotel/pt/casa-azul.html")
+    }
+
     /// A post goes by its own address, so nothing says who shared it.
     func testAPostIsSentByItsOwnAddress() throws {
         for (link, expected) in [

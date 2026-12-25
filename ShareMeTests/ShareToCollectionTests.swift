@@ -145,6 +145,40 @@ final class ShareToCollectionTests: XCTestCase {
         XCTAssertEqual(item.collections?.map(\.id), [home.id])
     }
 
+    /// The sheet's list can be out of date: what's true when the share arrives counts.
+    func testACollectionThatCantBeChosenAnyMoreTakesNothing() async throws {
+        let library = try TestLibrary()
+        let mine = try collection("Mine", in: library), sharedByMe = try collection("Trip", in: library), going = try collection("Old", in: library)
+        library.processor.sharedCollections = { [SharedDisplay(name: "Trip", style: CollectionStyle(.map, .been), people: [], posts: [], startedFrom: sharedByMe.id)] }
+        library.undoableDelete.delete(going, in: library.context)
+        for (note, id) in [("a", mine.id), ("b", sharedByMe.id), ("c", going.id)] {
+            try library.inbox.save(InboxEntry(input: ShareInput(text: note), collectionID: id))
+        }
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(try library.items().count, 3, "all kept")
+        XCTAssertEqual(try library.items().filter { $0.collections?.isEmpty == false }.map(\.rawText), ["a"])
+        library.undoableDelete.undo()
+    }
+
+    /// Right after the app opens, it isn't known yet which are shared.
+    func testAShareWithACollectionWaitsUntilTheSharedOnesAreKnown() async throws {
+        let library = try TestLibrary()
+        let mine = try collection("Mine", in: library)
+        library.processor.sharedCollections = { nil }
+        try library.inbox.save(InboxEntry(input: ShareInput(text: "a"), collectionID: mine.id))
+        try library.inbox.save(InboxEntry(input: ShareInput(text: "b")))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(try library.items().map(\.rawText), ["b"])
+        XCTAssertEqual(library.inbox.entries().map(\.input.text), ["a"])
+        library.processor.sharedCollections = { [] }
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(try XCTUnwrap(library.items().first { $0.rawText == "a" }).collections?.map(\.name), ["Mine"])
+        XCTAssertTrue(library.inbox.isEmpty)
+    }
+
     // MARK: The file
 
     private func offered(_ library: TestLibrary, shared: [SharedDisplay] = [], deleting: UUID? = nil) -> [String] {
