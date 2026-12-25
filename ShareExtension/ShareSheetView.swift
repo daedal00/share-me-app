@@ -8,6 +8,7 @@ struct ShareSheetView: View {
     @FocusState private var noteFocused: Bool
     @FocusState private var nameFocused: Bool
     @State private var screen = Viewport()
+    @State private var heroIsPast = false
     @State private var picture: SharedPicture?
     /// An address that didn't lead to a picture.
     @State private var failed: URL?
@@ -75,10 +76,11 @@ struct ShareSheetView: View {
     }
 
     private var sheet: some View {
-        let look = look
+        let look = look, barBottom = screen.topInset, barLook = heroIsPast ? nil : look
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HeroView(look: look, picture: look.isPicture ? picture?.image : nil, size: model.asksName ? .shareAsking : .share, topInset: screen.topInset) { words(look) }
+                    .onGeometryChange(for: Bool.self) { $0.frame(in: .named("sheet")).maxY <= barBottom } action: { heroIsPast = $0 }
                 if let item = model.preview {
                     details(item)
                         .padding(.bottom, 24)
@@ -88,6 +90,7 @@ struct ShareSheetView: View {
             }
         }
         .ignoresSafeArea(.container, edges: .top)
+        .coordinateSpace(.named("sheet"))
         .scrollDismissesKeyboard(.interactively)
         .floatingAtBottom {
             ActionBar {
@@ -96,12 +99,12 @@ struct ShareSheetView: View {
                     .disabled(model.phase == .reading)
             }
         }
-        .navigationBarTitleDisplayMode(.inline)
-        .modifier(ClearBar(scheme: look.scheme))
+        // Once the picture has scrolled away, the page's own color keeps "Don't Save" apart from what's under it.
+        .barOverHero(title: "", look: barLook)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 // Once it's stored, this removes it, and says so.
-                Button { model.cancel() } label: { BarWord(word: model.phase == .saved ? "Don’t Save" : "Cancel", look: look) }
+                Button { model.cancel() } label: { BarWord(word: model.phase == .saved ? "Don’t Save" : "Cancel", look: barLook) }
             }
         }
     }
@@ -163,7 +166,7 @@ struct ShareSheetView: View {
             if !model.collections.isEmpty { collectionChoices }
             VStack(alignment: .leading, spacing: 10) {
                 Text(several == nil ? "Note" : "Note for all").font(.headline).accessibilityAddTraits(.isHeader)
-                TextField("Note", text: $model.note, prompt: Text("Why did you save it?").foregroundStyle(Color.inkSecondary), axis: .vertical)
+                TextField("Note", text: $model.note, prompt: Text(typeSize.isAccessibilitySize ? "Why this?" : "Why did you save it?").foregroundStyle(Color.inkSecondary), axis: .vertical)
                     .lineLimit(1...4)
                     .focused($noteFocused)
                     .fieldStyle(isFocused: noteFocused)

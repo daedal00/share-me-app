@@ -146,6 +146,7 @@ struct CollectionCard: View {
     /// Set once the card is on the screen or next to it. A cover takes up to four pictures, or a map, and the row
     /// holds every collection.
     @State private var isNear = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationLink(value: Route.collection(collection, .page)) {
@@ -160,7 +161,7 @@ struct CollectionCard: View {
                     } action: { if $0 { isNear = true } }
                     .padding(.bottom, 8)
                 Text(collection.name).font(.callout.weight(.semibold)).foregroundStyle(Color.ink).lineLimit(2)
-                Text(facts).font(.subheadline).foregroundStyle(Color.inkSecondary).lineLimit(2)
+                Text(facts).font(.subheadline).foregroundStyle(Color.inkSecondary).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
             }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -1385,4 +1385,21 @@ final class InboxProcessorTests: XCTestCase {
         item.isHeld = false
         XCTAssertEqual(item.digest.glance.cover, .map(latitude: 38.25, longitude: -9.5))
     }
+
+    func testAWebSaveWithNothingElseToSayIsUnderTheSitesName() {
+        for category in [ItemCategory.recipe, .place, .product, .trip, .idea] {
+            let url = URL(string: "https://www.example.com/signup")
+            XCTAssertEqual(ParsedItem(category: category, title: "Party", platform: .web, sourceURL: url).subtitle, "example.com")
+            XCTAssertEqual(ParsedItem(category: category, title: "Party", platform: .web).subtitle, "")
+        }
+    }
+
+    func testAWebPageThatCantBeReadIsNotCalledAPost() {
+        let web = Item(platform: .web, title: "Sign up", status: .failed)
+        let post = Item(platform: .instagram, title: "Sign up", status: .failed)
+        XCTAssertEqual(web.readProblem, "Couldn’t reach this page. \(AppInfo.name) will try again.")
+        XCTAssertEqual(post.readProblem, "Couldn’t reach this post. \(AppInfo.name) will try again.")
+        web.readFailures = 99
+        XCTAssertEqual(web.readProblem, "Couldn’t read this page. To try once more, choose Read Again.")
+    }
 }

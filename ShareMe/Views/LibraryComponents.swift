@@ -50,7 +50,7 @@ struct ItemCard: View {
     }
 
     static func label(for item: Item) -> String {
-        "\(item.category.displayName): \(item.title). \(item.digest.subtitle)\(item.isDone ? ". \(item.category.doneLabel)" : "")"
+        ["\(item.category.displayName): \(item.title)", item.digest.subtitle, item.isDone ? item.category.doneLabel : ""].filter { !$0.isEmpty }.joined(separator: ". ")
     }
 }
 
