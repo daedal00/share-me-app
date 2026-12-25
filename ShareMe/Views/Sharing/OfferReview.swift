@@ -183,5 +183,7 @@ struct AddToSharedSheet: View {
         }
     }
 
-    static let staysHere = "Your notes, your own photos and screenshots, favorites, and when you saved, planned or did something."
+    static var staysHere: String {
+        "Your notes, your own photos and screenshots, favorites, and when you \(Features.isOn(.planning) ? "saved, planned or did" : "saved or did") something."
+    }
 }

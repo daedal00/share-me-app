@@ -28,6 +28,8 @@ public enum Feature: String, CaseIterable, Sendable {
         switch self {
         case .suggestions, .welcomeOffer, .sharedCollections: return false
         // The two that send notifications on their own: testers begin without them.
+        // These four wait for a later version. The first testers begin with finding.
+        case .picks, .planning, .catchUp, .groceries: return build == .development
         case .weeklyReminder, .dailyPick, .instagram, .instagramImport, .pro: return build == .development
         default: return true
         }

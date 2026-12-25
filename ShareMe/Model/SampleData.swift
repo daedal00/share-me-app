@@ -180,6 +180,13 @@ enum SampleData {
     }
 
     #if DEBUG
+    @MainActor
+    /// What someone planned before Plan It was switched off.
+    static func planARecipe(in context: ModelContext) {
+        let recipe = try? context.fetch(FetchDescriptor<Item>()).first { $0.title.hasPrefix("One-pan") }
+        recipe?.plannedFor = AppConfig.now.addingTimeInterval(86_400)
+    }
+
     // MARK: Collections
 
     /// Three collections with drawn pictures, one for each way to show them but the list (`-sampleCollections`).

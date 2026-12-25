@@ -2626,6 +2626,43 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["proRow"].exists)
     }
 
+    /// As the first testers get it, with a save that an earlier version had planned.
+    func testWithoutPicksCatchUpPlansAndGroceries() {
+        for (mode, extra) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("largest", Self.largestText)] {
+            app.launchArguments = ["-uiTesting", "-seedSampleData", "-sampleCollections", "-samplePlanned",
+                                   "-features", "picks=off,catchUp=off,planning=off,groceries=off"] + extra
+            app.launch()
+            XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+            sleep(1)
+            snapshot("home-\(mode)")
+            XCTAssertFalse(app.staticTexts["picksHeadline"].exists)
+            XCTAssertFalse(app.buttons["groceriesButton"].exists)
+            XCTAssertFalse(app.buttons["catchUp"].exists)
+            XCTAssertTrue(app.buttons["searchButton"].isHittable)
+            XCTAssertTrue(app.buttons["addButton"].isHittable)
+
+            let nails = button(beginning: "Collection: Nails")
+            reveal(nails)
+            nails.tap()
+            XCTAssertTrue(app.navigationBars["Nails"].waitForExistence(timeout: 5))
+            sleep(1)
+            snapshot("collection-\(mode)")
+            XCTAssertFalse(app.buttons["planItem"].exists)
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+
+            openCard("Recipe: One-pan")
+            sleep(1)
+            snapshot("recipe-\(mode)")
+            let plan = NSPredicate(format: "label CONTAINS[c] 'plan' OR label CONTAINS[c] 'grocer'")
+            for _ in 0..<4 {
+                XCTAssertFalse(app.buttons["planItem"].exists)
+                XCTAssertFalse(app.buttons["addToGroceries"].exists)
+                XCTAssertFalse(app.descendants(matching: .any).matching(plan).firstMatch.exists)
+                app.swipeUp()
+            }
+        }
+    }
+
     // MARK: Permission for AI
 
     private func addCaptionOnlyAICouldFollow() {

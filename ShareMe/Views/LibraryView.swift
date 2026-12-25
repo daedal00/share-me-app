@@ -439,7 +439,7 @@ struct LibraryView: View {
                     .padding(.bottom, 8)
                     .frame(maxWidth: 520)
             }
-            let toBuy = groceries.count { !$0.isChecked }
+            let toBuy = Features.isOn(.groceries) ? groceries.count { !$0.isChecked } : 0
             if !home.items.isEmpty || toBuy > 0 || (hasInterests && !collections.isEmpty) {
                 // For people who cook, or who have a list already.
                 let hasUse = !groceries.isEmpty || home.hasRecipes
@@ -462,6 +462,7 @@ struct LibraryView: View {
     }
 
     private func catchUp(startingWith named: [UUID] = []) {
+        guard Features.isOn(.catchUp) else { return }
         let ids = Rediscovery.catchUp(in: items.filter { $0.status != .pending }.candidates, startingWith: named, now: AppConfig.now,
                                       limit: Rediscovery.sitting)
         let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -530,7 +531,7 @@ struct LibraryView: View {
         closeSheets()
         path = [destination.action == .planIt ? .planning(item) : .item(item)]
         // Nil late at night, when it's a recipe to look at and no longer tonight's dinner.
-        if destination.action == .makeItTonight, !item.isDone, let date = PlanOption.tonight.date(now: AppConfig.now) {
+        if destination.action == .makeItTonight, Features.isOn(.planning), !item.isDone, let date = PlanOption.tonight.date(now: AppConfig.now) {
             Task { _ = await Reminders.plan(item, for: date) }
         }
     }
