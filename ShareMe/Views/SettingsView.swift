@@ -81,12 +81,7 @@ struct SettingsView: View {
                 if AppConfig.supportEmail != nil {
                     Section {
                         Button { telling = true } label: {
-                            HStack {
-                                Text("Tell Us").foregroundStyle(Color.ink)
-                                Spacer()
-                                Chevron()
-                            }
-                            .contentShape(.rect)
+                            Text("Tell Us").foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                         }
                         .accessibilityIdentifier("tellUsRow")
                     } footer: {
