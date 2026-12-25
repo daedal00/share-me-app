@@ -344,6 +344,17 @@ struct LibraryView: View {
                     path = [.item(item)]
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let status = imports.status(of: nil) {
+                PicturesAdded(status: status, onName: { bringing = .these($0) }, onClose: { imports.forget(nil) })
+                    .font(.subheadline)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.thickMaterial, in: .rect(cornerRadius: 26, style: .continuous))
+                    .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: 520)
             }
             let toBuy = groceries.count { !$0.isChecked }
             if !home.items.isEmpty || toBuy > 0 || (hasInterests && !collections.isEmpty) {
@@ -433,9 +444,11 @@ private struct AskedCollection: Identifiable {
 }
 
 /// Bringing in Instagram's file, and naming what has no name.
-private enum BringPage: String, Identifiable {
+private enum BringPage: Hashable, Identifiable {
     case saves, names, importedNames
-    var id: String { rawValue }
+    /// Names for just these.
+    case these(Set<UUID>)
+    var id: Self { self }
 }
 
 private struct LibrarySheets: ViewModifier {
@@ -467,7 +480,12 @@ private struct LibrarySheets: ViewModifier {
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .sheet(isPresented: $showingInstagram) { ConnectInstagramView() }
             .sheet(item: $bringing) { page in
-                if page == .saves { BringSavesView() } else { NameAFewView(onlyImported: page == .importedNames) }
+                switch page {
+                case .saves: BringSavesView()
+                case .names: NameAFewView()
+                case .importedNames: NameAFewView(onlyImported: true)
+                case .these(let ids): NameAFewView(only: ids)
+                }
             }
             .sheet(isPresented: $showingAIQuestion) {
                 if let reader = deepReader.reader { AIQuestionView(reader: reader) { processor.readWaiting(in: context) } }

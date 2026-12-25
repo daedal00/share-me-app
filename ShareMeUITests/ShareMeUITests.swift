@@ -297,9 +297,125 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["3 of 8"].waitForExistence(timeout: 5))
     }
 
+    // MARK: Several pictures, and naming them
+
+    /// "+" takes several pictures at once, as a collection does.
+    func testSeveralPicturesFromPlus() {
+        addSeveralPicturesFromPlus()
+        XCTAssertTrue(app.staticTexts["4 pictures added"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.textFields["addLinkField"].exists)
+        app.buttons["closePictures"].tap()
+        XCTAssertTrue(app.staticTexts["4 pictures added"].waitForNonExistence(timeout: 5))
+    }
+
+    /// "Name Them" goes through just these, and then only those still without a name.
+    func testNamingThePicturesJustAdded() {
+        addSeveralPicturesFromPlus()
+        let name = app.buttons["nameThem"]
+        XCTAssertTrue(name.waitForExistence(timeout: 30))
+        name.tap()
+        XCTAssertTrue(app.navigationBars["1 of 4"].waitForExistence(timeout: 5))
+        let field = app.textFields["nameField"]
+        field.tap()
+        field.typeText("Zebra nails\n")
+        app.navigationBars["2 of 4"].buttons["Done"].tap()
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        XCTAssertTrue(app.navigationBars["1 of 3"].waitForExistence(timeout: 5))
+    }
+
+    private func addSeveralPicturesFromPlus() {
+        // Thirty links without a name are there already, and aren't among "these".
+        launch("-sampleLinks", "-samplePhotos", "-features", "instagramImport=off")
+        app.buttons["addButton"].tap()
+        let choose = app.buttons["choosePicture"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 5))
+        choose.tap()
+    }
+
+    func testDesignSeveralPicturesLight() { photographSeveralPictures("light") }
+    func testDesignSeveralPicturesDark() { photographSeveralPictures("dark", "-forceDarkMode") }
+    func testDesignSeveralPicturesLargestText() { photographSeveralPictures("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    private func photographSeveralPictures(_ mode: String, _ arguments: String...) {
+        let start = ["-uiTesting", "-sampleLinks", "-samplePhotos", "-features", "instagramImport=off"] + arguments
+        app.launchArguments = start
+        app.launch()
+        app.buttons["addButton"].tap()
+        let picture = app.buttons["choosePicture"]
+        XCTAssertTrue(picture.waitForExistence(timeout: 5))
+        picture.tap()
+        let name = app.buttons["nameThem"]
+        XCTAssertTrue(name.waitForExistence(timeout: 30))
+        sleep(1)
+        snapshot("many-\(mode)-1-home")
+        name.tap()
+        XCTAssertTrue(app.textFields["nameField"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("many-\(mode)-2-name-picture")
+        app.navigationBars.buttons["Done"].tap()
+
+        app.terminate()
+        app.launch()
+        let tab = button(beginning: "No name yet")
+        reveal(tab)
+        tab.tap()
+        let few = app.buttons["nameAFewUnnamed"]
+        reveal(few)
+        few.tap()
+        let play = app.buttons["showPost"]
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("many-\(mode)-3-name-link")
+        play.tap()
+        XCTAssertTrue(app.buttons["hidePost"].waitForExistence(timeout: 5))
+        sleep(2)
+        snapshot("many-\(mode)-4-playing")
+
+        app.terminate()
+        app.launchArguments = ["-uiTesting", "-sampleCollections", "-samplePhotos"] + arguments
+        app.launch()
+        let looks = button(beginning: "Nail")
+        reveal(looks)
+        looks.tap()
+        choose(app.buttons["From Your Photos"], from: app.buttons["addToCollection"])
+        XCTAssertTrue(app.buttons["nameThem"].waitForExistence(timeout: 30))
+        sleep(1)
+        snapshot("many-\(mode)-5-collection")
+    }
+
+    func testNameAFewPlaysThePost() {
+        openNaming()
+        let play = app.buttons["showPost"]
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        XCTAssertEqual(play.label, "Watch")
+        play.tap()
+        let hide = app.buttons["hidePost"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["openToName"].exists, "the player has its own way out")
+        hide.tap()
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        // The next one isn't already playing.
+        play.tap()
+        app.buttons["nextToName"].tap()
+        XCTAssertTrue(app.navigationBars["2 of 8"].waitForExistence(timeout: 5))
+        XCTAssertFalse(hide.exists)
+    }
+
+    func testAnotherCollectionKeepsWhatWasTyped() {
+        openNaming("-filedLinks")
+        app.textFields["nameField"].typeText("Zebra nails")
+        let trips = app.buttons["Trips"]
+        choose(trips, from: app.buttons["nameCollection"])
+        XCTAssertTrue(app.navigationBars["1 of 1"].waitForExistence(timeout: 5))
+        app.navigationBars["1 of 1"].buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["No name yet, 29"].waitForExistence(timeout: 5))
+    }
+
     /// The first of the saves without a name, with the field ready to type in.
-    private func openNaming() {
-        launch("-sampleLinks", "-features", "instagramImport=off")
+    private func openNaming(_ more: String...) {
+        app.launchArguments = ["-uiTesting", "-sampleLinks", "-features", "instagramImport=off"] + more
+        app.launch()
         let tab = button(beginning: "No name yet")
         reveal(tab)
         tab.tap()

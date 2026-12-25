@@ -245,7 +245,17 @@ final class InboxProcessor {
 
     /// Whether this picture was added to the collection before. One that's being deleted may be wanted again.
     func isKept(_ picture: Data, in collection: ItemCollection) async -> Bool {
-        let ids = (collection.items ?? []).filter { $0.hasOwnPicture && $0.id != UndoableDelete.pendingID }.map(\.id)
+        await isKept(picture, among: collection.items ?? [])
+    }
+
+    /// The same, anywhere in the library.
+    func isKept(_ picture: Data, in context: ModelContext) async -> Bool {
+        let own = Item.ownPicture
+        return await isKept(picture, among: (try? context.saves(FetchDescriptor<Item>(predicate: #Predicate { $0.imageURLString == own }))) ?? [])
+    }
+
+    private func isKept(_ picture: Data, among items: [Item]) async -> Bool {
+        let ids = items.filter { $0.hasOwnPicture && $0.id != UndoableDelete.pendingID }.map(\.id)
         let pictures = pictures
         return await Task.detached { pictures.isKept(picture, among: ids) }.value
     }

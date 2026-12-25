@@ -544,6 +544,81 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(try library.items().count, 0)
     }
 
+    /// From "+" on Home there's no collection, so what was added before is looked for in the whole library.
+    func testSeveralPicturesWithNoCollection() async throws {
+        let library = try TestLibrary()
+        let adding = PictureImport(defaults: try emptyDefaults()) { _ in "" }
+        let photos = [Sample.photo(width: 610, height: 400), Sample.photo(width: 400, height: 610)]
+        await adding.add(photos, to: nil, with: library.processor, in: library.context) { $0 }
+        XCTAssertEqual(adding.status(of: nil)?.outcome, AddedPictures(added: 2))
+        XCTAssertEqual(Set(adding.status(of: nil)?.added ?? []), Set(try library.items().map(\.id)))
+        await adding.add(photos, to: nil, with: library.processor, in: library.context) { $0 }
+        XCTAssertEqual(adding.status(of: nil)?.outcome, AddedPictures(repeated: 2))
+        XCTAssertEqual(adding.status(of: nil)?.added, [], "only the ones just added")
+        adding.forget(nil)
+        XCTAssertNil(adding.status(of: nil))
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
+    /// Naming is offered only once the words are read, which can give a picture its name.
+    func testPicturesAreUnreadUntilTheirWordsAreIn() async throws {
+        let library = try TestLibrary()
+        var finish: CheckedContinuation<String?, Never>?
+        let adding = PictureImport(defaults: try emptyDefaults()) { _ in await withCheckedContinuation { finish = $0 } }
+        await adding.add([Sample.photo(width: 620, height: 400)], to: nil, with: library.processor, in: library.context) { $0 }
+        let item = try library.onlyItem()
+        for _ in 0..<200 where finish == nil { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(adding.status(of: nil)?.unreadYet, [item.id])
+        finish?.resume(returning: "Almond milk, two cups")
+        for _ in 0..<200 where adding.status(of: nil)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(adding.status(of: nil)?.unreadYet, [])
+        await library.settle()
+        XCTAssertFalse(item.needsName)
+        XCTAssertEqual(NameAFewView.waiting(in: library.context, only: [item.id]).map(\.id), [])
+        await ImageStore.shared.remove(item.id)
+    }
+
+    /// Thirty photos of 12 megapixels would take 1.4 GB if they were all open at once.
+    func testThirtyLargePicturesAreNotAllHeldAtOnce() async throws {
+        let library = try TestLibrary()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let files = try (0..<30).map { number in
+            let file = folder.appendingPathComponent("\(number).jpg")
+            try autoreleasepool { try Sample.photo(width: 4000, height: 3000 - number * 20).write(to: file) }
+            return file
+        }
+        var peak: UInt64 = 0
+        let adding = PictureImport(defaults: try emptyDefaults()) { _ in
+            peak = max(peak, Self.footprint())
+            return ""
+        }
+        let start = Self.footprint()
+        await adding.add(files, to: nil, with: library.processor, in: library.context) { file in
+            peak = max(peak, Self.footprint())
+            return try? Data(contentsOf: file)
+        }
+        peak = max(peak, Self.footprint())
+        XCTAssertEqual(adding.status(of: nil)?.outcome, AddedPictures(added: 30))
+        let grown = Int(peak > start ? peak - start : 0) / 1_000_000
+        print("30 large pictures: memory grew by at most \(grown) MB")
+        XCTAssertLessThan(grown, 250)
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
+    /// What the app takes of the phone's memory now, as iOS counts it.
+    private static func footprint() -> UInt64 {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        return result == KERN_SUCCESS ? info.phys_footprint : 0
+    }
+
     func testWantListIsAPictureOfWhatIsMissing() async throws {
         let library = try TestLibrary()
         let cards = ItemCollection(name: "Photocards", style: CollectionStyle(.haveWant, .have))
