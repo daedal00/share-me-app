@@ -229,6 +229,15 @@ actor ImageStore {
         return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
+    /// The same for whoever needs the words now, also if they were read before. Nil if reading gave up: then it's worth
+    /// asking again.
+    func words(of id: UUID) async -> PictureWords? {
+        unreadable.remove(id)
+        let read = await readWords(of: id)
+        if let stored = words(for: [id])[id] { return stored }
+        return read?.text.isEmpty == false ? read : nil
+    }
+
     private func readNow(_ id: UUID) async -> PictureWords? {
         // All of it at once: the phone may be locked while it's being looked at. If it's locked already there's nothing to
         // read, and as nothing is written either, it's still to be done the next time.

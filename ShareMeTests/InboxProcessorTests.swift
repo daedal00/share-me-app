@@ -544,6 +544,23 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(try library.items().count, 0)
     }
 
+    /// Reading is what takes longest, so an added picture is looked at once: by the one adding it.
+    func testAnAddedPictureIsNotReadASecondTime() async throws {
+        let library = try TestLibrary()
+        // What's still in line from before is done first.
+        await ImageStore.shared.readWords(of: UUID())
+        let before = LibraryWork.soFar.picturesLookedAt
+        let adding = PictureImport(defaults: try emptyDefaults()) { _ in "Almond, milky pink" }
+        await adding.add([Sample.photo(width: 630, height: 400)], to: nil, with: library.processor, in: library.context) { $0 }
+        await library.settle()
+        try? await Task.sleep(for: .milliseconds(500))
+        await ImageStore.shared.readWords(of: UUID())
+        XCTAssertEqual(LibraryWork.soFar.picturesLookedAt - before, 0)
+        let item = try library.onlyItem()
+        XCTAssertTrue(item.rawText.contains("Almond, milky pink"))
+        await ImageStore.shared.remove(item.id)
+    }
+
     /// From "+" on Home there's no collection, so what was added before is looked for in the whole library.
     func testSeveralPicturesWithNoCollection() async throws {
         let library = try TestLibrary()

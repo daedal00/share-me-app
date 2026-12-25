@@ -19,6 +19,9 @@ final class InboxProcessor {
     private let attempts: ReadAttempts
     /// Shares that are in the library but may not be on disk yet, so a second try doesn't import them twice.
     private var unsaved: [UUID: InboxEntry] = [:]
+    /// Added pictures whose words are read by whoever added them, so they aren't read here as well. Any that's missed
+    /// is read the next time the app is opened, like any unread picture.
+    @ObservationIgnored private var readByCaller = Set<UUID>()
     /// Items that would have been sent to be read by AI, had the person been asked.
     private var waiting = Set<UUID>()
     /// Takes a shared text that's an invite. It's a key, so it isn't kept as a save unless more came with it.
@@ -239,8 +242,10 @@ final class InboxProcessor {
     }
 
     /// Adds one of several pictures, as a save of its own. Nil if it couldn't be stored: then it isn't here at all.
-    func add(_ picture: Data, to collection: ItemCollection?, into context: ModelContext) -> Item? {
-        add(InboxEntry(input: ShareInput(), collectionID: collection?.id, hasPicture: true), picture: picture, to: collection, into: context)
+    /// With `wordsReadByCaller`, the picture isn't read here.
+    func add(_ picture: Data, to collection: ItemCollection?, into context: ModelContext, wordsReadByCaller: Bool = false) -> Item? {
+        add(InboxEntry(input: ShareInput(), collectionID: collection?.id, hasPicture: true), picture: picture, to: collection, into: context,
+            wordsReadByCaller: wordsReadByCaller)
     }
 
     /// Whether this picture was added to the collection before. One that's being deleted may be wanted again.
@@ -260,7 +265,8 @@ final class InboxProcessor {
         return await Task.detached { pictures.isKept(picture, among: ids) }.value
     }
 
-    private func add(_ entry: InboxEntry, picture: Data?, to collection: ItemCollection?, into context: ModelContext) -> Item? {
+    private func add(_ entry: InboxEntry, picture: Data?, to collection: ItemCollection?, into context: ModelContext,
+                     wordsReadByCaller: Bool = false) -> Item? {
         let picture = entry.hasPicture ? picture : nil
         if let picture {
             do { try pictures.keep(picture, for: entry.id) } catch { return nil }
@@ -281,6 +287,7 @@ final class InboxProcessor {
                 return nil
             }
         }
+        if wordsReadByCaller { readByCaller.insert(item.id) }
         process(item, in: context)
         return item
     }
@@ -515,7 +522,7 @@ final class InboxProcessor {
             let picture = item.imageURL
             Task {
                 await ImageStore.shared.fetch(id, from: picture)
-                if let words = await ImageStore.shared.readWords(of: id) { use(words, from: item, in: context) }
+                if !readByCaller.contains(id), let words = await ImageStore.shared.readWords(of: id) { use(words, from: item, in: context) }
             }
             if !isHeld, item.category == .place { await Self.resolveCoordinates(for: item, locate: locate) }
             saver.save(context)

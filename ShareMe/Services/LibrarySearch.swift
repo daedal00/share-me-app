@@ -167,6 +167,7 @@ enum PictureReader {
     /// which can happen the first time the system loads it. Then it's worth another try later.
     static func read(_ image: CGImage, limit: TimeInterval = 30) async -> (words: PictureWords, isComplete: Bool) {
         guard stalls.mayTry else { return (PictureWords(), false) }
+        LibraryWork.count(\.picturesLookedAt)
         let things = VNClassifyImageRequest(), text = VNRecognizeTextRequest()
         text.recognitionLevel = .accurate
         text.automaticallyDetectsLanguage = true

@@ -21,7 +21,7 @@ final class PictureImport {
     }
 
     private enum Result {
-        case added(Item, Data), repeated, unopened, unstored
+        case added(Item), repeated, unopened, unstored
 
         var isFailure: Bool {
             switch self {
@@ -39,14 +39,14 @@ final class PictureImport {
     private var statuses: [UUID: Status] = [:]
     @ObservationIgnored private var last: Task<Void, Never>?
     /// Added pictures whose reading gave up, to be tried again.
-    @ObservationIgnored private var unread: [(item: Item, picture: Data)] = []
-    @ObservationIgnored private let read: (Data) async -> String?
+    @ObservationIgnored private var unread: [Item] = []
+    @ObservationIgnored private let read: (UUID) async -> String?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let lock: PhoneLock
     private static let key = "unfinishedPictures"
 
     init(defaults: UserDefaults = AppConfig.perInstall, lock: PhoneLock = PhoneLock(),
-         read: @escaping (Data) async -> String? = { await ScreenshotReader.reading(in: $0) }) {
+         read: @escaping (UUID) async -> String? = { await ImageStore.shared.words(of: $0)?.text }) {
         self.read = read
         self.defaults = defaults
         self.lock = lock
@@ -77,7 +77,7 @@ final class PictureImport {
     private func run<Source>(_ sources: [Source], to collection: ItemCollection?, id: UUID, with processor: InboxProcessor, in context: ModelContext,
                              load: (Source) async -> Data?) async {
         let time = BackgroundTime("Adding pictures")
-        var new: [(item: Item, picture: Data)] = []
+        var new: [Item] = []
         // If the collection was deleted in the meantime, they're still pictures someone chose to keep.
         func home() -> ItemCollection? { collection.flatMap { $0.isDeleted || $0.modelContext == nil ? nil : $0 } }
         for source in sources {
@@ -98,19 +98,19 @@ final class PictureImport {
                 }
                 if isRepeat {
                     result = .repeated
-                } else if let item = processor.add(small, to: home(), into: context) {
-                    result = .added(item, small)
+                } else if let item = processor.add(small, to: home(), into: context, wordsReadByCaller: true) {
+                    result = .added(item)
                 } else {
                     result = .unstored
                 }
                 // Locked halfway: that's no fault of the picture, so it gets another try.
             } while result.isFailure && lock.isLocked()
             switch result {
-            case .added(let item, let small):
+            case .added(let item):
                 statuses[id]?.outcome.added += 1
                 statuses[id]?.added.append(item.id)
                 statuses[id]?.unreadYet.insert(item.id)
-                new.append((item, small))
+                new.append(item)
             case .repeated: statuses[id]?.outcome.repeated += 1
             case .unopened: statuses[id]?.outcome.unopened += 1
             case .unstored: statuses[id]?.outcome.unstored += 1
@@ -131,15 +131,13 @@ final class PictureImport {
         await readText(of: again, with: processor, in: context)
     }
 
-    private func readText(of pictures: [(item: Item, picture: Data)], with processor: InboxProcessor, in context: ModelContext,
-                          after: (UUID) -> Void = { _ in }) async {
-        for (item, picture) in pictures {
+    private func readText(of items: [Item], with processor: InboxProcessor, in context: ModelContext, after: (UUID) -> Void = { _ in }) async {
+        for item in items {
             let id = item.id
             defer { after(id) }
-            let text = await read(picture)
-            // Its words may be there already, from being read for search.
-            guard !item.isDeleted, item.modelContext != nil, item.rawText.isEmpty else { continue }
-            if let text { processor.addPictureText(text, to: item, in: context) } else { unread.append((item, picture)) }
+            let text = await read(id)
+            guard !item.isDeleted, item.modelContext != nil else { continue }
+            if let text { processor.use(PictureWords(text: text), from: item, in: context) } else { unread.append(item) }
         }
     }
 
