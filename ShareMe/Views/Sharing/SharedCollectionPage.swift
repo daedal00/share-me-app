@@ -81,7 +81,7 @@ struct SharedCollectionPage: View {
                 switch sheet {
                 case .people: PeopleSheet(id: id) { wantsToLeave = true }
                 case .invite: InviteSheet(id: id)
-                case .saves: SavePicker(inside: inside(shared), library: library, footnote: "Your notes and photos stay with you.", next: "Continue") { chosen = SharedCopies.saves($0) }
+                case .saves: SavePicker(inside: SharedCopies.inside(shared, of: library), library: library, footnote: "Your notes and photos stay with you.", next: "Continue") { chosen = SharedCopies.saves($0) }
                 case .map: StopsMapSheet(name: shared.name, stops: stops)
                 }
             }
@@ -328,12 +328,6 @@ struct SharedCollectionPage: View {
     private func show(_ view: CollectionView, _ shared: SharedDisplay) {
         guard view != shared.style.view else { return }
         change { try await $0.show(id, as: .showing(view, name: shared.name)) }
-    }
-
-    /// Those that are here already, from this library or the same post from someone else.
-    private func inside(_ shared: SharedDisplay) -> Set<UUID> {
-        let posts = Set(shared.posts.compactMap { PostIdentity.key(for: $0.content.url) }), sources = Set(shared.posts.compactMap(\.source))
-        return Set(library.filter { item in sources.contains(item.id) || PostIdentity.key(for: item.sourceURL).map(posts.contains) == true }.map(\.id))
     }
 
     private func room(_ shared: SharedDisplay) -> Int { SharedOffer.most - shared.posts.reduce(0) { $0 + $1.ids.count } }

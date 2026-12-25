@@ -8,6 +8,7 @@ struct SearchView: View {
     @Environment(\.horizontalSizeClass) private var width
     @Environment(UndoableDelete.self) private var undoableDelete
     @Environment(PictureImport.self) private var imports
+    @Environment(Sharing.self) private var sharing
     let items: [Item]
     /// Where the search began. What's in it comes first.
     var collection: ItemCollection?
@@ -17,6 +18,8 @@ struct SearchView: View {
     @State private var organizing: Item?
     /// The ones without a name, while they're being looked through.
     @State private var looking: Looking?
+    /// The kept search whose save is being picked.
+    @State private var sought: Sought?
 
     private var query: String { text.trimmingCharacters(in: .whitespaces) }
 
@@ -68,13 +71,20 @@ struct SearchView: View {
                            columns: columns) { organizing = $0 }
     }
 
+    /// Over results that aren't surely it. A price nothing fits is said first, so what's shown isn't taken to fit.
     @ViewBuilder
-    private func found(_ results: [Item], isWeak: Bool, unnamed: [Item]) -> some View {
+    private func closestHeading(miss: String?) -> some View {
+        if let miss { Text("Nothing \(miss)").foregroundStyle(Color.inkSecondary).padding(.horizontal, Metrics.margin) }
+        heading("Closest matches")
+    }
+
+    @ViewBuilder
+    private func found(_ results: [Item], isWeak: Bool, miss: String?, unnamed: [Item], keeping: String?) -> some View {
         // Most right answers are here too, so it's a heading and not a warning.
-        let closest = isWeak && !results.isEmpty
+        let closest = (isWeak || miss != nil) && !results.isEmpty
         if let collection {
             let inside = results.filter(isInside), elsewhere = results.filter { !isInside($0) }
-            if closest { heading("Closest matches") }
+            if closest { closestHeading(miss: miss) }
             heading("In \(collection.name)")
             if inside.isEmpty {
                 Text(query.isEmpty ? "Nothing here yet" : "Nothing here for “\(query)”").foregroundStyle(Color.inkSecondary).padding(.horizontal, Metrics.margin)
@@ -87,8 +97,12 @@ struct SearchView: View {
             }
             // Under all of it, so it stands between nothing that was found.
             if !unnamed.isEmpty { offer(unnamed).padding(.top, 16) }
+            if let keeping { KeepLooking(words: keeping).padding(.top, 16) }
         } else {
-            if query.isEmpty { question }
+            if query.isEmpty {
+                question
+                StillLookingList { sought = Sought(id: $0) }
+            }
             if !named.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(named) { collection in
@@ -99,8 +113,9 @@ struct SearchView: View {
                 }
                 .padding(.horizontal, Metrics.margin)
             }
-            if closest { heading("Closest matches") }
+            if closest { closestHeading(miss: miss) }
             rows(results.prefix(first))
+            if let keeping { KeepLooking(words: keeping).padding(.vertical, 8) }
             if !unnamed.isEmpty { offer(unnamed).padding(.vertical, 8) }
             rows(results.dropFirst(first), isRest: true)
         }
@@ -121,13 +136,14 @@ struct SearchView: View {
 
     /// With the largest text the keyboard leaves room for little: no seal, and the way back before the advice.
     @ViewBuilder
-    private func nothing(_ unnamed: [Item]) -> some View {
+    private func nothing(_ unnamed: [Item], keeping: String?) -> some View {
         let isLarge = typeSize.isAccessibilitySize
         VStack(spacing: 6) {
             // Still, because this comes and goes while someone types.
             if !isLarge { OlmiSeal(pose: .looking, width: 128).padding(.bottom, 14) }
             Text(stillReading == nil ? "No Results for “\(query)”" : "Nothing yet for “\(query)”").font(.display(.title2)).foregroundStyle(Color.ink)
             if isLarge, !unnamed.isEmpty { offer(unnamed).padding(.vertical, 8) }
+            if isLarge, let keeping { KeepLooking(words: keeping).padding(.vertical, 8).multilineTextAlignment(.leading) }
             Text(stillReading.map { "\($0) This page looks again by itself." } ?? "Check the spelling, or try another word.").foregroundStyle(Color.inkSecondary)
         }
         .multilineTextAlignment(.center)
@@ -137,6 +153,7 @@ struct SearchView: View {
         .padding(.top, isLarge ? 8 : 36)
         // Larger than this and the button is under the keyboard.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        if !isLarge, let keeping { KeepLooking(words: keeping).padding(.top, 28) }
         if !isLarge, !unnamed.isEmpty { offer(unnamed).padding(.top, 28) }
     }
 
@@ -146,12 +163,17 @@ struct SearchView: View {
         let (results, isWeak) = search
         // With nothing found and pictures still being read, most of those without a name are only waiting.
         let unnamed = isWeak && !(results.isEmpty && stillReading != nil) ? LibrarySearch.shared.unnamed(in: items, around: query) : []
+        let miss = results.isEmpty ? nil : LibrarySearch.shared.priceNothingFits(query, in: results)
+        let missed = results.isEmpty ? named.isEmpty : isWeak || miss != nil
+        // Not while there are pictures to read: it may be in one of them. A date or a price may not fit what's found later.
+        let keepable = missed && stillReading == nil ? SearchIndex.wordsToKeep(query) : ""
+        let keeping = keepable.isEmpty ? nil : keepable
         ScrollView {
             if results.isEmpty, !query.isEmpty, named.isEmpty {
-                nothing(unnamed)
+                nothing(unnamed, keeping: keeping)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    found(results, isWeak: isWeak, unnamed: unnamed)
+                    found(results, isWeak: isWeak, miss: miss, unnamed: unnamed, keeping: keeping)
                     if !query.isEmpty, let stillReading {
                         Text(stillReading).font(.footnote).foregroundStyle(Color.inkSecondary).padding(.horizontal, Metrics.margin)
                     }
@@ -161,6 +183,7 @@ struct SearchView: View {
             }
         }
         .scrollDismissesKeyboard(.immediately)
+        .onAppear { StillLooking.shared.read() }
         .onChange(of: query) { if !query.isEmpty { AppConfig.introStep = IntroStep.after(AppConfig.introStep, .searched) } }
         .safeAreaInset(edge: .bottom) {
             if let text = undoableDelete.text {
@@ -174,9 +197,20 @@ struct SearchView: View {
         .searchable(text: $text, isPresented: $isActive, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(collection.map { "Search \($0.name)" } ?? "Names, places, notes, any word"))
         .sheet(item: $organizing) { CollectionPicker(item: $0) }
         .sheet(item: $looking) { NameAFewView(only: $0.ids) }
+        .sheet(item: $sought) { sought in
+            SavePicker(inside: [], library: items, footnote: "Tap the one you found.", picksOne: true) { picked in
+                guard let item = picked.first, let context = item.modelContext else { return }
+                let undo = StillLooking.shared.found(sought.id, as: item, isShared: !sharing.isKnown || SharedCopies.isShared(item, in: sharing.collections))
+                undoableDelete.offer("“\(sought.id)” now finds it", in: context, undo: undo)
+            }
+        }
         // Again when one gets a name or is read, so the same search finds it at once.
-        .task(id: [organizing?.id as AnyHashable] + LibrarySearch.changes(in: items, unread: imports.leftToRead)) { await LibrarySearch.shared.refresh(items) }
+        .task(id: [organizing?.id as AnyHashable, StillLooking.shared.words] + LibrarySearch.changes(in: items, unread: imports.leftToRead)) { await LibrarySearch.shared.refresh(items) }
     }
+}
+
+private struct Sought: Identifiable {
+    let id: String
 }
 
 private struct Looking: Identifiable {
