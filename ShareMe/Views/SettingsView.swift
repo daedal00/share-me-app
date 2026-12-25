@@ -175,7 +175,7 @@ private struct ReadingSettings: View {
     var body: some View {
         Form {
             Section("When You Save") {
-                Text("Your iPhone opens a saved link to read its page, so that site can see the visit. Places are looked up with Apple Maps, by name or address.")
+                Text("Your iPhone opens a saved link to read its page and get its picture, so that site, and the one that keeps the picture, can see the visit. A link found in a picture you shared is opened when you open that save. Places are looked up and drawn with Apple Maps.")
                     .font(.callout)
             }
 

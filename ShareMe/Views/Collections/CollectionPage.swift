@@ -99,7 +99,7 @@ struct CollectionPage: View {
     private var content: some View {
         let saves = collection.saves(without: undoableDelete.pending?.id)
         let stops = style.view == .map ? Stop.all(in: saves, of: collection) : []
-        let hasMap = stops.contains { $0.coordinate != nil }
+        let hasMap = stops.contains { $0.placed != nil }
         let barLook = heroIsPast ? nil : hasMap ? mapLook : HeroLook.paper(style.view.paper)
         return page(saves, stops, hasMap: hasMap)
             .floatingAtBottom { bottom(saves, stops) }

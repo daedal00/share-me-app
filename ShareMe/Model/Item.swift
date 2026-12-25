@@ -119,6 +119,9 @@ final class Item {
     /// Stands where a picture's address would be when the person shared the picture itself. `ImageStore` has the only copy.
     static let ownPicture = "own:picture"
     var hasOwnPicture: Bool { imageURLString == Self.ownPicture }
+    /// Not while it waits to be opened, and never when it's a picture with its link read in it: the person sharing
+    /// that link makes a save of its own.
+    var takesShares: Bool { !isHeld && !(hasOwnPicture && origin == .picture) }
 
     var imageURL: URL? { imageURLString.flatMap(URL.init(string:)) }
     var sourceURL: URL? { sourceURLString.flatMap(URL.init(string:)) }

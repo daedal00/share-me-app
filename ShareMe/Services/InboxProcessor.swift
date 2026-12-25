@@ -70,7 +70,7 @@ final class InboxProcessor {
         // If the library can't be read, everything would look new and be saved twice.
         guard !entries.isEmpty, let library = try? context.saves() else { return }
         var byID = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let posts: [(String, Item)] = library.compactMap { item in PostIdentity.key(for: item.sourceURL).map { ($0, item) } }
+        let posts: [(String, Item)] = library.compactMap { item in item.takesShares ? PostIdentity.key(for: item.sourceURL).map { ($0, item) } : nil }
         var byPost = Dictionary(posts, uniquingKeysWith: { first, _ in first })
         var byReel = Dictionary(library.compactMap { item in item.reelID.map { ($0, item) } }, uniquingKeysWith: { first, _ in first })
         var new: [(item: Item, isRead: Bool)] = []
@@ -126,7 +126,7 @@ final class InboxProcessor {
                 filed = made.item
                 new.append(made)
                 byID[entry.id] = made.item
-                if let post, !entry.isUnseen { byPost[post] = made.item }
+                if let post, made.item.takesShares { byPost[post] = made.item }
                 if let reel = entry.reelID { byReel[reel] = made.item }
             }
             // Deleted in the meantime: the save just stays in the library.
@@ -417,7 +417,7 @@ final class InboxProcessor {
         if let part = PostIdentity.commonPart(of: url) {
             few = try? context.saves(FetchDescriptor(predicate: #Predicate<Item> { $0.sourceURLString?.localizedStandardContains(part) == true }))
         }
-        return (few ?? (try? context.saves()))?.first { PostIdentity.key(for: $0.sourceURL) == key && isWanted($0) }
+        return (few ?? (try? context.saves()))?.first { PostIdentity.key(for: $0.sourceURL) == key && $0.takesShares && isWanted($0) }
     }
 
     /// The item already here for the post a short link turned out to lead to. Nil if the new one has been
