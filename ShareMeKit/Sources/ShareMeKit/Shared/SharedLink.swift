@@ -12,13 +12,13 @@ enum SharedLink {
     /// Often fine, and sometimes personal.
     private static let doubtful: Set<String> = ["code", "sid", "pin", "hash", "ticket", "invite", "invitation", "email", "mail", "user", "userid", "uid", "phone", "booking",
                                                 "order", "orderid", "confirmation", "reservation", "guest", "account", "member", "resourcekey", "magic",
-                                                "pincode", "rlkey", "access", "trknbr", "tracknum"]
+                                                "pincode", "bn", "rlkey", "access", "trknbr", "tracknum"]
     /// What follows these in an address belongs to one person, or lets them in.
     private static let doubtfulPaths: Set<String> = ["reset", "verify", "confirm", "confirmation", "token", "invite", "invitation", "magic", "login", "signin", "auth", "session", "unsubscribe",
                                                      "manage", "booking", "bookings", "reservation", "reservations", "order", "orders", "account", "ticket", "tickets", "invoice", "invoices",
-                                                     "join", "rsvp", "trips"]
+                                                     "join", "joinchat", "rsvp", "trips"]
     /// Whoever has a link on these can usually get in, or it's about one person. So can one on any `zoom.us`.
-    private static let doubtfulHosts: Set<String> = ["secure.booking.com", "meet.google.com", "zoom.us", "discord.gg", "we.tl", "1drv.ms", "wa.me",
+    private static let doubtfulHosts: Set<String> = ["secure.booking.com", "meet.google.com", "zoom.us", "discord.gg", "we.tl", "1drv.ms", "wa.me", "photos.app.goo.gl",
                                                      "partiful.com", "www.partiful.com", "evite.com", "www.evite.com"]
 
     /// Only these exact hosts, so one that merely looks like them gets nothing.
@@ -40,9 +40,17 @@ enum SharedLink {
     /// What a shop's own search adds to a link.
     private static let shopSearch: Set<String> = ["_pos", "_sid", "_ss", "_psq", "_fid", "_v"]
 
+    /// `zoom.us.` is `zoom.us`.
+    private static func withoutFinalDot(_ url: URL) -> URL {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false), let host = parts.host, host.hasSuffix(".") else { return url }
+        parts.host = String(host.dropLast())
+        return parts.url ?? url
+    }
+
     /// Nil if it can't be taken apart, because then nobody knows what's in it.
     static func cleaned(_ url: URL, depth: Int = 0) -> URL? {
-        publicPage(url, depth) ?? tidied(url, depth)
+        let url = withoutFinalDot(url)
+        return publicPage(url, depth) ?? tidied(url, depth)
     }
 
     /// Any link, without what lets someone in or says who shared it. It never comes back to `publicPage` for the same link.
@@ -138,7 +146,7 @@ enum SharedLink {
     static func isDoubtful(_ url: URL, depth: Int = 0) -> Bool {
         guard !PostIdentity.namesPost(url), publicPage(url) != url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
         let host = parts.host?.lowercased() ?? ""
-        if doubtfulHosts.contains(host) || host.hasSuffix(".zoom.us") || (host == "www.dropbox.com" || host == "dropbox.com") && parts.path.hasPrefix("/s/") { return true }
+        if doubtfulHosts.contains(host) || host.hasSuffix(".zoom.us") || isPersonal(host, parts.path) { return true }
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: ";", with: "&")
         if isAboutSomeone(parts) { return true }
         parts = withoutPublicIDs(parts)
@@ -150,6 +158,16 @@ enum SharedLink {
             if depth < 3, let link = URL(string: value), ShareInput.isWebLink(link), isDoubtful(link, depth: depth + 1) { return true }
         }
         return parts.fragment.map { looksRandom($0) || $0.contains("@") } ?? false
+    }
+
+    /// Parts of a site that are one person's: a shared file or album, messages, a wish list.
+    private static func isPersonal(_ host: String, _ path: String) -> Bool {
+        switch host {
+        case "dropbox.com", "www.dropbox.com": path.hasPrefix("/s/")
+        case "icloud.com", "www.icloud.com": path.hasPrefix("/sharedalbum")
+        case "instagram.com", "www.instagram.com": path.hasPrefix("/direct/")
+        default: amazonHosts.contains(host) && path.hasPrefix("/hz/wishlist/")
+        }
     }
 
     private static func isMap(_ parts: URLComponents) -> Bool {
