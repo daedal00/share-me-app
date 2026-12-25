@@ -75,6 +75,8 @@ struct LibraryView: View {
     @State private var isAskingDailyPick = false
     @State private var showingDailyPick = false
     @State private var movement = Movement()
+    /// Goes up when the person scrolls or opens something.
+    @State private var movedOn = 0
     @State private var screen = Viewport()
     @State private var top = HomeTopState()
     @State private var keptHome = Kept<HomeContents.Key, HomeContents>()
@@ -167,6 +169,7 @@ struct LibraryView: View {
                 .animation(.snappy, value: filter)
                 .animation(.snappy, value: home.items.count)
                 .animation(.snappy, value: added)
+                .onChange(of: path) { if !path.isEmpty, imports.status(of: nil) != nil { movedOn += 1 } }
                 .task(id: added) {
                     guard added != nil else { return }
                     try? await Task.sleep(for: .seconds(8))
@@ -203,6 +206,12 @@ struct LibraryView: View {
         if home.items.isEmpty, !hasInterests || collections.isEmpty, sharing.collections.isEmpty {
             EmptyLibraryView(topInset: screen.topInset, heroIsPast: Bindable(top).isPast, onAdd: { showingAdd = true },
                              onStartCollection: hasInterests ? { startingCollection = true } : nil,
+                             onScreenshots: { sources in
+                                 Task {
+                                     await imports.add(sources, to: nil, with: processor, in: context, isPaced: true) { await $0() }
+                                     if let outcome = imports.status(of: nil)?.outcome { AccessibilityNotification.Announcement(outcome.message).post() }
+                                 }
+                             },
                              onSample: { processor.add(ShareInput(text: PracticeSave.text(for: PracticeSave.category(for: AppConfig.interests))), into: context) },
                              onConnectInstagram: { showingInstagram = true }, onBringSaves: { bringing = .saves })
                 .modifier(HomeTopBar(top: top, title: nil, hasHero: true) { showingSettings = true })
@@ -273,7 +282,11 @@ struct LibraryView: View {
             // The last one got a name, and its tab is gone.
             .onChange(of: home.tabs.contains { $0.filter == .unnamed }) { _, any in if !any, filter == .unnamed { filter = .all } }
             .padding(.bottom, 24)
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { [movement] _ in movement.last = .now }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { [movement] _ in
+                // Once for each scroll, and only while there's a line for it to move.
+                if Date.now.timeIntervalSince(movement.last) > 0.5, imports.status(of: nil) != nil { movedOn += 1 }
+                movement.last = .now
+            }
             .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY > -1 } action: { [movement] in movement.isAtTop = $0 }
         }
         .refreshable { processor.drain(into: context) }
@@ -403,7 +416,7 @@ struct LibraryView: View {
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if let status = imports.status(of: nil) {
-                PicturesAdded(status: status, onName: { bringing = .these($0) }, onClose: { imports.forget(nil) })
+                PicturesAdded(status: status, movedOn: movedOn, onName: { bringing = .these($0) }, onClose: { imports.forget(nil) })
                     .font(.subheadline)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 4)

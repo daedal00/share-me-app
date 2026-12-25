@@ -16,7 +16,6 @@ struct AddLinkSheet: View {
     var onAdded: (Item) -> Void = { _ in }
     @State private var text = ""
     @State private var chosen: [PhotosPickerItem] = []
-    @State private var screenshots: [PhotosPickerItem] = []
     /// Several were chosen while something was typed here, so the sheet stayed.
     @State private var addedSeveral = false
     @State private var readingScreenshot = false
@@ -80,7 +79,8 @@ struct AddLinkSheet: View {
                         .buttonStyle(.option)
                         .busy(readingScreenshot)
                         .accessibilityIdentifier("choosePicture")
-                    screenshotsButton
+                    // Each is a save, also when there's only one.
+                    ManyScreenshotsButton { addSeveral($0, isPaced: true) { await $0() } }
                         .buttonStyle(.option)
                         .accessibilityIdentifier("addScreenshots")
                     if addedSeveral, let status = imports.status(of: collection) { PicturesAdded(status: status) }
@@ -145,12 +145,6 @@ struct AddLinkSheet: View {
                     readingScreenshot = false
                 }
             }
-            .onChange(of: screenshots) { _, picked in
-                guard !picked.isEmpty else { return }
-                screenshots = []
-                // Each is a save, also when there's only one.
-                addSeveral(picked, isPaced: true) { try? await $0.loadTransferable(type: Data.self) }
-            }
             .alert(problem?.rawValue ?? "", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }, presenting: problem) { _ in
                 Button("OK", role: .cancel) {}
             } message: {
@@ -179,24 +173,6 @@ struct AddLinkSheet: View {
 
     private func picker(_ label: OptionLabel) -> some View {
         PhotosPicker(selection: $chosen, maxSelectionCount: 30, selectionBehavior: .ordered, matching: .images) { label }
-    }
-
-    /// Many at once, from Apple's picker showing only screenshots. It needs no permission to see the photos.
-    @ViewBuilder
-    private var screenshotsButton: some View {
-        let label = OptionLabel(text: "Add Many Screenshots", symbol: "rectangle.on.rectangle")
-        #if DEBUG
-        if AppConfig.hasArgument("-samplePhotos") {
-            Button { addSeveral(SampleData.photos(for: .looks) + [SampleData.screenshotName], isPaced: true) { SampleData.photo($0) } } label: { label }
-        } else if AppConfig.hasArgument("-samplePicture") {
-            // Only one with words.
-            Button { addSeveral([SampleData.screenshotName], isPaced: true) { SampleData.photo($0) } } label: { label }
-        } else {
-            PhotosPicker(selection: $screenshots, maxSelectionCount: 300, matching: .screenshots) { label }
-        }
-        #else
-        PhotosPicker(selection: $screenshots, maxSelectionCount: 300, matching: .screenshots) { label }
-        #endif
     }
 
     /// Each is a save of its own, added the way a collection adds them. It goes on after the sheet has gone,
@@ -240,5 +216,48 @@ struct AddLinkSheet: View {
             add(found)
             if !hadLink, hasLink { linkIsFromPicture = true }
         } else if small == nil { problem = .unopened }
+    }
+}
+
+/// Many at once, from Apple's picker showing only screenshots. It needs no permission to see the photos.
+struct ManyScreenshotsButton: View {
+    /// Given each picture as what loads it.
+    let onPick: ([() async -> Data?]) -> Void
+    @State private var picked: [PhotosPickerItem] = []
+
+    var body: some View {
+        button.onChange(of: picked) { _, items in
+            guard !items.isEmpty else { return }
+            picked = []
+            onPick(items.map { item in { try? await item.loadTransferable(type: Data.self) } })
+        }
+    }
+
+    @ViewBuilder
+    private var button: some View {
+        let label = OptionLabel(text: "Add Many Screenshots", symbol: "rectangle.on.rectangle")
+        #if DEBUG
+        // The system's picker runs outside the app, where a test can't rely on what's in it.
+        if AppConfig.hasArgument("-samplePhotos") {
+            sample(SampleData.photos(for: .looks) + [SampleData.screenshotName], label)
+        } else if AppConfig.hasArgument("-samplePicture") {
+            // Only one with words.
+            sample([SampleData.screenshotName], label)
+        } else {
+            picker(label)
+        }
+        #else
+        picker(label)
+        #endif
+    }
+
+    #if DEBUG
+    private func sample(_ names: [String], _ label: OptionLabel) -> some View {
+        Button { onPick(names.map { name in { SampleData.photo(name) } }) } label: { label }
+    }
+    #endif
+
+    private func picker(_ label: OptionLabel) -> some View {
+        PhotosPicker(selection: $picked, maxSelectionCount: 300, matching: .screenshots) { label }
     }
 }

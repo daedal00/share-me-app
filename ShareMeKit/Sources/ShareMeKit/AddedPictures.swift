@@ -38,11 +38,11 @@ public struct AddedPictures: Equatable, Sendable {
         if toName > 0 {
             let them = toName == 1 ? "it" : "them"
             if toName < without {
-                parts.append("Name \(toName) more to find \(them)")
+                parts.append("Name \(toName) more to find \(them) more easily")
             } else if withWords > 0 {
-                parts.append("Name the other \(toName == 1 ? "one" : "\(toName)") to find \(them)")
+                parts.append("Name the other \(toName == 1 ? "one" : "\(toName)") to find \(them) more easily")
             } else {
-                parts.append("Name \(them) to find \(them)")
+                parts.append("Name \(them) to find \(them) more easily")
             }
         }
         return Self.sentences(parts + others)

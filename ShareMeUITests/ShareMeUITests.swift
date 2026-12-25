@@ -358,10 +358,10 @@ final class ShareMeUITests: XCTestCase {
     /// "+" takes several pictures at once, as a collection does.
     func testSeveralPicturesFromPlus() {
         addSeveralPicturesFromPlus()
-        XCTAssertTrue(app.staticTexts["4 added. Name them to find them."].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["4 added. Name them to find them more easily."].waitForExistence(timeout: 20))
         XCTAssertFalse(app.textFields["addLinkField"].exists)
         app.buttons["closePictures"].tap()
-        XCTAssertTrue(app.staticTexts["4 added. Name them to find them."].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["4 added. Name them to find them more easily."].waitForNonExistence(timeout: 5))
     }
 
     /// "Name Them" goes through just these, and then only those still without a name.
@@ -423,7 +423,7 @@ final class ShareMeUITests: XCTestCase {
                 app.terminate()
             }
         }
-        XCTAssertTrue(app.staticTexts["5 added. You can search the words in 1. Name the other 4 to find them."].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.staticTexts["5 added. You can search the words in 1. Name the other 4 to find them more easily."].waitForExistence(timeout: 60))
         sleep(1)
         snapshot("screenshots-\(mode)-3-receipt")
         app.buttons["nameThem"].tap()
@@ -442,6 +442,90 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertFalse(receipt.waitForNonExistence(timeout: 12))
         app.buttons["closePictures"].tap()
         XCTAssertTrue(receipt.waitForNonExistence(timeout: 5))
+    }
+
+    /// With nothing left to ask, it goes once the person moves on, so it doesn't stay over the saves.
+    func testTheReceiptWithNothingToAskLeavesWhenThePersonMovesOn() {
+        for opens in [false, true] {
+            launch("-sampleLinks", "-samplePicture", "-features", "instagramImport=off")
+            addScreenshotsFromPlus()
+            let receipt = app.staticTexts["1 added. You can search its words."]
+            XCTAssertTrue(receipt.waitForExistence(timeout: 60))
+            if opens {
+                button(beginning: "Recipe: Miso").tap()
+                XCTAssertTrue(app.navigationBars[Self.library].waitForNonExistence(timeout: 5))
+                app.navigationBars.buttons.element(boundBy: 0).tap()
+                XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+            } else {
+                app.swipeUp()
+            }
+            XCTAssertTrue(receipt.waitForNonExistence(timeout: 5), opens ? "opened something" : "scrolled")
+            app.terminate()
+        }
+        // It still offers naming, so it waits.
+        launch("-sampleLinks", "-samplePhotos", "-features", "instagramImport=off")
+        addScreenshotsFromPlus()
+        XCTAssertTrue(app.buttons["nameThem"].waitForExistence(timeout: 60))
+        app.swipeUp()
+        sleep(2)
+        XCTAssertTrue(app.buttons["nameThem"].exists)
+    }
+
+    private func addScreenshotsFromPlus() {
+        app.buttons["addButton"].tap()
+        let add = app.buttons["addScreenshots"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+    }
+
+    func testTheEmptyPageAddsManyScreenshots() { photographEmptyAdd("light") }
+    func testDesignEmptyPageDark() { photographEmptyAdd("dark", "-forceDarkMode") }
+    func testDesignEmptyPageLargestText() { photographEmptyAdd("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    /// The picker opens from the empty page itself.
+    private func photographEmptyAdd(_ mode: String, _ arguments: String...) {
+        app.launchArguments = ["-uiTesting", "-samplePhotos", "-features", "instagramImport=off"] + arguments
+        app.launch()
+        let add = app.buttons["emptyAddScreenshots"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        for _ in 0..<5 where !add.isHittable { app.swipeUp() }
+        sleep(1)
+        snapshot("empty-\(mode)")
+        add.tap()
+        XCTAssertTrue(app.buttons["nameThem"].waitForExistence(timeout: 60))
+    }
+
+    func testTheNameBoxShowsWholeWithTheLargestText() {
+        let size = ["-features", "instagramImport=off", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        func assertWholeBox(_ name: String) {
+            let field = app.textFields["nameField"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            sleep(1)
+            snapshot(name)
+            // The box reaches a little past the words in it.
+            XCTAssertLessThanOrEqual(field.frame.maxY + 12, app.buttons["nextToName"].frame.minY, name)
+            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "identifier == 'factsToName' AND label BEGINSWITH 'Saved'")).firstMatch.exists, name)
+        }
+        app.launchArguments = ["-uiTesting", "-sampleLinks", "-samplePhotos"] + size
+        app.launch()
+        app.buttons["addButton"].tap()
+        let picture = app.buttons["choosePicture"]
+        XCTAssertTrue(picture.waitForExistence(timeout: 5))
+        picture.tap()
+        XCTAssertTrue(app.buttons["nameThem"].waitForExistence(timeout: 60))
+        app.buttons["nameThem"].tap()
+        assertWholeBox("name-largest-picture")
+        app.terminate()
+        // A link, with collections to choose among.
+        app.launchArguments = ["-uiTesting", "-sampleLinks", "-filedLinks"] + size
+        app.launch()
+        let tab = button(beginning: "No name yet")
+        reveal(tab)
+        tab.tap()
+        let few = app.buttons["nameAFewUnnamed"]
+        reveal(few)
+        few.tap()
+        assertWholeBox("name-largest-link")
     }
 
     /// Closed in the middle: the next time, it says how many to choose again.
@@ -1801,7 +1885,7 @@ final class ShareMeUITests: XCTestCase {
         snapshot("102-collection-date")
         save.tap()
         XCTAssertTrue(field("picturesAdded").waitForExistence(timeout: 5))
-        XCTAssertEqual(field("picturesAdded").label, "4 added. Name them to find them.")
+        XCTAssertEqual(field("picturesAdded").label, "4 added. Name them to find them more easily.")
         XCTAssertTrue(app.buttons["collectionDate"].label.contains("Dani"))
         sleep(1)
         snapshot("103-pictures-added")

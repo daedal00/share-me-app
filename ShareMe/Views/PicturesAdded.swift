@@ -11,6 +11,8 @@ struct PicturesAdded: View {
     let status: PictureImport.Status
     /// Where ticking them comes next.
     var isHaveWant = false
+    /// Goes up when the person scrolls or opens something.
+    var movedOn = 0
     /// Given the ones to name. Without it they aren't offered.
     var onName: ((Set<UUID>) -> Void)?
     /// Where the page doesn't take this away by itself. It floats then, so the buttons are small.
@@ -73,6 +75,10 @@ struct PicturesAdded: View {
                 buttons(naming: nameless)
             }
         }
+        // One that waits to be seen has been, once the person moves on with nothing left that it asks.
+        .onChange(of: movedOn) {
+            if status.staysUntilClosed, nameless.isEmpty, status.outcome.isComplete, !isVoiceOverOn { onClose?() }
+        }
         .task(id: leaves) {
             guard leaves else { return }
             try? await Task.sleep(for: .seconds(8))
@@ -93,7 +99,7 @@ struct PicturesAdded: View {
         } icon: {
             Image(systemName: isGood ? "checkmark" : "exclamationmark.circle").fontWeight(.semibold).foregroundStyle(isGood ? Color.done : .accentText)
         }
-        .padding(.top, onClose == nil ? 0 : 10)
+        .padding(.top, onClose == nil ? 0 : 8)
         .accessibilityIdentifier("picturesAdded")
     }
 
@@ -107,6 +113,9 @@ struct PicturesAdded: View {
         }
         .fontWeight(.semibold)
         .foregroundStyle(Color.accentText)
+        // Their touch targets are taller than their words, and may reach into the space around them.
+        .padding(.top, typeSize.isAccessibilitySize ? 0 : -10)
+        .padding(.bottom, typeSize.isAccessibilitySize ? 0 : -6)
     }
 
     /// The saves these pictures became that are still there.
