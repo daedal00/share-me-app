@@ -36,6 +36,7 @@
 		24D02389EE80C1AD3AB527D9 /* Reminders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31DB68E3763866735861C7E8 /* Reminders.swift */; };
 		2C651C49E7E7D1763A5ADE74 /* SuggestionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3E7FC3A77E2D1548555BA58 /* SuggestionCard.swift */; };
 		2E58C5DCA850618A87806AC5 /* CollectionsOnHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03CC8DFC731E6D930B66BA36 /* CollectionsOnHome.swift */; };
+		2FBC04D31252DB3A1B1705CC /* UndoStaysTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 765FA498BBF8AAF21C4A59E1 /* UndoStaysTests.swift */; };
 		2FE4D03077A7EB971A65BA98 /* TestLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4760DCDD66AADC78729C4E1F /* TestLibrary.swift */; };
 		301D4B08FC29674EA524CFED /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB716FF268BC597C81E0E2A4 /* Controls.swift */; };
 		35291AA43E1823DD4773766D /* HeroView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D9732DE0BBF1BED29643460 /* HeroView.swift */; };
@@ -284,6 +285,7 @@
 		6B0F6EF067AB3467FF9217F2 /* UndoableDelete.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UndoableDelete.swift; sourceTree = "<group>"; };
 		73E56DFBDC82603E9AEFB96F /* Sample-cookies.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-cookies.jpg"; sourceTree = "<group>"; };
 		75EFD02DAEF48994BBC602FE /* SavesImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavesImport.swift; sourceTree = "<group>"; };
+		765FA498BBF8AAF21C4A59E1 /* UndoStaysTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UndoStaysTests.swift; sourceTree = "<group>"; };
 		76827733F85EE79E30F87D9A /* BittenShape.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BittenShape.swift; sourceTree = "<group>"; };
 		7943735495841FFA0524F5BE /* Sample-pier.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Sample-pier.jpg"; sourceTree = "<group>"; };
 		7B4576119D5706E5555616ED /* StartCollection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartCollection.swift; sourceTree = "<group>"; };
@@ -714,6 +716,7 @@
 				B2AD7777F345ED88FF5D19E2 /* StoredAtOnceTests.swift */,
 				9EBCAD03545CEA1D35722E64 /* TellUsTests.swift */,
 				4760DCDD66AADC78729C4E1F /* TestLibrary.swift */,
+				765FA498BBF8AAF21C4A59E1 /* UndoStaysTests.swift */,
 			);
 			path = ShareMeTests;
 			sourceTree = "<group>";
@@ -1062,6 +1065,7 @@
 				95C08AD08BFF3EBD00982DBC /* StoredAtOnceTests.swift in Sources */,
 				09BE22BB2D0A500E7D03828A /* TellUsTests.swift in Sources */,
 				2FE4D03077A7EB971A65BA98 /* TestLibrary.swift in Sources */,
+				2FBC04D31252DB3A1B1705CC /* UndoStaysTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
