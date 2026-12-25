@@ -18,9 +18,9 @@ struct TellUsSheet: View {
             ScrollViewReader { page in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        PageTitle("Tell Us", "What worked, what didn’t, what’s missing. The email also says what’s below. No titles, links or notes.")
+                        PageTitle("Tell Us", "What worked, what didn’t, what’s missing. The email includes the numbers below, and no titles, links or notes from your saves.")
                         if let note {
-                            PageSection("What the email says") {
+                            PageSection("Included in the email") {
                                 VStack(alignment: .leading, spacing: 8) { ForEach(note.details, id: \.self) { Text($0).font(.subheadline) } }
                             }
                         }

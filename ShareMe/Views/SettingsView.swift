@@ -90,7 +90,7 @@ struct SettingsView: View {
                         }
                         .accessibilityIdentifier("tellUsRow")
                     } footer: {
-                        Text("Write to us by email. You see first what goes with it.").foregroundStyle(Color.inkSecondary)
+                        Text("Write to us by email. You’ll see what’s included before you send it.").foregroundStyle(Color.inkSecondary)
                     }
                 }
 
