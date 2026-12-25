@@ -16,7 +16,12 @@ extension SearchIndex {
     }
 
     private static func isPrivate(_ save: SearchDocument) -> Bool {
-        PrivateSubjects.isIn(Words(([save.title, save.caption, save.note, save.picture.text] + save.collections).joined(separator: "\n")), category: save.category)
+        isAboutPrivateSubject([save.title, save.caption, save.note, save.picture.text] + save.collections, category: save.category)
+    }
+
+    /// Whether a save with these words is about something that mustn't be shown unasked. See `PrivateSubjects`.
+    public static func isAboutPrivateSubject(_ words: [String], category: ItemCategory) -> Bool {
+        PrivateSubjects.isIn(Words(words.joined(separator: "\n")), category: category)
     }
 
     /// Whether a save has every word itself: the word, a form of it, or the same thing said otherwise. What search finds

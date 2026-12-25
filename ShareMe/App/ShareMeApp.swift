@@ -12,6 +12,7 @@ struct ShareMeApp: App {
     @State private var imports = PictureImport()
     @State private var savesImport: SavesImport
     @State private var undoableDelete: UndoableDelete
+    @State private var widget: CollectionWidget
     @State private var instagram: InstagramInbox
     @State private var router: NotificationRouter
     @State private var suggestions: SuggestionStore
@@ -70,6 +71,7 @@ struct ShareMeApp: App {
         _saver = State(initialValue: saver)
         _savesImport = State(initialValue: SavesImport(saver: saver))
         _undoableDelete = State(initialValue: undoableDelete)
+        _widget = State(initialValue: CollectionWidget.forApp(undoableDelete))
         let processor = InboxProcessor(deepReader: deepReader, saver: saver, undoableDelete: undoableDelete)
         processor.takesInvite = { sharing.open($0) }
         // If they can't be read, the sheet's list is all there is, and no share is left waiting.
@@ -95,6 +97,7 @@ struct ShareMeApp: App {
             .environment(savesImport)
             .environment(saver)
             .environment(undoableDelete)
+            .environment(widget)
             .environment(instagram)
             .environment(router)
             .environment(suggestions)
@@ -111,6 +114,7 @@ struct RootView: View {
     @Environment(InboxProcessor.self) private var processor
     @Environment(PictureImport.self) private var imports
     @Environment(UndoableDelete.self) private var undoableDelete
+    @Environment(CollectionWidget.self) private var widget
     @Environment(LibrarySaver.self) private var saver
     @Environment(SavesImport.self) private var savesImport
     @Environment(InstagramInbox.self) private var instagram
@@ -135,6 +139,7 @@ struct RootView: View {
         .onAppear {
             router.context = context
             processor.drain(into: context)
+            widget.watch(context)
             sharePreview?.onFinish = {
                 sharePreview = nil
                 processor.drain(into: context)
@@ -156,7 +161,7 @@ struct RootView: View {
             await processor.useWordsAlreadyRead(in: context)
             await LibrarySearch.shared.readOldPictures { processor.use($1, from: $0, in: context) }
         }
-        // The file with someone's saves, from the Files app or Mail, and the lock screen button's link.
+        // The file with someone's saves, from the Files app or Mail, and the widgets' links.
         .onOpenURL { url in
             guard url.isFileURL else { return router.open(url, duringWelcome: onboarding) }
             Task { await savesImport.receive(url, in: context) }
@@ -220,6 +225,8 @@ struct RootView: View {
             }
             // The sheet is used from other apps, so this is when it has to be up to date.
             if phase != .active { offerCollections() }
+            // What changed without the app hearing of it, such as a picture that arrived.
+            widget.update(in: context)
         }
     }
 

@@ -44,6 +44,7 @@ struct LibraryView: View {
     @Environment(\.modelContext) private var context
     @Environment(InboxProcessor.self) private var processor
     @Environment(UndoableDelete.self) private var undoableDelete
+    @Environment(CollectionWidget.self) private var widget
     @Environment(NotificationRouter.self) private var router
     @Environment(DeepReader.self) private var deepReader
     @Environment(PictureImport.self) private var imports
@@ -125,6 +126,7 @@ struct LibraryView: View {
                 catchUp(startingWith: named)
             }
             .onChange(of: router.searchAsked, initial: true) { _, asked in if asked { openSearch() } }
+            .onChange(of: router.collectionAsked, initial: true) { _, asked in if asked { openWidgetCollection() } }
             // The same item can be open more than once. Every page showing it has to go before its data does.
             .onChange(of: undoableDelete.pending?.id) { _, id in if let id { close { $0.item?.id == id } } }
             .onChange(of: undoableDelete.pendingCollection?.id) { _, id in if let id { close { $0.collection?.id == id } } }
@@ -477,6 +479,25 @@ struct LibraryView: View {
         (showingAdd, showingSettings, showingGroceries, showingInstagram, showingHowToShare) = (false, false, false, false, false)
         (organizing, catchingUp, showingAIQuestion, showingDailyPick, paywall, startingCollection) = (nil, nil, false, false, nil, false)
         (bringing, asked) = (nil, nil)
+    }
+
+    /// The Home Screen widget: the collection chosen for it, whatever was showing. As with search below, a sheet with
+    /// something unsaved in it stays.
+    private func openWidgetCollection() {
+        router.collectionAsked = false
+        guard !OnScreen.holdsSomethingUnsaved, hasInterests, let id = widget.chosen, id != undoableDelete.pendingCollection?.id,
+              let collection = collections.first(where: { $0.id == id }) else { return }
+        let isCovered = OnScreen.isCovered
+        // Already there.
+        if !isCovered, case .collection(let shown, _) = path.last, shown.id == id { return }
+        closeSheets()
+        sharing.joining = nil
+        if isCovered { path = [] }
+        Task {
+            // A page can't come while a sheet is still going down.
+            if isCovered { try? await Task.sleep(for: .seconds(0.7)) }
+            path = [.collection(collection, .page)]
+        }
     }
 
     /// The lock screen button: search with the keyboard up, whatever was showing. A sheet with something unsaved in

@@ -26,6 +26,8 @@ targets:
       # Compiled into the app too, so UI tests can screenshot the share sheet (-previewShareSheet).
       - ShareExtension/ShareSheetView.swift
       - ShareExtension/ShareViewController.swift
+      # Compiled into the app too, so tests can draw the Home Screen widget.
+      - ShareMeWidgets/CollectionTile.swift
     dependencies:
       - package: ShareMeKit
       - target: ShareExtension
@@ -75,19 +77,26 @@ targets:
         CODE_SIGN_ENTITLEMENTS: ShareExtension/ShareExtension.entitlements
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
-  # The lock screen button. It reads nothing of the library, so it has no App Group.
+  # The lock screen button, which reads nothing, and the Home Screen widget, which reads only the copies the app leaves
+  # in the App Group. Neither opens the library.
   ShareMeWidgets:
     type: app-extension
     platform: iOS
     sources:
       - ShareMeWidgets
       - ShareMe/Services/SearchLink.swift
+      - ShareMe/Services/WidgetShelf.swift
+      - ShareMe/Design/Theme.swift
+      - ShareMe/Design/OlmiSeal.swift
+    dependencies:
+      - package: ShareMeKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).Widgets
         INFOPLIST_FILE: ShareMeWidgets/Info.plist
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: $(APP_DISPLAY_NAME)
+        CODE_SIGN_ENTITLEMENTS: ShareMeWidgets/ShareMeWidgets.entitlements
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
   # Runs inside the app, which already contains ShareMeKit. Linking it here too would make a second copy of its types.
