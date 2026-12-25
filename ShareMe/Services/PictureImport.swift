@@ -40,8 +40,14 @@ final class PictureImport {
     /// How many pictures the app was closed on, by collection. Kept until the person has seen it.
     private(set) var interrupted: [UUID: Int]
     private var statuses: [UUID: Status] = [:]
-    /// Why adding or reading is waiting, also once its line has been closed.
-    private(set) var pause: AddingPause?
+    private struct Wait {
+        let batch: UUID
+        let isReading: Bool
+        let why: AddingPause
+    }
+
+    /// Adding and reading can wait at once, so each has its own, and takes back only that.
+    private var waits: [UUID: Wait] = [:]
     /// Every added picture whose words haven't been read yet, also after its line was closed.
     private var unreadPictures: Set<UUID> = []
     @ObservationIgnored private var last: Task<Void, Never>?
@@ -81,17 +87,28 @@ final class PictureImport {
     }
 
     private func waitForGoodMoment(_ id: UUID, isReading: Bool) async {
+        let waiter = UUID()
+        // Only if it did wait, or every picture would redraw the lines.
+        defer { if waits[waiter] != nil { waits[waiter] = nil } }
         while !Task.isCancelled, let why = conditions(isReading) {
-            statuses[id]?.pause = why
-            pause = why
+            waits[waiter] = Wait(batch: id, isReading: isReading, why: why)
             try? await Task.sleep(for: pauseStep)
         }
-        statuses[id]?.pause = nil
-        pause = nil
     }
 
+    /// Why adding or reading is waiting, also once its line has been closed.
+    var pause: AddingPause? { Self.reason(Array(waits.values)) }
+
+    /// Adding's comes first: it's what the person is waiting for.
+    private static func reason(_ waits: [Wait]) -> AddingPause? { (waits.first { !$0.isReading } ?? waits.first)?.why }
+
     /// Nil for the ones added to no collection.
-    func status(of collection: ItemCollection?) -> Status? { statuses[collection?.id ?? Self.noCollection] }
+    func status(of collection: ItemCollection?) -> Status? {
+        let id = collection?.id ?? Self.noCollection
+        var status = statuses[id]
+        status?.pause = Self.reason(waits.values.filter { $0.batch == id })
+        return status
+    }
 
     /// Whether this picture's words are still to be read, so it may yet name itself.
     func isWaiting(_ id: UUID) -> Bool { unreadPictures.contains(id) }
