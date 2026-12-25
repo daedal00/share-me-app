@@ -88,7 +88,7 @@ final class InboxProcessor {
                 let link = item.sourceURL == nil ? entry.input.url : nil
                 if let link { item.sourceURLString = link.absoluteString }
                 if item.hasOwnPicture, item.rawText.isEmpty, let text = entry.input.text {
-                    addCaption(text, to: item, in: context)
+                    if entry.input.origin == .picture { addPictureText(text, to: item, in: context) } else { addCaption(text, to: item, in: context) }
                 } else if link != nil {
                     item.readAt = nil
                     reparse(item, in: context)
@@ -211,16 +211,21 @@ final class InboxProcessor {
     /// stored: then nothing was added.
     @discardableResult
     func add(_ input: ShareInput, picture: Data? = nil, to collection: ItemCollection? = nil, into context: ModelContext) -> Bool {
+        save(input, picture: picture, to: collection, into: context) != nil
+    }
+
+    /// The same, giving the save it became: a new one, or the one that was already here.
+    func save(_ input: ShareInput, picture: Data? = nil, to collection: ItemCollection? = nil, into context: ModelContext) -> Item? {
         let normalized = input.withoutInviteSecret.normalized()
         if let existing = Self.existing(normalized.url, in: context) {
             if let collection { existing.file(in: collection) }
             saveAgain(existing, input: normalized, note: nil, category: nil, at: .now, in: context)
             saver.save(context)
-            return true
+            return existing
         }
         // With a link, the picture is only a preview of the post.
         return add(InboxEntry(input: normalized, collectionID: collection?.id, hasPicture: picture != nil && normalized.url == nil),
-                   picture: picture, to: collection, into: context) != nil
+                   picture: picture, to: collection, into: context)
     }
 
     /// Adds one of several pictures, as a save of its own. Nil if it couldn't be stored: then it isn't here at all.
@@ -268,10 +273,12 @@ final class InboxProcessor {
         process(item, in: context)
     }
 
-    /// Reads a save that came from Instagram's file, now that someone is looking at it. Once each time the app is opened, since
-    /// Instagram may say no.
+    /// Reads a save that came from Instagram's file, or whose words were read in its picture, now that someone is looking at
+    /// it. Once each time the app is opened, since Instagram may say no.
     func readImported(_ item: Item, in context: ModelContext) {
-        guard item.importID != nil, item.readAt == nil, item.status == .parsed, item.sourceURL != nil,
+        let isFromPicture = item.hasOwnPicture && item.origin == .picture
+        guard item.importID != nil || isFromPicture, item.readAt == nil, item.status == .parsed,
+              item.sourceURL != nil || isFromPicture && deepReader?.isAutomatic == true && ReadQuality.assess(item.parsed) == .thin,
               opened.insert(item.id).inserted else { return }
         reparse(item, in: context)
     }
@@ -347,6 +354,8 @@ final class InboxProcessor {
     private func saveAgain(_ item: Item, input: ShareInput, note: String?, name: String? = nil, category: ItemCategory?, at date: Date, in context: ModelContext) {
         // Just deleted, and wanted after all.
         if undoableDelete?.pending?.id == item.id { undoableDelete?.undo() }
+        // One from an import with no date is as new as the import, though it may have been shared here before that.
+        item.firstSavedAt = min(item.firstSavedAt ?? date, date)
         item.createdAt = max(item.createdAt, date)
         item.restingUntil = nil
         Self.addNote(note, to: item)
@@ -401,11 +410,13 @@ final class InboxProcessor {
         // Without `readAt`, it's a guess from the shared text alone.
         let isSettled = item.categoryIsChosen || (item.readAt != nil && !isGuess && category != .idea)
         let override = isSettled ? category : nil
+        // Nobody has seen words that were read in a picture, so until the save is opened they open no link and go nowhere.
+        let isHeld = item.hasOwnPicture && item.origin == .picture && item.lastOpenedAt == nil
         // Nothing to ask a server for when the person wrote the recipe.
-        let reader = category == .recipe && item.recipeIsEdited ? nil : deepReader
+        let reader = isHeld || category == .recipe && item.recipeIsEdited ? nil : deepReader
 
         return Task {
-            let extractor = SmartExtractor(pipeline: pipeline)
+            let extractor = SmartExtractor(pipeline: isHeld ? ExtractionPipeline(fetcher: nil) : pipeline)
             var reading: Reading
             if let snapshot {
                 reading = Reading(item: await extractor.refine(snapshot, categoryOverride: override, deepReader: reader))
@@ -443,9 +454,10 @@ final class InboxProcessor {
                 UndoableDelete.erase([item], in: context, saver: saver)
                 return
             }
-            if deepReader?.isWaitingForAnswer == true, ReadQuality.assess(reading.item) != .complete { waiting.insert(id) }
-            item.apply(reading.item, keepCategory: override != nil, reachedLink: reading.reachedLink, isFinal: reading.isFinal)
-            if !reading.isFinal, network.isOnline {
+            if !isHeld, deepReader?.isWaitingForAnswer == true, ReadQuality.assess(reading.item) != .complete { waiting.insert(id) }
+            // A held one hasn't been read yet, as far as opening it goes.
+            item.apply(reading.item, keepCategory: override != nil, reachedLink: reading.reachedLink && !isHeld, isFinal: isHeld || reading.isFinal)
+            if !isHeld, !reading.isFinal, network.isOnline {
                 item.readFailures += 1
                 item.readFailedAt = .now
             }
@@ -457,15 +469,41 @@ final class InboxProcessor {
             }
             if item.category == .place { await Self.resolveCoordinates(for: item) }
             saver.save(context)
+            // Opened while this was going on.
+            if isHeld, item.lastOpenedAt != nil { readImported(item, in: context) }
         }
     }
 
     /// The text in a save's own picture, if nothing was read from it before: whoever shared it may not have waited for that.
     func use(_ words: PictureWords, from item: Item, in context: ModelContext) {
         guard !item.isDeleted, item.modelContext != nil, item.hasOwnPicture, item.rawText.isEmpty else { return }
+        let caption = ScreenshotText.caption(from: words.text.components(separatedBy: "\n"))
+        guard !caption.isEmpty else { return }
+        addPictureText(caption, to: item, in: context)
+    }
+
+    /// Adds the words read in a save's picture to one that had none.
+    func addPictureText(_ text: String, to item: Item, in context: ModelContext) {
         // These are all its words, unless the person wrote a recipe for it.
         if !item.recipeIsEdited { item.origin = .picture }
-        addCaption(ScreenshotText.caption(from: words.text.components(separatedBy: "\n")), from: .picture, to: item, in: context)
+        addCaption(text, from: .picture, to: item, in: context)
+    }
+
+    /// For pictures whose reading ended after the app was closed, or just before.
+    func useWordsAlreadyRead(in context: ModelContext) async {
+        let own = Item.ownPicture
+        let bare = (try? context.fetch(FetchDescriptor<Item>(predicate: #Predicate { $0.imageURLString == own && $0.rawText == "" }))) ?? []
+        guard !bare.isEmpty else { return }
+        let ids = bare.map(\.id), pictures = pictures
+        let words = await Task.detached(priority: .utility) { pictures.words(for: ids) }.value
+        for (id, item) in zip(ids, bare) {
+            if let words = words[id] { use(words, from: item, in: context) }
+        }
+    }
+
+    func use(_ words: PictureWords, from id: UUID, in context: ModelContext) {
+        let found = try? context.fetch(FetchDescriptor<Item>(predicate: #Predicate { $0.id == id })).first
+        if let found { use(words, from: found, in: context) }
     }
 
     static func placeholderTitle(for input: ShareInput) -> String {

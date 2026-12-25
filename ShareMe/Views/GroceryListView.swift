@@ -117,7 +117,7 @@ struct GroceryListView: View {
 
     private func row(_ row: GroceryList.Row, checked: Bool) -> some View {
         Button {
-            for entry in entries where row.entryIDs.contains(entry.id) { entry.isChecked = !checked }
+            GroceryEntry.check(entries.filter { row.entryIDs.contains($0.id) }, !checked)
         } label: {
             HStack(spacing: 12) {
                 GroceryColumns(amount: row.amount, name: row.title)
@@ -140,12 +140,12 @@ struct GroceryListView: View {
     private func add() {
         let text = newItem.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        context.insert(GroceryEntry(text: text))
+        GroceryEntry.add([text], for: nil, in: context)
         newItem = ""
     }
 
     private func remove(where condition: (GroceryEntry) -> Bool) {
-        withAnimation(.snappy) { entries.filter(condition).forEach(context.delete) }
+        withAnimation(.snappy) { GroceryEntry.remove(entries.filter(condition), in: context) }
     }
 
     private func plainText(_ rows: [GroceryList.Row]) -> String {

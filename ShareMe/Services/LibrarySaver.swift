@@ -31,6 +31,12 @@ final class LibrarySaver {
     }
 }
 
+extension ModelContext {
+    /// For what's done with one tap, which iOS would only write a moment later. If it fails, the change is still here,
+    /// and `LibrarySaver` tries again and says so when the app is left.
+    func storeNow() { try? save() }
+}
+
 extension Logger {
     static let library = Logger(subsystem: Bundle.main.bundleIdentifier ?? "ShareMe", category: "library")
 }

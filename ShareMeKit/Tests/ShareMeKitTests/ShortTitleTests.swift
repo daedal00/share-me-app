@@ -17,4 +17,15 @@ final class ShortTitleTests: XCTestCase {
             "": "",
         ] { XCTAssertEqual(ShortTitle.make(full), short) }
     }
+
+    /// Cutting the praise off the front mustn't leave half a sentence.
+    func testAShortenedNameStillReadsAsAName() {
+        for (full, short) in [
+            "The BEST banana bread you will ever make": "Banana bread",
+            "The best brownies you'll ever eat!": "Brownies",
+            "Easiest focaccia you’ve ever made": "Focaccia",
+            "The best thing I did for my sleep": "The best thing I did for my sleep",
+            "The easiest way to fold a fitted sheet": "The easiest way to fold a fitted sheet",
+        ] { XCTAssertEqual(ShortTitle.make(full), short) }
+    }
 }

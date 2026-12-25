@@ -153,7 +153,7 @@ public enum InterestSorter {
     /// A tag that keeps coming back in what the list knows nothing about. The most common one goes first.
     private static func hashtags(of saves: [InterestSave], learned: Learned, existing: [Subject: UUID]) -> [UUID: String] {
         var tagged: [String: [InterestSave]] = [:]
-        for save in saves where !PrivateSubjects.isIn(save.words) {
+        for save in saves where !PrivateSubjects.isIn(save.words, category: save.category) {
             for tag in save.words.tags where !isGeneric(tag) {
                 if let id = existing[.hashtag(tag)], learned.isUnwanted(save, in: id) { continue }
                 tagged[tag, default: []].append(save)

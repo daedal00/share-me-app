@@ -351,6 +351,23 @@ final class RegressionTests: XCTestCase {
         XCTAssertEqual(place.city, "Los Angeles")
     }
 
+    func testStepsWrittenOnOneLine() {
+        let caption = "1. Fry the chicken 2. Warm the tortillas 3. Top and serve #recipes"
+        let steps = ["Fry the chicken", "Warm the tortillas", "Top and serve"]
+        XCTAssertEqual(RecipeParser.parse(caption).steps, steps)
+        XCTAssertEqual(RecipeParser.parse("Crispy chicken tacos! 1) Fry the chicken 2) Warm the tortillas 3) Top and serve #recipes").steps, steps)
+    }
+
+    /// Amounts, prices, times and dates aren't the numbers of steps.
+    func testNumbersInASentenceAreNotSteps() {
+        for line in [
+            "1. Whisk the milk with 2. 5 cups of flour until smooth",
+            "1. Tickets are $2. Doors open at 8.30 and it all ends by 2.00",
+            "Join us on 1. May or on 2. June from 10.15, 2 for 1.50 each",
+            "Ranked my top 2. Honestly the second one won",
+        ] { XCTAssertEqual(RecipeParser.lines(line).map(\.raw), [line]) }
+    }
+
     func testInlineIngredientsThenParagraphOfSteps() {
         let recipe = RecipeParser.parse("""
         Brown butter chocolate chip cookies 🍪

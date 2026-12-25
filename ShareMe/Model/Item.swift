@@ -155,6 +155,21 @@ final class Item {
         doneAt = done ? .now : nil
     }
 
+    func toggleFavorite() {
+        isFavorite.toggle()
+        modelContext?.storeNow()
+    }
+
+    /// Ticks an ingredient off while cooking, or back on.
+    func toggleIngredient(_ index: Int) {
+        if let position = checkedIngredients.firstIndex(of: index) {
+            checkedIngredients.remove(at: position)
+        } else {
+            checkedIngredients.append(index)
+        }
+        modelContext?.storeNow()
+    }
+
     /// Whether it's ticked off in a collection.
     func isDone(in collection: ItemCollection) -> Bool {
         let id = collection.id.uuidString
@@ -239,6 +254,18 @@ final class Item {
         if byHand { noteHandFiled(collection) }
         forgetTicks(in: collection)
         collections?.removeAll { $0.id == collection.id }
+    }
+
+    /// Where the person says it is.
+    func setPlace(_ place: PlaceDetails, named name: String) {
+        var details = details
+        details.place = place
+        self.details = details
+        mix(in: nil)
+        // A picture is filed as nothing in particular until someone says where it is.
+        if category == .idea { category = .place }
+        categoryIsChosen = true
+        if isUnnamed { rename(to: name) }
     }
 
     /// Saves a recipe the person wrote. An empty one gives the recipe back to the app to fill in.

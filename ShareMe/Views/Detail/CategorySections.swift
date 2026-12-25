@@ -58,7 +58,7 @@ struct RecipeSection: View {
         PageSection("Ingredients", trailing: { stepper }) {
             VStack(spacing: 0) {
                 ForEach(Array(recipe.ingredients.enumerated()), id: \.offset) { index, text in
-                    IngredientRow(line: IngredientLine(text), scale: item.servingsScale, isChecked: item.checkedIngredients.contains(index)) { toggle(index) }
+                    IngredientRow(line: IngredientLine(text), scale: item.servingsScale, isChecked: item.checkedIngredients.contains(index)) { item.toggleIngredient(index) }
                 }
                 if Features.isOn(.groceries) {
                     Button(action: addToGroceries) {
@@ -103,18 +103,7 @@ struct RecipeSection: View {
             paywall = .groceries
             return
         }
-        let now = Date.now
-        for (index, line) in ingredients.enumerated() {
-            context.insert(GroceryEntry(text: line, recipe: item, createdAt: now.addingTimeInterval(Double(index) / 1000)))
-        }
-    }
-
-    private func toggle(_ index: Int) {
-        if let position = item.checkedIngredients.firstIndex(of: index) {
-            item.checkedIngredients.remove(at: position)
-        } else {
-            item.checkedIngredients.append(index)
-        }
+        GroceryEntry.add(ingredients, for: item, in: context)
     }
 }
 

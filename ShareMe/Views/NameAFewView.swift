@@ -10,6 +10,7 @@ struct NameAFewView: View {
     @Environment(\.modelContext) private var context
     @Environment(LibrarySaver.self) private var saver
     @Environment(UndoableDelete.self) private var undoableDelete
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Just these, when they were picked before this was opened.
     var only: Set<UUID>?
     /// Where it's about Instagram's file, only what came from there.
@@ -42,6 +43,16 @@ struct NameAFewView: View {
             }
             .background(Color.page)
             .scrollDismissesKeyboard(.interactively)
+            // In a bar, which stays above the keyboard at every text size.
+            .floatingAtBottom {
+                if item != nil {
+                    ActionBar {
+                        Button(typed == nil ? "Skip" : "Save Name", action: next)
+                            .buttonStyle(ActionButtonStyle(kind: typed == nil ? .quiet : .main))
+                            .accessibilityIdentifier("nextToName")
+                    }
+                }
+            }
             .navigationTitle(item == nil ? "Name a Few" : "\(place + 1) of \(batch.count)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -55,17 +66,23 @@ struct NameAFewView: View {
 
     @ViewBuilder
     private func question(_ item: Item) -> some View {
-        if choices.count > 1 { collectionMenu }
-        if item.imageURLString != nil { CoverView(item: item, height: 232).accessibilityHidden(true) }
-        VStack(alignment: .leading, spacing: 6) {
-            NameText(text: item.title, size: 46, line: 43)
-            Text(facts(of: item)).foregroundStyle(Color.inkSecondary)
-            if let note = item.note?.nonEmpty { Text(note) }
+        let hasPicture = item.imageURLString != nil, isShort = isTyping && (hasPicture || typeSize.isAccessibilitySize)
+        // There's little room above the keyboard: only the picture stays while typing, and with the largest text nothing does.
+        if !isShort, choices.count > 1 { collectionMenu }
+        if hasPicture, !(isTyping && typeSize.isAccessibilitySize) {
+            CoverView(item: item, height: isTyping ? 130 : 232).accessibilityHidden(true)
         }
-        if let url = item.sourceURL {
-            Button { open(url) } label: { ActionLabel(item.platform.openLabel, symbol: "arrow.up.right") }
-                .buttonStyle(.quiet)
-                .accessibilityIdentifier("openToName")
+        if !isShort {
+            VStack(alignment: .leading, spacing: 6) {
+                NameText(text: item.title, size: 46, line: 43)
+                Text(facts(of: item)).foregroundStyle(Color.inkSecondary).accessibilityIdentifier("factsToName")
+                if let note = item.note?.nonEmpty { Text(note) }
+            }
+            if let url = item.sourceURL {
+                Button { open(url) } label: { ActionLabel(item.platform.openLabel, symbol: "arrow.up.right") }
+                    .buttonStyle(.quiet)
+                    .accessibilityIdentifier("openToName")
+            }
         }
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle("What is it?")
@@ -75,9 +92,6 @@ struct NameAFewView: View {
                 .focused($isTyping)
                 .accessibilityIdentifier("nameField")
                 .fieldStyle(isFocused: isTyping)
-            Button(typed == nil ? "Skip" : "Save Name", action: next)
-                .buttonStyle(ActionButtonStyle(kind: typed == nil ? .quiet : .main))
-                .accessibilityIdentifier("nextToName")
         }
     }
 

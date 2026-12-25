@@ -205,6 +205,66 @@ final class SavesImportTests: XCTestCase {
         XCTAssertEqual(try collections().map(\.name), ["Summer nails"])
     }
 
+    /// What's done with a save while Undo is still going counts too.
+    func testUndoKeepsWhatIsStarredOrPutOnTheListWhileItRuns() async throws {
+        let count = SavesImport.step * 5, context = library.context
+        await imports.start(saves(count), in: context)
+        let undoing = Task { await imports.undo(in: context) }
+        while try library.items().count == count { try await Task.sleep(for: .milliseconds(2)) }
+        let still = try library.items()
+        XCTAssertGreaterThan(still.count, 1)
+        for (number, item) in still.enumerated() {
+            if number % 2 == 0 { item.isFavorite = true } else { context.insert(GroceryEntry(text: "1 lemon", recipe: item)) }
+        }
+        await undoing.value
+        XCTAssertEqual(try library.items().count, still.count)
+    }
+
+    func testUndoKeepsACollectionThePersonSetUp() async throws {
+        let names = ["Dated", "Company", "Look", "Order", "Left alone"]
+        await imports.start(saves(10, in: names), in: library.context)
+        try collection("Dated").setDate(now.addingTimeInterval(30 * day))
+        try collection("Company").companion = "Dani"
+        try collection("Look").style = CollectionStyle(.list, .done)
+        try collection("Order").stopOrder = try collection("Order").saves().map(\.id.uuidString)
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try collections().map(\.name).sorted(), ["Company", "Dated", "Look", "Order"])
+        XCTAssertEqual(try collections().map { $0.items?.count }, [2, 2, 2, 2])
+        XCTAssertEqual(try library.items().count, 8)
+    }
+
+    /// "Where is this one?", for a save that was a place already.
+    func testUndoKeepsAPlaceThePersonPutOnTheMap() async throws {
+        await imports.start(saves(2), in: library.context)
+        try saved(0).category = .place
+        try saved(0).setPlace(PlaceDetails(name: "Tide Cafe"), named: "Tide Cafe")
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try left(), ["D0x"])
+    }
+
+    /// Shared here just before an import that has no dates, and taken in only after it.
+    func testUndoKeepsWhatWasSharedJustBeforeTheImport() async throws {
+        let shared = InboxEntry(createdAt: Date.now.addingTimeInterval(-60), input: ShareInput(url: URL(string: "https://www.instagram.com/reel/D0x/")))
+        try library.inbox.save(shared)
+        await imports.start([InstagramExport.Save(url: URL(string: "https://www.instagram.com/reel/D0x/")!),
+                             InstagramExport.Save(url: URL(string: "https://www.instagram.com/reel/D1x/")!)], in: library.context)
+        library.web.refuses = true
+        library.processor.drain(into: library.context)
+        await library.settle()
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try left(), ["D0x"])
+    }
+
+    /// Keep in Catch Up leaves no other mark than these two. One only opened goes.
+    func testUndoKeepsWhatWasKeptInCatchUp() async throws {
+        await imports.start(saves(2), in: library.context)
+        try saved(0).lastOpenedAt = now
+        try saved(0).openedBefore = now
+        try saved(1).lastOpenedAt = now
+        await imports.undo(in: library.context)
+        XCTAssertEqual(try left(), ["D0x"])
+    }
+
     // MARK: Home
 
     func testDoesNotBuryHome() async throws {
@@ -228,6 +288,20 @@ final class SavesImportTests: XCTestCase {
         let one = try XCTUnwrap(all.first { $0.importID != nil })
         one.rename(to: "Zebra nails")
         XCTAssertEqual(HomeContents.sections(home.items, in: .all, columns: 2, now: now).last?.count, 499)
+    }
+
+    /// Deleting the collection they came in says nothing about each of them.
+    func testDeletingAnImportedCollectionLeavesItsNamelessSavesSetAside() async throws {
+        await imports.start(saves(4, in: ["Nails"]), in: library.context)
+        let deleting = UndoableDelete(saver: library.saver)
+        deleting.delete(try collection("Nails"), isShared: false, in: library.context)
+        deleting.commit(in: library.context)
+        XCTAssertEqual(try library.items().map(\.isSetAside), [true, true, true, true])
+        // One put in a collection by hand is among the others.
+        let wedding = ItemCollection(name: "Wedding")
+        library.context.insert(wedding)
+        try saved(0).file(in: wedding)
+        XCTAssertFalse(try saved(0).isSetAside)
     }
 
     func testAloneTheyAreTheLibrary() async throws {
@@ -391,8 +465,39 @@ final class SavesImportTests: XCTestCase {
 
     private func exists(_ file: URL) -> Bool { FileManager.default.fileExists(atPath: file.path) }
 
+    private let postsFile = #"{"saved_saved_media":[{"title":"mina.makes","string_map_data":{"Saved on":{"href":"https://www.instagram.com/reel/C1a/","timestamp":1700000000}}}]}"#
+    private let collectionsFile = #"{"saved_saved_collections":[{"title":"Collection","string_map_data":{"Name":{"value":"Nails"}}},{"string_map_data":{"Name":{"href":"https://www.instagram.com/p/C2b/","value":"mina.makes"}}}]}"#
+
+    private func assertBothWereRead(_ copies: [URL], file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(imports.found?.export.saves.count, 2, file: file, line: line)
+        XCTAssertEqual(imports.found?.export.collections, ["Nails"], file: file, line: line)
+        XCTAssertNil(imports.problem, file: file, line: line)
+        XCTAssertFalse(copies.contains(where: exists), file: file, line: line)
+    }
+
+    func testFilesHandedOverTogetherAreReadTogether() async throws {
+        let copies = [try handedOver(postsFile), try handedOver(collectionsFile)], context = library.context
+        let first = Task { await imports.receive(copies[0], in: context) }
+        let second = Task { await imports.receive(copies[1], in: context) }
+        await first.value
+        await second.value
+        assertBothWereRead(copies)
+    }
+
+    func testAFileHandedOverWhileAnotherIsReadWaitsItsTurn() async throws {
+        // Long enough to still be reading.
+        let first = try handedOver(postsFile + String(repeating: " ", count: 5_000_000)), context = library.context
+        let reading = Task { await imports.receive(first, in: context) }
+        while !imports.isReading { await Task.yield() }
+        let second = try handedOver(collectionsFile)
+        await imports.receive(second, in: context)
+        await reading.value
+        assertBothWereRead([first, second])
+    }
+
     func testCopiesAreRemovedAlsoThoseLeftFromBefore() async throws {
         let leftOver = try handedOver(), file = try handedOver()
+        imports = anHourLater()
         await imports.open([file], in: library.context)
         XCTAssertFalse(exists(file))
         XCTAssertFalse(exists(leftOver))
@@ -415,6 +520,108 @@ final class SavesImportTests: XCTestCase {
         XCTAssertFalse(exists(copy))
         XCTAssertFalse(off.isAsked)
         XCTAssertNil(off.problem)
+    }
+
+    // MARK: A second file
+
+    func testASecondFileHandedOverLaterIsNotDeletedUnread() async throws {
+        let first = try handedOver(postsFile), second = try handedOver(collectionsFile)
+        await imports.receive(first, in: library.context)
+        XCTAssertTrue(exists(second), "it hasn't been handed over yet")
+        await imports.receive(second, in: library.context)
+        assertBothWereRead([first, second])
+    }
+
+    func testASecondFileJoinsTheResultThatIsShowing() async throws {
+        let first = try handedOver(postsFile)
+        await imports.receive(first, in: library.context)
+        let second = try handedOver(collectionsFile)
+        await imports.receive(second, in: library.context)
+        assertBothWereRead([first, second])
+        // Put away, so the next one is on its own.
+        imports.forgetFound()
+        await imports.receive(try handedOver(postsFile), in: library.context)
+        XCTAssertEqual(imports.found?.export.saves.count, 1)
+    }
+
+    func testADamagedSecondFileIsSaidAndTheResultStays() async throws {
+        await imports.receive(try handedOver(postsFile), in: library.context)
+        await imports.receive(try handedOver(#"{"saved_saved_collections":[{"ti"#), in: library.context)
+        XCTAssertEqual(imports.found?.export.saves.count, 1)
+        XCTAssertEqual(imports.found?.export.unreadFiles, 1)
+        XCTAssertNil(imports.problem)
+    }
+
+    // MARK: Old copies and switching off
+
+    /// As if the files that are there now had waited a while.
+    private func anHourLater(isOn: @escaping @MainActor () -> Bool = { true }) -> SavesImport {
+        SavesImport(saver: library.saver, file: file, isOn: isOn, now: { Date.now.addingTimeInterval(3600) })
+    }
+
+    func testOldCopiesGoAtLaunch() throws {
+        for isOn in [true, false] {
+            let copy = try handedOver()
+            _ = SavesImport(saver: library.saver, file: file, isOn: { isOn })
+            XCTAssertTrue(exists(copy), "it may be what opened the app")
+            _ = anHourLater(isOn: { isOn })
+            XCTAssertFalse(exists(copy), "\(isOn)")
+        }
+    }
+
+    private final class Switch { var isOn = true }
+
+    private func switched(_ feature: Switch) -> SavesImport { SavesImport(saver: library.saver, file: file, isOn: { feature.isOn }) }
+
+    func testSwitchedOffWhileWaitingForMoreNothingIsRead() async throws {
+        let feature = Switch(), imports = switched(feature), copy = try handedOver(postsFile), context = library.context
+        let receiving = Task { await imports.receive(copy, in: context) }
+        while !imports.isAsked { await Task.yield() }
+        feature.isOn = false
+        await receiving.value
+        XCTAssertNil(imports.found)
+        XCTAssertFalse(imports.isAsked)
+        XCTAssertFalse(exists(copy))
+    }
+
+    func testSwitchedOffWhileReadingNothingIsOffered() async throws {
+        let feature = Switch(), imports = switched(feature), context = library.context
+        let copy = try handedOver(postsFile + String(repeating: " ", count: 5_000_000))
+        let reading = Task { await imports.open([copy], in: context) }
+        while !imports.isReading { await Task.yield() }
+        feature.isOn = false
+        await reading.value
+        XCTAssertNil(imports.found)
+        XCTAssertNil(imports.problem)
+        XCTAssertFalse(exists(copy))
+    }
+
+    func testSwitchedOffOnTheWayItStopsAndWhatCameInCanBeUndone() async throws {
+        let feature = Switch(), imports = switched(feature), context = library.context, count = SavesImport.step * 5
+        let running = Task { await imports.start(saves(count), in: context) }
+        while (imports.job?.done ?? 0) < SavesImport.step { try await Task.sleep(for: .milliseconds(2)) }
+        feature.isOn = false
+        await running.value
+        XCTAssertEqual(imports.job?.isFinished, true)
+        XCTAssertLessThan(try library.items().count, count)
+        XCTAssertEqual(try library.items().count, imports.job?.added)
+        XCTAssertFalse(isListed)
+        await imports.undo(in: context)
+        XCTAssertEqual(try library.items().count, 0)
+    }
+
+    func testSwitchedOffItDoesNotStartOrCarryOn() async throws {
+        let feature = Switch(), imports = switched(feature)
+        library.disk.isFull = true
+        await imports.start(saves(5), in: library.context)
+        library.disk.isFull = false
+        feature.isOn = false
+        await imports.resume(in: library.context)
+        XCTAssertEqual(imports.job?.isFinished, true)
+        XCTAssertFalse(isListed)
+        let before = imports.job
+        await imports.start(saves(3), in: library.context)
+        XCTAssertEqual(imports.job, before)
     }
 
     /// The file's times can be a little ahead.

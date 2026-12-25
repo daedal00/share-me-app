@@ -57,7 +57,12 @@ struct LibraryView: View {
 
     @State private var filter: LibraryFilter = .all
     @State private var organizing: Item?
+    @State private var suggester = InterestSuggester()
+    /// What the sheet was opened with, so nothing moves under a finger in it.
+    @State private var asked: AskedCollection?
     @State private var showingAdd = false
+    /// Just added here, and said so for a little while: in a long library it's out of sight.
+    @State private var added: UUID?
     @State private var startingCollection = false
     @State private var showingSettings = false
     @State private var showingGroceries = false
@@ -117,6 +122,14 @@ struct LibraryView: View {
             .onChange(of: undoableDelete.pendingCollection?.id) { _, id in if let id { close { $0.collection?.id == id } } }
             .onChange(of: savesImport.isAsked, initial: true) { _, asked in if asked { bringSaves() } }
             .onChange(of: isShown) { _, shown in if shown { shownAt = .now } }
+            .task(id: suggestionKey) { await suggest() }
+            .sheet(item: $asked) { asked in
+                InterestSuggestionSheet(offer: asked.offer, existing: asked.existing) { left in
+                    suggester.accept(asked.offer, leaving: left, into: asked.existing, in: context, undo: undoableDelete)
+                } onNo: {
+                    suggester.decline(asked.offer, in: context, undo: undoableDelete)
+                }
+            }
     }
 
     private func close(_ shouldClose: (Route) -> Bool) { path.removeAll(where: shouldClose) }
@@ -153,11 +166,17 @@ struct LibraryView: View {
                 .tint(Color.accentText)
                 .animation(.snappy, value: filter)
                 .animation(.snappy, value: home.items.count)
+                .animation(.snappy, value: added)
+                .task(id: added) {
+                    guard added != nil else { return }
+                    try? await Task.sleep(for: .seconds(8))
+                    if !Task.isCancelled { added = nil }
+                }
         }
     }
 
     private var sheets: LibrarySheets {
-        LibrarySheets(showingAdd: $showingAdd, startingCollection: $startingCollection, showingSettings: $showingSettings, showingInstagram: $showingInstagram, bringing: $bringing,
+        LibrarySheets(showingAdd: $showingAdd, added: $added, startingCollection: $startingCollection, showingSettings: $showingSettings, showingInstagram: $showingInstagram, bringing: $bringing,
                       showingAIQuestion: $showingAIQuestion, showingGroceries: $showingGroceries, catchingUp: $catchingUp, organizing: $organizing) { collection, opening in
             path = [.collection(collection, opening)]
         }
@@ -243,6 +262,7 @@ struct LibraryView: View {
                     FilterBar(selection: $filter, tabs: home.tabs)
                         .padding(.top, today.isEmpty ? 0 : 14)
                         .id(Self.tabs)
+                    suggestionRow
                     saves(home).padding(.top, 20)
                 }
             }
@@ -252,6 +272,32 @@ struct LibraryView: View {
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { [movement] _ in movement.last = .now }
         }
         .refreshable { processor.drain(into: context) }
+    }
+
+    /// Directly above the saves, and only there. Never with another question.
+    @ViewBuilder
+    private var suggestionRow: some View {
+        if hasInterests, filter == .all, !deepReader.isWaitingForAnswer, !savesImport.isRunning, let offer = suggester.offer(without: undoableDelete.pending?.id) {
+            let existing = ownCollections.first { offer.interest.isNamed($0.name) }
+            InterestSuggestionRow(offer: offer, existing: existing) { asked = AskedCollection(offer: offer, existing: existing) }
+                .padding(.horizontal, Metrics.margin)
+                .padding(.top, 4)
+        }
+    }
+
+    /// Worked out again each time Home is left in peace after something may have changed.
+    private var suggestionKey: [AnyHashable] {
+        [hasInterests && isIdle && asked == nil, items.count, items.first?.id, collections.map(\.id)]
+    }
+
+    private func suggest() async {
+        guard hasInterests, isIdle, asked == nil else { return }
+        // Several changes often come together.
+        try? await Task.sleep(for: .milliseconds(500))
+        guard !Task.isCancelled else { return }
+        // Filing into a shared collection would send the save to the others.
+        let shared = collections.filter { sharing.isOn && sharing.shared(from: $0.id) != nil }.map(\.name)
+        await suggester.refresh(items, without: shared)
     }
 
     private func saves(_ home: HomeContents) -> some View {
@@ -290,6 +336,12 @@ struct LibraryView: View {
             if let text = undoableDelete.text {
                 UndoBanner(text: text) { undoableDelete.undo() }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let item = home.items.first(where: { $0.id == added }) {
+                UndoBanner(text: "Saved “\(item.title)”", button: "Open", identifier: "openAdded") {
+                    added = nil
+                    path = [.item(item)]
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             let toBuy = groceries.count { !$0.isChecked }
             if !home.items.isEmpty || toBuy > 0 || (hasInterests && !collections.isEmpty) {
@@ -309,7 +361,7 @@ struct LibraryView: View {
 
     /// Home is showing and nothing is going on.
     private var isIdle: Bool {
-        let isCovered = showingAdd || startingCollection || showingSettings || showingGroceries || showingInstagram || showingAIQuestion || organizing != nil || catchingUp != nil || bringing != nil
+        let isCovered = showingAdd || startingCollection || showingSettings || showingGroceries || showingInstagram || showingAIQuestion || organizing != nil || catchingUp != nil || bringing != nil || asked != nil
         return isShown && !isCovered && imports.interrupted.isEmpty && !savesImport.isRunning && filter == .all && undoableDelete.text == nil && !processor.isProcessing && !deepReader.isWaitingForAnswer
     }
 
@@ -327,7 +379,7 @@ struct LibraryView: View {
     private func closeSheets() {
         (showingAdd, showingSettings, showingGroceries, showingInstagram) = (false, false, false, false)
         (organizing, catchingUp, showingAIQuestion, showingDailyPick, paywall, startingCollection) = (nil, nil, false, false, nil, false)
-        bringing = nil
+        (bringing, asked) = (nil, nil)
     }
 
     /// A file came from another app, whatever was showing.
@@ -366,6 +418,12 @@ struct LibraryView: View {
     }
 }
 
+private struct AskedCollection: Identifiable {
+    let id = UUID()
+    let offer: InterestSuggester.Offer
+    let existing: ItemCollection?
+}
+
 /// Bringing in Instagram's file, and naming what has no name.
 private enum BringPage: String, Identifiable {
     case saves, names, importedNames
@@ -377,6 +435,7 @@ private struct LibrarySheets: ViewModifier {
     @Environment(InboxProcessor.self) private var processor
     @Environment(DeepReader.self) private var deepReader
     @Binding var showingAdd: Bool
+    @Binding var added: UUID?
     @Binding var startingCollection: Bool
     @Binding var showingSettings: Bool
     @Binding var showingInstagram: Bool
@@ -390,7 +449,12 @@ private struct LibrarySheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             // Full height from the start: the keyboard is up at once, and a shorter sheet would jump, with Add under the finger.
-            .sheet(isPresented: $showingAdd) { AddLinkSheet() }
+            .sheet(isPresented: $showingAdd) {
+                AddLinkSheet { item in
+                    added = item.id
+                    AccessibilityNotification.Announcement("Saved \(item.title)").post()
+                }
+            }
             .sheet(isPresented: $startingCollection) { StartCollection(onStart: onStartCollection) }
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .sheet(isPresented: $showingInstagram) { ConnectInstagramView() }
@@ -424,7 +488,7 @@ struct ItemMenu: View {
 
     var body: some View {
         Button {
-            item.isFavorite.toggle()
+            item.toggleFavorite()
         } label: {
             Label(item.isFavorite ? "Unfavorite" : "Favorite", systemImage: item.isFavorite ? "star.slash" : "star")
         }

@@ -123,7 +123,7 @@ public enum RecipeParser {
         return TextTools.rawLines(caption).flatMap { written -> [Line] in
             let line = TextTools.stripBullet(written)
             let hasBullet = line != written
-            return headingInside.replacing(in: line, with: "\n").components(separatedBy: "\n").flatMap { part -> [Line] in
+            return headingInside.replacing(in: line, with: "\n").components(separatedBy: "\n").flatMap(numberedParts).flatMap { part -> [Line] in
                 let part = TextTools.trimmed(part)
                 let pieces = inlineBullet.replacing(in: part, with: "\n").components(separatedBy: "\n").map(TextTools.trimmed)
                 if pieces.count >= 3, let last = pieces.last {
@@ -136,6 +136,23 @@ public enum RecipeParser {
                 return listInSentence(part) ?? [Line(part, hasBullet: hasBullet)]
             }
         }.filter { !$0.text.isEmpty }
+    }
+
+    /// The one that starts a list: at the start of the line, or of a sentence.
+    private static let firstNumber = Pattern(#"(?:^|[.!?:…]\s)\s*1[.)]\s+\p{L}"#)
+    /// A word has to follow, so "2. 5 cups", "$1.50" and "8.30" aren't numbers of steps.
+    private static let inlineNumber = Pattern(#"(?<!\S)(\d{1,2})[.)]\s+(?=\p{L})"#)
+
+    /// "1. Fry it 2. Warm them 3. Serve", written on one line, one step to a line.
+    private static func numberedParts(_ line: String) -> [String] {
+        guard firstNumber.matches(line) else { return [line] }
+        var next = 1
+        let split = inlineNumber.replacing(in: line) { groups in
+            guard let number = groups[0], groups[1].flatMap({ Int($0) }) == next else { return nil }
+            next += 1
+            return "\n" + number
+        }
+        return next > 2 ? split.components(separatedBy: "\n") : [line]
     }
 
     /// "Lazy dinner: 1 can tuna, 2 tbsp mayo, 1 tsp sriracha. That's it." → the name, three ingredients and the rest.

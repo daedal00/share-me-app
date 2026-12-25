@@ -21,6 +21,29 @@ final class GroceryEntry {
 }
 
 extension GroceryEntry {
+    /// Puts a recipe's ingredients on the list, in the order they're written.
+    @MainActor
+    static func add(_ lines: [String], for recipe: Item?, in context: ModelContext) {
+        let now = Date.now
+        for (index, line) in lines.enumerated() {
+            context.insert(GroceryEntry(text: line, recipe: recipe, createdAt: now.addingTimeInterval(Double(index) / 1000)))
+        }
+        context.storeNow()
+    }
+
+    /// Into the cart, or back out of it.
+    @MainActor
+    static func check(_ entries: [GroceryEntry], _ isChecked: Bool) {
+        for entry in entries { entry.isChecked = isChecked }
+        entries.first?.modelContext?.storeNow()
+    }
+
+    @MainActor
+    static func remove(_ entries: [GroceryEntry], in context: ModelContext) {
+        entries.forEach(context.delete)
+        context.storeNow()
+    }
+
     /// Brings a list in line with a recipe that was just edited: lines that are gone leave, new ones join.
     /// Does nothing if the recipe isn't on the list, and leaves what's already in the cart.
     @MainActor

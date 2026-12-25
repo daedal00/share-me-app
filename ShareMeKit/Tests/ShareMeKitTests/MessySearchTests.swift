@@ -33,6 +33,20 @@ final class MessySearchTests: XCTestCase {
         ("red bike", "p11"), ("fish tank", "p12"), ("skiing photo", "p13"), ("board game night", "p14"),
     ]
 
+    /// Written by someone who had not seen search, to judge it once. They have been looked at one by one since, so they are
+    /// known: they no longer show how search does with new words. "lib:" is a save from `SearchLibrary`.
+    static let known: [Search] = [
+        ("chicago pasta resturant with the long line", "c2"), ("stretches for a sore back before sleep", "c5"), ("fungus gnats", "c8"),
+        ("one bedroom with washer dryer under 2000", "s1"), ("running shoes on sale", "s4"), ("octopus novel", "s7"), ("monitor arm", "s10"),
+        ("that aggressive chess opening", "c13"), ("waterproof the tent", "c16"), ("easy gutiar songs", "c19"), ("kids reading at the library", "s12"),
+        ("camera settings for stars", "s15"), ("manicura navideña", "lib:n4"), ("pelo corto con flequillo", "lib:h2"), ("reflejos rubios pelo castaño", "lib:h8"),
+        ("como combinar un blazer", "lib:o5"), ("lamp from last month", "lib:d2"), ("apartment in portugal", "lib:d8"), ("spanish omlette", "lib:r4"),
+        ("breakfast to make the night before", "lib:r9"), ("bar con terraza en madrid", "lib:c5"), ("japan shop with pens and notebooks", "lib:s1"),
+        ("cute little shops in seoul", "lib:s6"), ("jeju trip october", "lib:t3"), ("svt pcs for sale", "lib:k1"), ("what to bring to a concert", "lib:k6"),
+        ("books like sally rooney", "lib:b4"), ("pothos cuttings in water", "lib:p2"), ("abs workout sweatwithsam", "lib:w1"),
+        ("stretches for sitting all day", "lib:w6"),
+    ]
+
     /// Nothing in the library is what these look for, so none should seem to have been found for sure.
     static let nothing = ["kayak rental", "piano teacher", "scuba certification", "mortgage rates", "surf lessons", "escape room downtown", "car seat installation",
                           "parrot cage", "knife sharpening", "marathon training plan", "fondue set", "tax return deadline", "snowboard wax", "horse riding lessons",
@@ -40,7 +54,13 @@ final class MessySearchTests: XCTestCase {
 
     static let saves = MessyLibrary.saves
     private static let ids = saves.map { _ in UUID() }
-    private static let keys = Dictionary(uniqueKeysWithValues: zip(ids, saves.map(\.key)))
+    private static let keys = Dictionary(uniqueKeysWithValues: zip(ids, saves.map { key(of: $0) }))
+
+    private static func key(of save: MessyLibrary.Save) -> String {
+        guard save.key.isEmpty, save.item.title != "Picture",
+              let older = SearchLibrary.saves.first(where: { $0.title == save.item.title }) else { return save.key }
+        return "lib:\(older.key)"
+    }
 
     static func documents(_ saves: [MessyLibrary.Save], _ ids: [UUID]) -> [SearchDocument] {
         zip(saves, ids).map { save, id in
@@ -81,6 +101,15 @@ final class MessySearchTests: XCTestCase {
         print("MESSY experiment: \(score.found) of 30 in the first five, \(score.others) other saves in the first three; bare links \(bare.found) of 10")
         score.misses.forEach { print("MESSY   miss \($0)") }
         XCTAssertGreaterThanOrEqual(score.found, 27)
+    }
+
+    func testKnownSearches() {
+        for search in Self.known { XCTAssertTrue(Self.saves.map { Self.key(of: $0) }.contains(search.key), search.words) }
+        XCTAssertEqual(Self.known.count, 30)
+        let score = Self.score(Self.known)
+        print("MESSY known: \(score.found) of 30 in the first five, \(score.others) other saves in the first three")
+        score.misses.forEach { print("MESSY   miss \($0)") }
+        XCTAssertGreaterThanOrEqual(score.found, 24)
     }
 
     /// Only the numbers: seeing which ones miss would be the start of tuning for them.
