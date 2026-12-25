@@ -1905,6 +1905,29 @@ final class ShareMeUITests: XCTestCase {
         snapshot("97-ai-in-settings")
     }
 
+    /// What happens to every save is said first: the link's site sees a visit, and Apple Maps is asked about places.
+    func testThePrivacyPageSaysWhatASaveDoes() {
+        for (mode, arguments) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("largest", Self.largestText)] {
+            app.launchArguments = ["-uiTesting", "-sampleDeepRead"] + arguments
+            app.launch()
+            app.buttons["Settings"].tap()
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 3))
+            let privacy = app.buttons["Reading & Privacy"]
+            for _ in 0..<8 where !privacy.exists || !privacy.isHittable { app.swipeUp() }
+            privacy.tap()
+            XCTAssertTrue(app.navigationBars["Reading & Privacy"].waitForExistence(timeout: 3))
+            let says = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'so that site can see the visit' AND label CONTAINS 'Apple Maps'")).firstMatch
+            XCTAssertTrue(says.waitForExistence(timeout: 3), mode)
+            sleep(1)
+            snapshot("97-privacy-\(mode)")
+            for page in 2...(mode == "largest" ? 7 : 3) {
+                app.swipeUp()
+                sleep(1)
+                snapshot("97-privacy-\(mode)-\(page)")
+            }
+        }
+    }
+
     // MARK: Finishing a recipe
 
     private func field(_ identifier: String) -> XCUIElement { app.descendants(matching: .any)[identifier].firstMatch }
