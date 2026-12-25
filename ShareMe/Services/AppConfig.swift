@@ -120,6 +120,12 @@ enum AppConfig {
         set { perInstall.set(newValue, forKey: "sharedAgain") }
     }
 
+    /// What the latest shares gave their saves, for when the share sheet adds to one the app already has.
+    static var givenByShares: [Given] {
+        get { perInstall.data(forKey: "givenByShares").flatMap { try? JSONDecoder().decode([Given].self, from: $0) } ?? [] }
+        set { perInstall.set(try? JSONEncoder().encode(newValue), forKey: "givenByShares") }
+    }
+
     // MARK: Daily Pick
 
     /// UI tests start over each time.

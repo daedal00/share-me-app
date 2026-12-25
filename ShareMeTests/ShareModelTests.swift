@@ -193,6 +193,120 @@ final class ShareModelTests: XCTestCase {
         XCTAssertEqual(item.note, "for Ana")
     }
 
+    // MARK: The app took the save in while the sheet was still open
+
+    /// A sheet on a shared link, whose save the app already has.
+    private func taken(_ library: TestLibrary) async -> ShareModel {
+        let model = ShareModel(inbox: library.inbox, pipeline: ExtractionPipeline(fetcher: web))
+        await model.save(input)
+        await take(library)
+        return model
+    }
+
+    private func take(_ library: TestLibrary, with processor: InboxProcessor? = nil) async {
+        (processor ?? library.processor).drain(into: library.context)
+        await library.settle()
+    }
+
+    private func type(_ model: ShareModel, name: String, note: String, into library: TestLibrary, with processor: InboxProcessor? = nil) async {
+        model.name = name
+        model.note = note
+        model.store()
+        await take(library, with: processor)
+    }
+
+    func testHalfThenAllIsOneNameAndOneNote() async throws {
+        let library = try TestLibrary()
+        let model = await taken(library)
+        await type(model, name: "Lem", note: "for", into: library)
+        await type(model, name: "Lemon bars", note: "for Ana", into: library)
+        var item = try library.onlyItem()
+        XCTAssertEqual(item.title, "Lemon bars")
+        XCTAssertEqual(item.note, "for Ana")
+        await type(model, name: "Lime bars", note: "Ben", into: library)
+        item = try library.onlyItem()
+        XCTAssertEqual(item.title, "Lime bars")
+        XCTAssertEqual(item.note, "Ben")
+    }
+
+    func testEmptiedAgainTakesThemBack() async throws {
+        let library = try TestLibrary()
+        let model = await taken(library)
+        let before = try library.onlyItem().title
+        await type(model, name: "Lem", note: "for", into: library)
+        await type(model, name: "", note: "", into: library)
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.title, before)
+        XCTAssertFalse(item.titleIsEdited)
+        XCTAssertNil(item.note)
+    }
+
+    func testARenameInTheAppStays() async throws {
+        let library = try TestLibrary()
+        let model = await taken(library)
+        await type(model, name: "Lem", note: "", into: library)
+        try library.onlyItem().rename(to: "Sunday bake")
+        await type(model, name: "Lemon bars", note: "", into: library)
+        XCTAssertEqual(try library.onlyItem().title, "Sunday bake")
+        await type(model, name: "", note: "", into: library)
+        XCTAssertEqual(try library.onlyItem().title, "Sunday bake")
+    }
+
+    func testANoteWrittenInTheAppStays() async throws {
+        let library = try TestLibrary()
+        let model = await taken(library)
+        await type(model, name: "", note: "for", into: library)
+        try library.onlyItem().note = "for\nbuy lemons"
+        await type(model, name: "", note: "for Ana", into: library)
+        XCTAssertEqual(try library.onlyItem().note, "for Ana\nbuy lemons")
+        // Rewritten: theirs stays as it is, and what was typed since isn't lost.
+        try library.onlyItem().note = "ask Ben"
+        await type(model, name: "", note: "for Ana and Jo", into: library)
+        XCTAssertEqual(try library.onlyItem().note, "ask Ben\nfor Ana and Jo")
+    }
+
+    func testTheAppKilledInBetween() async throws {
+        let library = try TestLibrary()
+        let model = await taken(library)
+        await type(model, name: "Lem", note: "for", into: library)
+        let relaunched = InboxProcessor(deepReader: nil, saver: library.saver, inbox: library.inbox, network: library.network,
+                                        pipeline: ExtractionPipeline(fetcher: library.web), attempts: ReadAttempts(file: library.readsFile))
+        await type(model, name: "Lemon bars", note: "for Ana", into: library, with: relaunched)
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.title, "Lemon bars")
+        XCTAssertEqual(item.note, "for Ana")
+    }
+
+    /// The share is of a post that was saved before, so it's that save the sheet adds to.
+    func testHalfThenAllOnAPostSavedBefore() async throws {
+        let library = try TestLibrary()
+        let post = ShareInput(url: URL(string: "https://www.instagram.com/reel/C5one/"))
+        library.processor.add(post, into: library.context)
+        await library.settle()
+        let first = try library.onlyItem()
+        first.rename(to: "Red nails")
+        first.note = "from May"
+        let model = ShareModel(inbox: library.inbox, pipeline: ExtractionPipeline(fetcher: web))
+        await model.save(post)
+        await take(library)
+        await type(model, name: "Che", note: "for", into: library)
+        await type(model, name: "Cherry", note: "for Ana", into: library)
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.title, "Red nails")
+        // Two names of their own: neither is lost.
+        XCTAssertEqual(item.note, "from May\nfor Ana\nCherry")
+    }
+
+    /// A note that was there already isn't the sheet's to change.
+    func testTheirOwnWordsAreNotReplaced() async throws {
+        let library = try TestLibrary()
+        let model = await taken(library)
+        try library.onlyItem().note = "for Ana"
+        await type(model, name: "", note: "for", into: library)
+        await type(model, name: "", note: "Ben", into: library)
+        XCTAssertEqual(try library.onlyItem().note, "for Ana\nBen")
+    }
+
     // MARK: A save that fails
 
     /// The inbox's folder is a file here, so nothing can be written to it until that's gone.
