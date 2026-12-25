@@ -22,12 +22,41 @@ public struct AddedPictures: Equatable, Sendable {
     public var message: String {
         var parts: [String] = []
         if added > 0 || count == 0 { parts.append(added == 1 ? "1 picture added" : "\(added) pictures added") }
+        return Self.sentences(parts + others)
+    }
+
+    /// What there is to say once every added picture has been read. Words are something to search for, which is no
+    /// promise that a search finds it. The numbers are of the saves that are still there.
+    public func receipt(withWords: Int, without: Int) -> String {
+        let came = withWords + without
+        guard came > 0 else { return message }
+        var parts = ["\(came) came in"]
+        if came == 1 {
+            parts.append(withWords == 1 ? "It has words to search" : "It has no words to search yet")
+        } else if without == 0 {
+            parts.append("All of them have words to search")
+        } else if withWords == 0 {
+            parts.append("None of them has words to search yet")
+        } else {
+            parts.append(withWords == 1 ? "1 has words to search" : "\(withWords) have words to search")
+            parts.append(without == 1 ? "1 doesn’t yet" : "\(without) don’t yet")
+        }
+        return Self.sentences(parts + others)
+    }
+
+    /// The pictures that weren't added.
+    private var others: [String] {
+        var parts: [String] = []
         if repeated > 0 { parts.append(repeated == 1 ? "1 was already here" : "\(repeated) were already here") }
         if unopened > 0 { parts.append("\(unopened) couldn’t be opened") }
         if unstored > 0 { parts.append("\(unstored) couldn’t be stored: your iPhone may be full") }
         // Nobody can tell which ones from a number, and with repeats skipped they don't need to.
         if !isComplete { parts.append("Choose them all again to retry. The ones already here are skipped") }
-        return parts.joined(separator: ". ") + (parts.count > 1 ? "." : "")
+        return parts
+    }
+
+    private static func sentences(_ parts: [String]) -> String {
+        parts.joined(separator: ". ") + (parts.count > 1 ? "." : "")
     }
 }
 

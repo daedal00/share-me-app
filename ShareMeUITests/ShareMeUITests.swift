@@ -302,10 +302,10 @@ final class ShareMeUITests: XCTestCase {
     /// "+" takes several pictures at once, as a collection does.
     func testSeveralPicturesFromPlus() {
         addSeveralPicturesFromPlus()
-        XCTAssertTrue(app.staticTexts["4 pictures added"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["4 came in. None of them has words to search yet."].waitForExistence(timeout: 20))
         XCTAssertFalse(app.textFields["addLinkField"].exists)
         app.buttons["closePictures"].tap()
-        XCTAssertTrue(app.staticTexts["4 pictures added"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["4 came in. None of them has words to search yet."].waitForNonExistence(timeout: 5))
     }
 
     /// "Name Them" goes through just these, and then only those still without a name.
@@ -331,6 +331,54 @@ final class ShareMeUITests: XCTestCase {
         let choose = app.buttons["choosePicture"]
         XCTAssertTrue(choose.waitForExistence(timeout: 5))
         choose.tap()
+    }
+
+    /// "Add Screenshots" says at the end how many have words, and offers to name the ones without.
+    func testAddingScreenshots() { photographScreenshots("light") }
+    func testDesignScreenshotsDark() { photographScreenshots("dark", "-forceDarkMode") }
+    func testDesignScreenshotsLargestText() { photographScreenshots("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    private func photographScreenshots(_ mode: String, _ arguments: String...) {
+        let start = ["-uiTesting", "-sampleLinks", "-samplePhotos", "-features", "instagramImport=off"] + arguments
+        let add = app.buttons["addScreenshots"]
+        for paused in [true, false] {
+            app.launchArguments = start + (paused ? ["-picturesPaused"] : [])
+            app.launch()
+            app.buttons["addButton"].tap()
+            XCTAssertTrue(add.waitForExistence(timeout: 5))
+            reveal(add)
+            if paused {
+                sleep(1)
+                snapshot("screenshots-\(mode)-1-add")
+            }
+            add.tap()
+            if paused {
+                XCTAssertTrue(text(containing: "Low Power Mode").waitForExistence(timeout: 30))
+                XCTAssertFalse(app.buttons["nameThem"].exists, "no numbers until the words are read")
+                sleep(1)
+                XCTAssertTrue(app.buttons["closePictures"].exists, "it can be put away while it waits")
+                snapshot("screenshots-\(mode)-2-paused")
+                app.terminate()
+            }
+        }
+        XCTAssertTrue(app.staticTexts["5 came in. 1 has words to search. 4 don’t yet."].waitForExistence(timeout: 60))
+        sleep(1)
+        snapshot("screenshots-\(mode)-3-receipt")
+        app.buttons["nameThem"].tap()
+        XCTAssertTrue(app.navigationBars["1 of 4"].waitForExistence(timeout: 5))
+    }
+
+    /// Closed in the middle: the next time, it says how many to choose again.
+    func testDesignPicturesLeftBehind() {
+        for (mode, arguments) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("largest", Self.largestText)] {
+            let left = "<dict><key>00000000-0000-0000-0000-000000000000</key><integer>212</integer></dict>"
+            app.launchArguments = ["-uiTesting", "-sampleLinks", "-unfinishedPictures", left] + arguments
+            app.launch()
+            XCTAssertTrue(app.alerts["212 Pictures Weren’t Added"].waitForExistence(timeout: 10))
+            sleep(1)
+            snapshot("screenshots-\(mode)-4-left-behind")
+            app.terminate()
+        }
     }
 
     func testDesignSeveralPicturesLight() { photographSeveralPictures("light") }
@@ -1541,7 +1589,7 @@ final class ShareMeUITests: XCTestCase {
         snapshot("102-collection-date")
         save.tap()
         XCTAssertTrue(field("picturesAdded").waitForExistence(timeout: 5))
-        XCTAssertEqual(field("picturesAdded").label, "4 pictures added")
+        XCTAssertEqual(field("picturesAdded").label, "4 came in. None of them has words to search yet.")
         XCTAssertTrue(app.buttons["collectionDate"].label.contains("Dani"))
         sleep(1)
         snapshot("103-pictures-added")

@@ -18,45 +18,72 @@ struct PicturesAdded: View {
 
     var body: some View {
         if status.isRunning {
+            working(status.pause?.message ?? status.progress)
+        } else if !status.unreadYet.isEmpty {
+            // No numbers about words until every picture has been read.
+            let reading = "Reading \(status.added.count - status.unreadYet.count + 1) of \(status.added.count)…"
+            working(status.pause.map { "They’re in. \($0.message)" } ?? reading)
+        } else {
+            receipt
+        }
+    }
+
+    @ViewBuilder
+    private func working(_ text: String) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 24))
+        layout {
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-                Text(status.pause?.message ?? status.progress)
+                Text(text)
             }
             .frame(minHeight: 44)
             .accessibilityElement(children: .combine)
-        } else {
-            let leaves = leavesByItself
-            VStack(alignment: .leading, spacing: onClose == nil ? 14 : 0) {
-                said
-                if onClose == nil {
-                    if let onName, !nameless.isEmpty {
-                        Button { onName(nameless) } label: { OptionLabel(text: "Name Them", symbol: "pencil") }
-                            .buttonStyle(.option)
-                            .accessibilityIdentifier("nameThem")
-                    }
-                } else {
-                    buttons
+            .accessibilityIdentifier("picturesWorking")
+            // Reading hundreds takes minutes, and longer if it has to wait. Every picture is in by then.
+            if !status.isRunning, let onClose {
+                Button("Close", action: onClose)
+                    .frame(minHeight: 44)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Color.accentText)
+                    .accessibilityIdentifier("closePictures")
+            }
+        }
+    }
+
+    private var receipt: some View {
+        let added = addedSaves
+        let wordless = Set(added.filter(\.rawText.isEmpty).map(\.id))
+        let nameless = nameless(among: wordless)
+        let leaves = leavesByItself && nameless.isEmpty
+        return VStack(alignment: .leading, spacing: onClose == nil ? 14 : 0) {
+            said(status.outcome.receipt(withWords: added.count - wordless.count, without: wordless.count))
+            if onClose == nil {
+                if let onName, !nameless.isEmpty {
+                    Button { onName(nameless) } label: { OptionLabel(text: "Name Them", symbol: "pencil") }
+                        .buttonStyle(.option)
+                        .accessibilityIdentifier("nameThem")
                 }
+            } else {
+                buttons(naming: nameless)
             }
-            .task(id: leaves) {
-                guard leaves else { return }
-                try? await Task.sleep(for: .seconds(8))
-                if !Task.isCancelled { onClose?() }
-            }
+        }
+        .task(id: leaves) {
+            guard leaves else { return }
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { onClose?() }
         }
     }
 
     /// Once there's nothing left to do about them. Not from under someone who needs longer to get to it.
     private var leavesByItself: Bool {
-        onClose != nil && !isVoiceOverOn && !typeSize.isAccessibilitySize
-            && status.outcome.isComplete && status.unreadYet.isEmpty && nameless.isEmpty
+        onClose != nil && !isVoiceOverOn && !typeSize.isAccessibilitySize && status.outcome.isComplete
     }
 
-    private var said: some View {
+    private func said(_ message: String) -> some View {
         let isGood = status.outcome.isComplete
-        let message = status.outcome.message
+        let ticks = isHaveWant && status.outcome.added == status.outcome.count
         return Label {
-            Text(isHaveWant && status.outcome.added == status.outcome.count ? "\(message). Tick the ones you have." : message)
+            Text(ticks ? "\(message.hasSuffix(".") ? message : message + ".") Tick the ones you have." : message)
         } icon: {
             Image(systemName: isGood ? "checkmark" : "exclamationmark.circle").fontWeight(.semibold).foregroundStyle(isGood ? Color.done : .accentText)
         }
@@ -64,7 +91,7 @@ struct PicturesAdded: View {
         .accessibilityIdentifier("picturesAdded")
     }
 
-    private var buttons: some View {
+    private func buttons(naming nameless: Set<UUID>) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 24))
         return layout {
             if let onName, !nameless.isEmpty {
@@ -76,9 +103,16 @@ struct PicturesAdded: View {
         .foregroundStyle(Color.accentText)
     }
 
-    /// Only once their words have been read, which may give some of them a name.
-    private var nameless: Set<UUID> {
-        guard status.unreadYet.isEmpty else { return [] }
-        return Set(NameAFewView.waiting(in: context, without: undoableDelete.pending?.id, only: Set(status.added)).map(\.id))
+    /// The saves these pictures became that are still there.
+    private var addedSaves: [Item] {
+        let ids = status.added, deleted = undoableDelete.pending?.id
+        guard !ids.isEmpty else { return [] }
+        return ((try? context.saves(FetchDescriptor<Item>(predicate: #Predicate { ids.contains($0.id) }))) ?? []).filter { $0.id != deleted }
+    }
+
+    /// Those without words that have no name either.
+    private func nameless(among wordless: Set<UUID>) -> Set<UUID> {
+        guard !wordless.isEmpty else { return [] }
+        return Set(NameAFewView.waiting(in: context, without: undoableDelete.pending?.id, only: wordless).map(\.id))
     }
 }

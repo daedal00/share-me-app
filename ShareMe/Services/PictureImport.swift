@@ -61,6 +61,10 @@ final class PictureImport {
     }
 
     static func pauseNow(isReading: Bool) -> AddingPause? {
+        #if DEBUG
+        // For pictures of the screens: no simulator saves power.
+        if AppConfig.hasArgument("-picturesPaused"), isReading { return .savingPower }
+        #endif
         let device = UIDevice.current, process = ProcessInfo.processInfo
         device.isBatteryMonitoringEnabled = true
         let room = try? URL.applicationSupportDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
