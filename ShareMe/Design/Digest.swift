@@ -88,8 +88,9 @@ extension Item {
     /// Why there's less here than there could be, when the link couldn't be read.
     var readProblem: String? {
         guard status == .failed else { return nil }
-        return ReadRetry.hasGivenUp(failures: readFailures) ? "Couldn’t read this post. To try once more, choose Read Again."
-            : "Couldn’t reach this post. \(AppInfo.name) will try again."
+        let what = platform == .web ? "page" : "post"
+        return ReadRetry.hasGivenUp(failures: readFailures) ? "Couldn’t read this \(what). To try once more, choose Read Again."
+            : "Couldn’t reach this \(what). \(AppInfo.name) will try again."
     }
 
     /// Instagram gives us a post's words without its link at times. The person can still get back to it there.
