@@ -5,6 +5,10 @@ import SwiftData
 import SwiftUI
 import ShareMeKit
 
+private extension Item {
+    var collectionIDs: Set<UUID> { Set((collections ?? []).map(\.id)) }
+}
+
 /// Moves shares from the App Group inbox into the library and finishes parsing them.
 @MainActor
 @Observable
@@ -20,7 +24,7 @@ final class InboxProcessor {
     /// Shares that are in the library but may not be on disk yet, so a second try doesn't import them twice.
     private var unsaved: [UUID: InboxEntry] = [:]
     /// What the latest shares gave their saves. Written down only with the library, so it says what's on disk.
-    @ObservationIgnored private var given = AppConfig.givenByShares
+    @ObservationIgnored private let given: GivenByShares
     /// Added pictures whose words are read by whoever added them, so they aren't read here as well. Any that's missed
     /// is read the next time the app is opened, like any unread picture.
     @ObservationIgnored private var readByCaller = Set<UUID>()
@@ -42,7 +46,8 @@ final class InboxProcessor {
 
     init(deepReader: DeepReader?, saver: LibrarySaver, undoableDelete: UndoableDelete? = nil, inbox: SharedInbox = AppConfig.inbox,
          pictures: ImageStore = .shared, network: NetworkStatus? = nil, pipeline: ExtractionPipeline = ExtractionPipeline(), attempts: ReadAttempts? = nil,
-         locate: ((PlaceDetails) async -> PlaceDetails?)? = nil) {
+         locate: ((PlaceDetails) async -> PlaceDetails?)? = nil, given: GivenByShares? = nil) {
+        self.given = given ?? .shared
         self.locate = locate ?? { await InboxProcessor.located($0) }
         self.deepReader = deepReader
         self.saver = saver
@@ -58,10 +63,13 @@ final class InboxProcessor {
     /// Imports everything the share extension left for us, and reads what couldn't be read before. Safe to call repeatedly.
     func drain(into context: ModelContext) {
         network.onReturn = { [weak self] in self?.readUnreached(in: context) }
+        // Earlier versions kept it in the settings.
+        AppConfig.perInstall.removeObject(forKey: "givenByShares")
         importShares(into: context)
         resumeInterrupted(in: context)
         readUnreached(in: context)
-        saver.save(context)
+        // Also lets go of what's over a day old.
+        if saver.save(context) { given.keep() }
     }
 
     /// Being closed while off screen is no crash.
@@ -80,7 +88,8 @@ final class InboxProcessor {
         let posts: [(String, Item)] = library.compactMap { item in item.takesShares ? PostIdentity.key(for: item.sourceURL).map { ($0, item) } : nil }
         var byPost = Dictionary(posts, uniquingKeysWith: { first, _ in first })
         var byReel = Dictionary(library.compactMap { item in item.reelID.map { ($0, item) } }, uniquingKeysWith: { first, _ in first })
-        var byGiven = Dictionary(given.map { ($0.entry, $0) }, uniquingKeysWith: { _, last in last })
+        given.read()
+        var byGiven = Dictionary(given.latest.map { ($0.entry, $0) }, uniquingKeysWith: { _, last in last })
         var new: [(item: Item, isRead: Bool)] = []
         /// Shares that wait in the inbox, whole, for the next time: a picture couldn't be copied, or see below.
         var held = Set<UUID>()
@@ -131,6 +140,7 @@ final class InboxProcessor {
                 item.reelID = item.reelID ?? entry.reelID
                 gave.item = item.id
                 (gave.name, gave.note) = (entry.name, entry.note)
+                (gave.collection, gave.had) = (nil, nil)
                 noting(&gave, on: item) {
                     saveAgain(item, input: entry.input, note: entry.note, name: entry.name, category: entry.categoryOverride, at: entry.createdAt, in: context)
                 }
@@ -141,29 +151,49 @@ final class InboxProcessor {
                     held.insert(entry.id)
                     continue
                 }
-                let made = Self.item(from: entry)
+                var kept = entry
+                // Its save was deleted in the app, and then the share sheet wrote the entry again. Only words are left.
+                if entry.hasPicture, !hasPicture {
+                    guard entry.name != nil || entry.note != nil || entry.input.text?.isEmpty == false else {
+                        unsaved[arrival.id] = arrival
+                        continue
+                    }
+                    (kept.hasPicture, kept.parsed) = (false, nil)
+                }
+                let made = Self.item(from: kept)
                 if hasPicture { made.item.imageURLString = Item.ownPicture }
+                // Words from a picture still wait to be opened.
+                if entry.hasPicture, entry.input.origin == .picture { made.item.isHeld = true }
                 context.insert(made.item)
                 filed = made.item
                 new.append(made)
                 byID[entry.id] = made.item
                 (gave.item, gave.name, gave.note) = (entry.id, entry.name, entry.note)
-                gave.was = entry.name == nil ? nil : entry.parsed?.title ?? Self.title(for: entry, link: made.item.sourceURL)
+                (gave.collection, gave.had) = (nil, nil)
+                gave.was = entry.name == nil ? nil : kept.parsed?.title ?? Self.title(for: kept, link: made.item.sourceURL)
                 if let post, made.item.takesShares { byPost[post] = made.item }
                 if let reel = entry.reelID { byReel[reel] = made.item }
             }
-            // Shared or deleted in the meantime: the save just stays in the library.
-            if let id = entry.collectionID, let collection = collections.first(where: { $0.id == id }) {
-                filed.file(in: collection)
-                filedIn.removeAll { $0 == id }
-                filedIn.append(id)
-                if filed.id == entry.id { CollectionUse.arrived(filed.id, in: id) }
+            // Only when the choice is a new one, so a save taken out in the app isn't filed again.
+            if entry.collectionID != gave.collection {
+                // Taken back or changed in the sheet. Unless its collections were changed in the app since, it leaves the old one.
+                if gave.had == filed.collectionIDs, let old = collections.first(where: { $0.id == gave.collection }) { filed.takeOut(of: old) }
+                (gave.collection, gave.had) = (nil, nil)
+                // Shared or deleted in the meantime: the save just stays in the library.
+                if let id = entry.collectionID, let collection = collections.first(where: { $0.id == id }) {
+                    let wasIn = filed.collectionIDs.contains(id)
+                    filed.file(in: collection)
+                    (gave.collection, gave.had) = (id, wasIn ? nil : filed.collectionIDs)
+                    filedIn.removeAll { $0 == id }
+                    filedIn.append(id)
+                    if filed.id == entry.id { CollectionUse.arrived(filed.id, in: id) }
+                }
             }
             // One that gave nothing to the save of its own number is found without this.
-            if gave.name != nil || gave.note != nil || gave.item != gave.entry || byGiven[entry.id] != nil {
+            if gave.name != nil || gave.note != nil || gave.collection != nil || gave.item != gave.entry || byGiven[entry.id] != nil {
+                gave.at = .now
                 byGiven[entry.id] = gave
-                given.removeAll { $0.entry == gave.entry }
-                given.append(gave)
+                remember(gave)
             }
             unsaved[arrival.id] = arrival
         }
@@ -171,7 +201,7 @@ final class InboxProcessor {
         filedIn.forEach(CollectionUse.used)
         entries.removeAll { held.contains($0.id) }
         if saver.save(context) {
-            keepGiven()
+            given.keep()
             entries.forEach(inbox.removeIfUnchanged)
             unsaved = [:]
         }
@@ -251,10 +281,9 @@ final class InboxProcessor {
         return lines.joined(separator: "\n")
     }
 
-    /// Only the latest can still have a sheet open.
-    private func keepGiven() {
-        given = Array(given.suffix(20))
-        if given != AppConfig.givenByShares { AppConfig.givenByShares = given }
+    private func remember(_ gave: Given) {
+        given.latest.removeAll { $0.entry == gave.entry }
+        given.latest.append(gave)
     }
 
     private func copyPicture(of entry: InboxEntry) throws -> Bool {
@@ -266,6 +295,8 @@ final class InboxProcessor {
     private static func title(for entry: InboxEntry, link: URL?) -> String {
         if entry.hasPicture, entry.input.text?.isEmpty != false { return InboxEntry.pictureTitle }
         if entry.reelID != nil, link == nil, entry.input.text == nil { return "Reel from Instagram" }
+        // Only a note is left of a picture that was deleted.
+        if link == nil, entry.input.text?.isEmpty != false, let note = entry.note { return placeholderTitle(for: ShareInput(text: note)) }
         return placeholderTitle(for: entry.input)
     }
 
@@ -642,20 +673,22 @@ final class InboxProcessor {
             if let earlier = Self.earlier(than: item, at: reading.item.sourceURL, in: context) {
                 // The page's own words are only news to an item that never got them.
                 let (words, origin) = ReadQuality.needsCaption(earlier.parsed) ? (reading.item.rawText, reading.item.origin) : (text, input.origin)
-                var gave = given.last { $0.item == id } ?? Given(entry: id, item: id)
+                var gave = given.latest.last { $0.item == id } ?? Given(entry: id, item: id)
                 gave.item = earlier.id
+                // The collection the share put it in is still the sheet's to take back, if it's new to the earlier save too.
+                let isSheets = gave.had == item.collectionIDs && !(gave.collection.map(earlier.collectionIDs.contains) ?? false)
                 noting(&gave, on: earlier) {
                     saveAgain(earlier, input: ShareInput(text: words.isEmpty ? nil : words, origin: origin), note: item.note,
                               name: item.titleIsEdited ? item.title : nil, category: item.categoryIsChosen ? item.category : nil, at: item.createdAt, in: context)
                 }
-                given.removeAll { $0.entry == gave.entry }
-                given.append(gave)
                 for collection in item.collections ?? [] { earlier.file(in: collection) }
+                gave.had = isSheets ? earlier.collectionIDs : nil
+                remember(gave)
                 // The short link may have waited offline while the post was saved another way.
                 earlier.firstSavedAt = [earlier.firstSavedAt, item.firstSavedAt].compactMap { $0 }.min()
                 // Goes last: its note, text and category are with the earlier one by now.
                 UndoableDelete.erase([item], in: context, saver: saver)
-                if saver.save(context) { keepGiven() }
+                if saver.save(context) { given.keep() }
                 return
             }
             if !isHeld, deepReader?.isWaitingForAnswer == true, ReadQuality.assess(reading.item) != .complete { waiting.insert(id) }
@@ -761,16 +794,4 @@ final class InboxProcessor {
         if place.city == nil { place.city = mapItem.placemark.locality }
         return place
     }
-}
-
-/// What a share last gave a save: its name and note, so that a later version of it can take their place.
-struct Given: Codable, Equatable {
-    var entry: UUID
-    var item: UUID
-    var name: String?
-    var note: String?
-    /// The title the name took the place of.
-    var was: String?
-    /// The save had a name of theirs already, so this one went into its note.
-    var nameIsInNote = false
 }
