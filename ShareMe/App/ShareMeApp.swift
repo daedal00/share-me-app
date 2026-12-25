@@ -260,6 +260,7 @@ enum SharePreview {
         }
         #if DEBUG
         if AppConfig.hasArgument("-shareFails") { return failing() }
+        if AppConfig.hasArgument("-shareScreenshot") { return sharingAScreenshot() }
         if AppConfig.hasArgument("-sharePictures") { return sharing(["cherries", "coast", "cookies"]) }
         if AppConfig.hasArgument("-onePictureFails") { return sharing(["cherries", nil, "cookies"]) }
         #endif
@@ -291,6 +292,26 @@ enum SharePreview {
             let data = file.flatMap { try? Data(contentsOf: $0) } ?? Data("not a picture".utf8)
             return NSItemProvider(item: data as NSData, typeIdentifier: "public.jpeg")
         }
+        Task { await model.start(with: [item]) }
+        return model
+    }
+
+    /// A screenshot full of words, drawn here.
+    @MainActor
+    private static func sharingAScreenshot() -> ShareModel {
+        let words = "Garden party on Saturday\nBring a chair and a plate\nSign up by Friday"
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let data = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 1300), format: format).jpegData(withCompressionQuality: 0.9) { drawn in
+            UIColor.white.setFill()
+            drawn.fill(CGRect(x: 0, y: 0, width: 600, height: 1300))
+            for (index, line) in words.split(separator: "\n").enumerated() {
+                String(line).draw(at: CGPoint(x: 40, y: 160 + 130 * index), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 40), .foregroundColor: UIColor.black])
+            }
+        }
+        let model = ShareModel(inbox: AppConfig.inbox, pipeline: ExtractionPipeline(fetcher: nil)) { _ in words }
+        let item = NSExtensionItem()
+        item.attachments = [NSItemProvider(item: data as NSData, typeIdentifier: "public.jpeg")]
         Task { await model.start(with: [item]) }
         return model
     }

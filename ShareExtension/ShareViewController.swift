@@ -93,6 +93,8 @@ final class ShareModel {
     /// Nothing that was shared says what it is, so there's a question for it. It goes nowhere while there's an answer in it.
     /// One name for several pictures would be wrong for most of them.
     var asksName: Bool { others.isEmpty && hasLooked && (glance?.isUnnamed == true || !name.isEmpty) }
+    /// Words were read in the picture the sheet shows.
+    var pictureHasWords: Bool { entry?.hasPicture == true && entry?.input.origin == .picture }
     /// How many of the shared pictures are saved, each by itself, and how many couldn't be.
     private(set) var savedPictures = 0
     private(set) var missedPictures = 0

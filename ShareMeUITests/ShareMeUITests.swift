@@ -156,6 +156,23 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    /// A screenshot's own words stay clear of ours: "Saved" and the name are below the picture.
+    func testAScreenshotsWordsAreNotWrittenOver() {
+        for (mode, extra) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("largest", Self.largestText)] {
+            app.launchArguments = ["-uiTesting", "-previewShareSheet", "-shareScreenshot"] + extra
+            app.launch()
+            let saved = app.staticTexts["Saved"], back = app.buttons["Don’t Save"]
+            XCTAssertTrue(saved.waitForExistence(timeout: 10))
+            sleep(2)
+            snapshot("share-screenshot-\(mode)")
+            // The picture's height, from the top of the sheet.
+            XCTAssertGreaterThan(saved.frame.minY, back.frame.minY + 220, mode)
+            app.swipeUp()
+            sleep(1)
+            snapshot("share-screenshot-\(mode)-scrolled")
+        }
+    }
+
     /// Each picture is a save of its own, and the sheet says how many there are.
     func testSharingSeveralPictures() {
         for (mode, size) in [("light", [String]()), ("large", Self.largestText)] {
