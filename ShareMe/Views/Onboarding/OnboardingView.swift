@@ -19,6 +19,8 @@ struct OnboardingView: View {
                     promise
                     ExampleCovers().frame(height: 300).padding(.horizontal, 16)
                 }
+                // Or what's scrolled up runs under the clock.
+                .clipped()
             } else {
                 // Gives way first on a small phone.
                 ExampleCovers().frame(minHeight: 120, maxHeight: 366).padding(.horizontal, 16).layoutPriority(1)
