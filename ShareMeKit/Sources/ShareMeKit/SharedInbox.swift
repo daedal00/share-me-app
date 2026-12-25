@@ -135,7 +135,7 @@ public struct SharedInbox: Sendable {
         }
     }
 
-    private func write(_ data: Data, to file: URL) throws {
+    func write(_ data: Data, to file: URL) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         #if os(iOS)
         // Encrypted whenever the phone is locked.

@@ -11,6 +11,7 @@ struct ShareSheetView: View {
     @State private var picture: SharedPicture?
     /// An address that didn't lead to a picture.
     @State private var failed: URL?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var look: HeroLook {
         guard let item = model.preview, let glance = model.glance else { return .picture(.graphite) }
@@ -159,6 +160,7 @@ struct ShareSheetView: View {
                 Text(several == nil ? "Save as" : "Save all as").font(.headline).accessibilityAddTraits(.isHeader)
                 CategoryPicker(selection: model.category) { model.select($0) }
             }
+            if !model.collections.isEmpty { collectionChoices }
             VStack(alignment: .leading, spacing: 10) {
                 Text(several == nil ? "Note" : "Note for all").font(.headline).accessibilityAddTraits(.isHeader)
                 TextField("Note", text: $model.note, prompt: Text("Why did you save it?").foregroundStyle(Color.inkSecondary), axis: .vertical)
@@ -170,6 +172,47 @@ struct ShareSheetView: View {
         .padding(.horizontal, Metrics.margin)
         .padding(.top, 20)
         .animation(.snappy, value: model.asksName)
+    }
+
+    /// Optional too. A second tap takes the choice back.
+    private var collectionChoices: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(several == nil ? "Add to a collection" : "Add all to a collection").font(.headline).accessibilityAddTraits(.isHeader)
+            // One row, so the note stays in view. Large words need a line each.
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: 0) {
+                    ForEach(model.collections) { collection in
+                        ChoiceRow(title: collection.name, isSelected: model.collectionID == collection.id) { model.choose(collection.id) }
+                    }
+                }
+            } else {
+                ScrollViewReader { row in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) { ForEach(model.collections) { collectionButton($0) } }
+                            .padding(.horizontal, Metrics.margin)
+                            // Room for the chosen one's shadow.
+                            .padding(.vertical, 6)
+                    }
+                    // Bring one that was cut off fully into view.
+                    .onChange(of: model.collectionID) { _, id in
+                        if let id { withAnimation(.snappy) { row.scrollTo(id, anchor: .center) } }
+                    }
+                }
+                .padding(.horizontal, -Metrics.margin)
+                .padding(.vertical, -6)
+            }
+        }
+        .sensoryFeedback(.selection, trigger: model.collectionID)
+    }
+
+    private func collectionButton(_ collection: CollectionChoice) -> some View {
+        let isChosen = model.collectionID == collection.id
+        return Button { model.choose(collection.id) } label: {
+            // A long name is cut short, so the next one still shows.
+            NoWiderThan(width: 220) { ActionLabel(collection.name, symbol: isChosen ? "checkmark" : nil) }
+        }
+        .buttonStyle(ActionButtonStyle(kind: isChosen ? .main : .quiet, fills: false, height: 44))
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
     /// Optional, like the note.
@@ -191,6 +234,19 @@ struct ShareSheetView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+/// Its one view at its own width, up to `width`. A scrolling row offers any width, so `frame(maxWidth:)` can't do this.
+private struct NoWiderThan: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 

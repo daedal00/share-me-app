@@ -30,6 +30,8 @@ struct ShareMeApp: App {
             if AppConfig.hasArgument("-sampleLinks") { SampleData.insertLinks(into: container.mainContext) }
             if AppConfig.hasArgument("-sampleCollections") { SampleData.insertCollections(into: container.mainContext) }
             if AppConfig.hasArgument("-messyLibrary") { SampleData.insertMessyLibrary(into: container.mainContext) }
+            // Before the share sheet's preview, which reads them as it's made.
+            if AppConfig.hasArgument("-previewShareSheet") { CollectionChoice.write(to: AppConfig.inbox, from: container.mainContext, shared: [], deleting: nil) }
             #endif
         }
         // Set before launch finishes, or the tap that opened the app is lost.
@@ -138,6 +140,8 @@ struct RootView: View {
         .task {
             Task.detached(priority: .utility) { ImageStore.shared.protectOlder() }
             await collectFromInstagram()
+            await sharing.refresh()
+            offerCollections()
             if AppConfig.hasArgument("-importSampleScreenshot") { await SampleData.importScreenshot(with: processor, into: context) }
         }
         // Stops when the app is left, and goes on where it was the next time.
@@ -184,6 +188,7 @@ struct RootView: View {
                     if Features.shared.set != known { CollectionAlerts.refresh(in: context) }
                     await suggestions.refresh()
                     await sharing.opened()
+                    offerCollections()
                 }
             case .inactive:
                 // The app can be closed from here without going to the background first.
@@ -204,7 +209,15 @@ struct RootView: View {
                 Task { await Reminders.refreshWeekly(in: context) }
             default: break
             }
+            // The sheet is used from other apps, so this is when it has to be up to date.
+            if phase != .active { offerCollections() }
         }
+    }
+
+    private func offerCollections() {
+        // Until it's known which are shared, what was written before holds.
+        guard sharing.isKnown else { return }
+        CollectionChoice.write(to: AppConfig.inbox, from: context, shared: sharing.collections, deleting: UndoableDelete.pendingCollectionID)
     }
 
     private func collectFromInstagram() async {
