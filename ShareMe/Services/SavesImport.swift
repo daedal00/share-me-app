@@ -65,6 +65,8 @@ final class SavesImport {
     @ObservationIgnored private let saver: LibrarySaver
     private var list: URL { file.deletingPathExtension().appendingPathExtension("list.json") }
     @ObservationIgnored private var stops = false
+    /// Files other apps have handed over that aren't being read yet. Several come one at a time.
+    @ObservationIgnored private var arrived: [URL] = []
     @ObservationIgnored private let isOn: @MainActor () -> Bool
 
     init(saver: LibrarySaver, file: URL? = nil, isOn: @escaping @MainActor () -> Bool = { Features.isOn(.instagramImport) }) {
@@ -93,7 +95,14 @@ final class SavesImport {
     func receive(_ file: URL, in context: ModelContext) async {
         guard isOn() else { return Self.emptyInbox(keeping: []) }
         isAsked = true
-        await open([file], in: context)
+        arrived.append(file)
+        // The first one waits a moment for the others. A reading that's on its way takes what comes by itself.
+        guard !isReading, arrived.count == 1 else { return }
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !isReading, !arrived.isEmpty else { return }
+        let files = arrived
+        arrived = []
+        await open(files, in: context)
     }
 
     /// Files chosen or opened by the person: the zip, or what's inside it.
@@ -101,8 +110,16 @@ final class SavesImport {
         guard !files.isEmpty, !isReading else { return Self.removeCopies(files) }
         isReading = true
         // One that was being read when the app was closed is still there.
-        Self.emptyInbox(keeping: files)
-        let result = await Task.detached(priority: .userInitiated) { Self.read(files) }.value
+        Self.emptyInbox(keeping: files + arrived)
+        var files = files
+        var result = await Task.detached(priority: .userInitiated) { [files] in Self.read(files) }.value
+        // Handed over meanwhile. Posts and collections belong together, so they're all read again.
+        while !arrived.isEmpty {
+            files += arrived
+            arrived = []
+            result = await Task.detached(priority: .userInitiated) { [files] in Self.read(files) }.value
+        }
+        Self.removeCopies(files)
         isReading = false
         switch result {
         case .success(let export): show(export, in: context)
@@ -127,7 +144,6 @@ final class SavesImport {
             NSFileCoordinator().coordinate(readingItemAt: file, options: .withoutChanges, error: nil) { ready = $0 }
             return ready
         }
-        defer { removeCopies(files) }
         do { return .success(try InstagramExport.read(ready)) } catch { return .failure(error as? InstagramExport.Problem ?? .damaged) }
     }
 

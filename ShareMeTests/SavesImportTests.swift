@@ -451,6 +451,36 @@ final class SavesImportTests: XCTestCase {
 
     private func exists(_ file: URL) -> Bool { FileManager.default.fileExists(atPath: file.path) }
 
+    private let postsFile = #"{"saved_saved_media":[{"title":"mina.makes","string_map_data":{"Saved on":{"href":"https://www.instagram.com/reel/C1a/","timestamp":1700000000}}}]}"#
+    private let collectionsFile = #"{"saved_saved_collections":[{"title":"Collection","string_map_data":{"Name":{"value":"Nails"}}},{"string_map_data":{"Name":{"href":"https://www.instagram.com/p/C2b/","value":"mina.makes"}}}]}"#
+
+    private func assertBothWereRead(_ copies: [URL], file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(imports.found?.export.saves.count, 2, file: file, line: line)
+        XCTAssertEqual(imports.found?.export.collections, ["Nails"], file: file, line: line)
+        XCTAssertNil(imports.problem, file: file, line: line)
+        XCTAssertFalse(copies.contains(where: exists), file: file, line: line)
+    }
+
+    func testFilesHandedOverTogetherAreReadTogether() async throws {
+        let copies = [try handedOver(postsFile), try handedOver(collectionsFile)], context = library.context
+        let first = Task { await imports.receive(copies[0], in: context) }
+        let second = Task { await imports.receive(copies[1], in: context) }
+        await first.value
+        await second.value
+        assertBothWereRead(copies)
+    }
+
+    func testAFileHandedOverWhileAnotherIsReadWaitsItsTurn() async throws {
+        // Long enough to still be reading.
+        let first = try handedOver(postsFile + String(repeating: " ", count: 5_000_000)), context = library.context
+        let reading = Task { await imports.receive(first, in: context) }
+        while !imports.isReading { await Task.yield() }
+        let second = try handedOver(collectionsFile)
+        await imports.receive(second, in: context)
+        await reading.value
+        assertBothWereRead([first, second])
+    }
+
     func testCopiesAreRemovedAlsoThoseLeftFromBefore() async throws {
         let leftOver = try handedOver(), file = try handedOver()
         await imports.open([file], in: library.context)
