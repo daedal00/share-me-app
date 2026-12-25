@@ -324,7 +324,45 @@ final class ShareMeUITests: XCTestCase {
                 XCTAssertLessThanOrEqual(element.frame.maxY, keyboard.frame.minY, "\(size) under the keyboard: \(element.frame)")
             }
             XCTAssertLessThanOrEqual(field.frame.maxY, save.frame.minY, "\(size) one over the other")
+            if size.contains("Accessibility") { assertOnlyTheQuestionIsLeft(size) }
         }
+    }
+
+    /// The same with a picture above the field, which leaves it even less room.
+    func testTheKeyboardNeverCoversNamingAPicture() {
+        for size in ["UICTContentSizeCategoryXXXL", "UICTContentSizeCategoryAccessibilityXXXL"] {
+            app.launchArguments = ["-uiTesting", "-sampleCollections", "-UIPreferredContentSizeCategoryName", size]
+            app.launch()
+            let tab = button(beginning: "No name yet")
+            reveal(tab)
+            tab.tap()
+            let few = app.buttons["nameAFewUnnamed"]
+            reveal(few)
+            few.tap()
+            let field = app.textFields["nameField"], save = app.buttons["nextToName"], keyboard = app.keyboards.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            revealInItem(field)
+            field.tap()
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+            // Typed in two goes, so the second shows the keyboard is still the field's.
+            field.typeText("Red")
+            sleep(1)
+            field.typeText("woods")
+            XCTAssertEqual(field.value as? String, "Redwoods", size)
+            XCTAssertLessThanOrEqual(field.frame.maxY, save.frame.minY, "\(size) one over the other")
+            sleep(1)
+            snapshot("126-naming-picture-keyboard-\(size)")
+            if size.contains("Accessibility") { assertOnlyTheQuestionIsLeft(size) }
+        }
+    }
+
+    /// With the largest text, what is above the question leaves while typing, so the whole field is in view.
+    private func assertOnlyTheQuestionIsLeft(_ size: String) {
+        XCTAssertFalse(app.buttons["openToName"].exists, size)
+        XCTAssertFalse(app.staticTexts["factsToName"].exists, size)
+        let heading = app.staticTexts["What is it?"].firstMatch
+        XCTAssertTrue(heading.isHittable, "\(size) \(heading.frame)")
+        XCTAssertTrue(app.keyboards.firstMatch.exists, size)
     }
 
     /// In a long library the new save is out of sight, so a line says it's there, and opens it.
