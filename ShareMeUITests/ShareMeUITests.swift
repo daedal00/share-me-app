@@ -517,6 +517,29 @@ final class ShareMeUITests: XCTestCase {
         snapshot("design-\(mode)-search-unsure")
     }
 
+    /// With a picture above it too, all of the field is above the button and what fades around it.
+    func testAPictureLeavesRoomForItsName() {
+        for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryXXXL"] {
+            app.launchArguments = ["-uiTesting", "-sampleCollections", "-UIPreferredContentSizeCategoryName", size]
+            app.launch()
+            let tab = button(beginning: "No name yet")
+            reveal(tab)
+            tab.tap()
+            let few = app.buttons["nameAFewUnnamed"]
+            reveal(few)
+            few.tap()
+            let field = app.textFields["nameField"], save = app.buttons["nextToName"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            revealInItem(field)
+            field.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+            field.typeText("Redwoods")
+            sleep(1)
+            snapshot("128-picture-naming-\(size)")
+            XCTAssertLessThanOrEqual(field.frame.maxY + 28, save.frame.minY, "\(size): \(field.frame), \(save.frame)")
+        }
+    }
+
     func testDesignAgainLight() { photographAgain("light") }
     func testDesignAgainDark() { photographAgain("dark", "-forceDarkMode") }
     func testDesignAgainLargestText() { photographAgain("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }

@@ -66,10 +66,13 @@ struct NameAFewView: View {
 
     @ViewBuilder
     private func question(_ item: Item) -> some View {
-        // With the largest text there's no room above the keyboard for this and the field, so it leaves while typing.
-        if !(typeSize.isAccessibilitySize && isTyping) {
-            if choices.count > 1 { collectionMenu }
-            if item.imageURLString != nil { CoverView(item: item, height: 232).accessibilityHidden(true) }
+        let hasPicture = item.imageURLString != nil, isShort = isTyping && (hasPicture || typeSize.isAccessibilitySize)
+        // There's little room above the keyboard: only the picture stays while typing, and with the largest text nothing does.
+        if !isShort, choices.count > 1 { collectionMenu }
+        if hasPicture, !(isTyping && typeSize.isAccessibilitySize) {
+            CoverView(item: item, height: isTyping ? 130 : 232).accessibilityHidden(true)
+        }
+        if !isShort {
             VStack(alignment: .leading, spacing: 6) {
                 NameText(text: item.title, size: 46, line: 43)
                 Text(facts(of: item)).foregroundStyle(Color.inkSecondary).accessibilityIdentifier("factsToName")
