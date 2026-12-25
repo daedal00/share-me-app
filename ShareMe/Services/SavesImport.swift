@@ -68,13 +68,19 @@ final class SavesImport {
     /// Files other apps have handed over that aren't being read yet. Several come one at a time.
     @ObservationIgnored private var arrived: [URL] = []
     @ObservationIgnored private let isOn: @MainActor () -> Bool
+    @ObservationIgnored private let now: () -> Date
+    /// A newer copy than this may be on its way here.
+    private static let keptFor: TimeInterval = 5 * 60
 
-    init(saver: LibrarySaver, file: URL? = nil, isOn: @escaping @MainActor () -> Bool = { Features.isOn(.instagramImport) }) {
+    init(saver: LibrarySaver, file: URL? = nil, isOn: @escaping @MainActor () -> Bool = { Features.isOn(.instagramImport) }, now: @escaping () -> Date = { Date.now }) {
         self.saver = saver
         self.isOn = isOn
+        self.now = now
         let folder = AppConfig.isUITesting ? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString) : URL.applicationSupportDirectory
         self.file = file ?? folder.appendingPathComponent("saves-import.json")
         job = Self.stored(Job.self, at: self.file)
+        // Left from when the app was closed before reading them, also with the import switched off.
+        emptyOld(keeping: [])
         guard let job, !job.isFinished else {
             try? FileManager.default.removeItem(at: list)
             return
@@ -99,6 +105,7 @@ final class SavesImport {
         // The first one waits a moment for the others. A reading that's on its way takes what comes by itself.
         guard !isReading, arrived.count == 1 else { return }
         try? await Task.sleep(for: .milliseconds(300))
+        guard isOn() else { return drop() }
         guard !isReading, !arrived.isEmpty else { return }
         let files = arrived
         arrived = []
@@ -110,21 +117,34 @@ final class SavesImport {
         guard !files.isEmpty, !isReading else { return Self.removeCopies(files) }
         isReading = true
         // One that was being read when the app was closed is still there.
-        Self.emptyInbox(keeping: files + arrived)
+        emptyOld(keeping: files + arrived)
         var files = files
         var result = await Task.detached(priority: .userInitiated) { [files] in Self.read(files) }.value
         // Handed over meanwhile. Posts and collections belong together, so they're all read again.
-        while !arrived.isEmpty {
+        while !arrived.isEmpty, isOn() {
             files += arrived
             arrived = []
             result = await Task.detached(priority: .userInitiated) { [files] in Self.read(files) }.value
         }
         Self.removeCopies(files)
         isReading = false
+        guard isOn() else { return drop() }
         switch result {
-        case .success(let export): show(export, in: context)
-        case .failure(let failure): problem = failure
+        // With one that's still waiting to be brought in: posts and collections may come one at a time.
+        case .success(let export): show(found?.export.joined(export) ?? export, in: context)
+        case .failure(let failure):
+            guard var waiting = found?.export else { return problem = failure }
+            // One with no saves in it was read all right.
+            if failure != .noSaves { waiting.unreadFiles += files.count }
+            show(waiting, in: context)
         }
+    }
+
+    /// Switched off before what was handed over got read.
+    private func drop() {
+        Self.removeCopies(arrived)
+        arrived = []
+        isAsked = false
     }
 
     func show(_ export: InstagramExport, in context: ModelContext) {
@@ -155,16 +175,25 @@ final class SavesImport {
         for file in files where file.resolvingSymlinksInPath().path.hasPrefix(folder) { try? FileManager.default.removeItem(at: file) }
     }
 
-    private nonisolated static func emptyInbox(keeping files: [URL]) {
+    private nonisolated static func emptyInbox(keeping files: [URL], addedBefore limit: Date = .distantFuture) {
         let kept = Set(files.map { $0.resolvingSymlinksInPath().path })
-        let copies = (try? FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)) ?? []
-        removeCopies(copies.filter { !kept.contains($0.resolvingSymlinksInPath().path) })
+        let copies = (try? FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: [.addedToDirectoryDateKey])) ?? []
+        removeCopies(copies.filter { copy in
+            // When it got here. A copy keeps the dates of the file it was made from.
+            let added = (try? copy.resourceValues(forKeys: [.addedToDirectoryDateKey]))?.addedToDirectoryDate
+            return !kept.contains(copy.resolvingSymlinksInPath().path) && (added ?? .distantPast) < limit
+        })
+    }
+
+    /// Not those just handed over: they may not have been passed on to us yet.
+    private func emptyOld(keeping files: [URL]) {
+        Self.emptyInbox(keeping: files, addedBefore: now().addingTimeInterval(-Self.keptFor))
     }
 
     // MARK: Bringing in
 
     func start(_ saves: [InstagramExport.Save], in context: ModelContext) async {
-        guard !isRunning, !isUndoing, !saves.isEmpty else { return }
+        guard !isRunning, !isUndoing, !saves.isEmpty, isOn() else { return }
         found = nil
         let id = UUID()
         job = Job(id: id, saves: saves, total: saves.count)
@@ -175,7 +204,9 @@ final class SavesImport {
 
     /// Goes on where it was when the app was closed.
     func resume(in context: ModelContext) async {
-        guard let job, !job.isFinished, !isUndoing, isOn() else { return }
+        guard let job, !job.isFinished, !isUndoing else { return }
+        // Switched off: what's in by now is all there will be.
+        guard isOn() else { return isRunning ? () : finish() }
         await run(in: context)
     }
 
@@ -204,11 +235,11 @@ final class SavesImport {
             time.end()
         }
         var shelf = Shelf(library, collections, for: job)
-        while var next = self.job, !next.isFinished, !stops {
+        while var next = self.job, !next.isFinished, !stops, isOn() {
             let part = Array(next.saves[next.done..<min(next.done + Self.step, next.saves.count)])
             // Away from the page: thousands of captions take a while to go through.
             let read = await Task.detached(priority: .userInitiated) { part.map { $0.words == nil ? nil : $0.parsed } }.value
-            if stops { break }
+            if stops || !isOn() { break }
             for (save, parsed) in zip(part, read) { shelf.put(save, parsed, into: context, &next) }
             // First what it takes to undo this, in case the app is closed in between. What's done twice is only counted once.
             self.job?.filings = next.filings
@@ -223,7 +254,7 @@ final class SavesImport {
             // Lets the page show how far it is.
             try? await Task.sleep(for: .milliseconds(20))
         }
-        if stops || self.job?.isFinished == true { finish() }
+        if stops || !isOn() || self.job?.isFinished == true { finish() }
     }
 
     private func write() {
