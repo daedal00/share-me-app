@@ -596,6 +596,27 @@ final class InboxProcessorTests: XCTestCase {
         for item in try library.items() { await ImageStore.shared.remove(item.id) }
     }
 
+    /// The one that may go on takes back its own reason, not the one the other still waits for.
+    func testAddingThatGoesOnDoesNotHideThatReadingStillWaits() async throws {
+        let library = try TestLibrary()
+        var isLow = true
+        // Long enough that the reading can't say it again before this looks.
+        let adding = PictureImport(defaults: try emptyDefaults(), conditions: { $0 && isLow ? .lowBattery : nil }, pauseStep: .seconds(3)) { _ in "" }
+        let photos = [Sample.photo(width: 870, height: 320), Sample.photo(width: 890, height: 320)]
+        await adding.add([photos[0]], to: nil, with: library.processor, in: library.context, isPaced: true) { $0 }
+        for _ in 0..<500 where adding.pause == nil { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(adding.pause, .lowBattery)
+        // One that doesn't open leaves nothing to read, so nothing says the reason again.
+        await adding.add([photos[1]], to: nil, with: library.processor, in: library.context, isPaced: true) { _ in nil }
+        XCTAssertEqual(adding.pause, .lowBattery, "search says why")
+        XCTAssertEqual(adding.status(of: nil)?.pause, .lowBattery, "and so does the line")
+        isLow = false
+        for _ in 0..<1000 where adding.status(of: nil)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(adding.pause)
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
     /// The steps after the welcome are for people who have just seen it.
     func testAnInstallFromBeforeTheWelcomeNeverGetsTheStepsAfterIt() {
         for moment in [IntroStep.Moment.addedScreenshots, .searched, .closed] {
