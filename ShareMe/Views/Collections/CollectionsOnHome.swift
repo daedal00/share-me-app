@@ -116,10 +116,22 @@ struct CollectionShelf: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if !collections.isEmpty {
-                HStack(alignment: .firstTextBaseline) {
-                    SectionTitle("Your collections")
-                    Spacer()
-                    Text("\(collections.count)").font(.subheadline).foregroundStyle(Color.inkSecondary).accessibilityHidden(true)
+                // With large text "New" goes under the heading, so it doesn't break its words.
+                let isStacked = typeSize.isAccessibilitySize
+                let heading = isStacked ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+                heading {
+                    SectionTitle("Your collections").frame(maxWidth: .infinity, alignment: .leading)
+                    // In the heading, so the row for it doesn't push the tabs under the floating bar. The negative
+                    // space keeps it easy to tap without making the heading taller.
+                    Button(action: onStart) {
+                        Text("New").font(.headline).foregroundStyle(Color.accentText)
+                            .frame(minWidth: 44, minHeight: 44, alignment: isStacked ? .leading : .trailing)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(FadeStyle())
+                    .padding(.vertical, isStacked ? 0 : -10)
+                    .accessibilityLabel("Start a Collection")
+                    .accessibilityIdentifier("startCollection")
                 }
                 .padding(.horizontal, Metrics.margin)
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -131,11 +143,12 @@ struct CollectionShelf: View {
                 }
                 .contentMargins(.horizontal, Metrics.margin, for: .scrollContent)
                 .scrollTargetBehavior(.viewAligned)
+            } else {
+                Button(action: onStart) { OptionLabel(text: "Start a Collection", symbol: "plus", leadsOn: false) }
+                    .buttonStyle(.option)
+                    .accessibilityIdentifier("startCollection")
+                    .padding(.horizontal, Metrics.margin)
             }
-            Button(action: onStart) { OptionLabel(text: "Start a Collection", symbol: "plus", leadsOn: false) }
-                .buttonStyle(.option)
-                .accessibilityIdentifier("startCollection")
-                .padding(.horizontal, Metrics.margin)
         }
     }
 }
@@ -152,7 +165,7 @@ struct CollectionCard: View {
         NavigationLink(value: Route.collection(collection, .page)) {
             VStack(alignment: .leading, spacing: 1) {
                 Color.panel
-                    .frame(height: 150)
+                    .frame(height: 132)
                     .overlay { if isNear { CollectionCover(collection: collection, saves: saves) } }
                     .clipShape(.rect(cornerRadius: Metrics.coverRadius, style: .continuous))
                     .onGeometryChange(for: Bool.self) { card in

@@ -50,7 +50,7 @@ struct HeroSize {
 
     /// Large text gets a shorter picture, so there's room for the buttons above the floating bar.
     static func home(_ screen: CGFloat, largeText: Bool = false) -> HeroSize {
-        scaled(min(screen * 0.5, 460), 437, picture: largeText ? 320 : 372, melt: largeText ? 120 : 160, paper: 437)
+        scaled(min(screen * 0.47, 430), 437, picture: largeText ? 320 : 372, melt: largeText ? 120 : 160, paper: 437)
     }
     static func page(_ screen: CGFloat) -> HeroSize { scaled(min(screen * 0.55, 520), 470, picture: 380, melt: 150, paper: 416) }
     /// The share sheet, which starts below the top of the screen.

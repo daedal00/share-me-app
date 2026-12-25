@@ -432,6 +432,8 @@ struct LibraryView: View {
                     imports.forget(nil)
                 }, onFind: { path.append(.search(nil)) }, onShare: { showingHowToShare = true }, intro: intro)
                     .font(.subheadline)
+                    // With the largest text it would cover Home, which it floats over.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
