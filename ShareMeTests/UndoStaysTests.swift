@@ -27,6 +27,7 @@ final class UndoStaysTests: XCTestCase {
         undo.delete(try saved("Bread"), in: library.context)
         try await Task.sleep(for: .milliseconds(400))
         XCTAssertNil(undo.text)
+        XCTAssertFalse(undo.isWaiting, "no Close button on one that goes by itself")
         XCTAssertEqual(try titles(), [])
     }
 
@@ -36,6 +37,7 @@ final class UndoStaysTests: XCTestCase {
         undo.delete(bread, in: library.context)
         try await Task.sleep(for: .milliseconds(400))
         XCTAssertEqual(undo.pending?.id, bread.id)
+        XCTAssertTrue(undo.isWaiting)
         XCTAssertEqual(try titles(), ["Bread", "Soup"])
 
         // The next one ends it.

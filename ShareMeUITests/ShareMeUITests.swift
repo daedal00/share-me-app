@@ -1176,10 +1176,15 @@ final class ShareMeUITests: XCTestCase {
             sleep(12)
             XCTAssertTrue(undo.exists, "it waits for the next action")
             snapshot("undo-after-12s-\(mode)")
-            undo.tap()
-            XCTAssertTrue(mug.waitForExistence(timeout: 3))
+            let close = app.buttons["closeUndo"]
+            XCTAssertTrue(close.isHittable, "there's a way to put it away")
+            XCTAssertEqual(close.label, "Close")
+            close.tap()
+            XCTAssertTrue(undo.waitForNonExistence(timeout: 3))
+            XCTAssertFalse(mug.exists, "closing keeps it deleted")
         } else {
             sleep(1)
+            XCTAssertFalse(app.buttons["closeUndo"].exists, "one that goes by itself needs no button")
             snapshot("undo-\(mode)")
             XCTAssertTrue(undo.waitForNonExistence(timeout: 15))
         }

@@ -14,6 +14,8 @@ final class UndoableDelete {
     }
 
     private var step: Step?
+    /// It won't go by itself, so it needs a way to be put away. `commit` does what the wait would have.
+    private(set) var isWaiting = false
     /// What's being deleted, for code that must leave it alone until it's been decided.
     private(set) static var pendingID: UUID?
     private(set) static var pendingCollectionID: UUID?
@@ -67,7 +69,8 @@ final class UndoableDelete {
         commit(in: context)
         withAnimation(.snappy) { step = new }
         (Self.pendingID, Self.pendingCollectionID) = (pending?.id, pendingCollection?.id)
-        guard !needsTime() else { return }
+        isWaiting = needsTime()
+        guard !isWaiting else { return }
         timer = Task {
             try? await Task.sleep(for: wait)
             if !Task.isCancelled { commit(in: context) }
