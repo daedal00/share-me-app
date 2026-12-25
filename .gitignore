@@ -7,3 +7,5 @@ xcuserdata/
 .swiftpm/
 /server/bin/
 server/*.db
+shared-backup.db
+data-backup*/
