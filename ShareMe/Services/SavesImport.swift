@@ -233,7 +233,7 @@ final class SavesImport {
     /// Takes out what the last import added. Saves the person has done something with since then stay, and so do the
     /// collections they're in, and those they renamed.
     func undo(in context: ModelContext) async {
-        guard let job, !isRunning, !isUndoing, let library = try? context.saves(), let groceries = try? context.fetch(FetchDescriptor<GroceryEntry>()) else { return }
+        guard let job, !isRunning, !isUndoing, let library = try? context.saves() else { return }
         isUndoing = true
         defer { isUndoing = false }
         let collections = (try? context.fetch(FetchDescriptor<ItemCollection>())) ?? []
@@ -244,10 +244,16 @@ final class SavesImport {
                 if let collection = byID[filing.collection] { item.takeOut(of: collection, byHand: false) }
             }
         }
-        let onList = Set(groceries.compactMap(\.recipeID))
-        let unwanted = library.filter { $0.importID == job.id && !$0.wasWorkedOn && !onList.contains($0.id) }
+        /// Those the person has done nothing with. Without the grocery list that can't be told, so none.
+        func untouched(_ items: some Sequence<Item>) -> [Item] {
+            guard let groceries = try? context.fetch(FetchDescriptor<GroceryEntry>()) else { return [] }
+            let onList = Set(groceries.compactMap(\.recipeID))
+            return items.filter { !$0.isDeleted && $0.modelContext != nil && !$0.wasWorkedOn && !onList.contains($0.id) }
+        }
+        let unwanted = untouched(library.filter { $0.importID == job.id })
         for start in stride(from: 0, to: unwanted.count, by: Self.step) {
-            let part = unwanted[start..<min(start + Self.step, unwanted.count)].filter { !$0.isDeleted && $0.modelContext != nil }
+            // Asked again: the person may have done something with one since this began.
+            let part = untouched(unwanted[start..<min(start + Self.step, unwanted.count)])
             UndoableDelete.erase(part, in: context, saver: saver)
             try? await Task.sleep(for: .milliseconds(20))
         }

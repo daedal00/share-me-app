@@ -205,6 +205,21 @@ final class SavesImportTests: XCTestCase {
         XCTAssertEqual(try collections().map(\.name), ["Summer nails"])
     }
 
+    /// What's done with a save while Undo is still going counts too.
+    func testUndoKeepsWhatIsStarredOrPutOnTheListWhileItRuns() async throws {
+        let count = SavesImport.step * 5, context = library.context
+        await imports.start(saves(count), in: context)
+        let undoing = Task { await imports.undo(in: context) }
+        while try library.items().count == count { try await Task.sleep(for: .milliseconds(2)) }
+        let still = try library.items()
+        XCTAssertGreaterThan(still.count, 1)
+        for (number, item) in still.enumerated() {
+            if number % 2 == 0 { item.isFavorite = true } else { context.insert(GroceryEntry(text: "1 lemon", recipe: item)) }
+        }
+        await undoing.value
+        XCTAssertEqual(try library.items().count, still.count)
+    }
+
     // MARK: Home
 
     func testDoesNotBuryHome() async throws {
