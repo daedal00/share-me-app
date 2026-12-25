@@ -284,9 +284,26 @@ enum SampleData {
     static func photo(_ name: String) -> Data? {
         if name == screenshotName { return screenshot() }
         if name == linkedScreenshotName { return screenshot(adding: ["example.com/miso"]) }
+        if name.hasPrefix(screenshotName + "-") { return screenshot(adding: [name]) }
         return Bundle.main.url(forResource: "Sample-\(name)", withExtension: "jpg").flatMap { try? Data(contentsOf: $0) }
     }
     #endif
+
+    /// With `-stuckReading`, five pictures are read and then no more, so the line that says how far it is stays.
+    @MainActor
+    static func pictureImport() -> PictureImport {
+        #if DEBUG
+        if AppConfig.hasArgument("-stuckReading") {
+            var read = 0
+            return PictureImport(read: { @MainActor _ in
+                read += 1
+                if read > 5 { try? await Task.sleep(for: .seconds(3600)) }
+                return "Miso butter noodles"
+            })
+        }
+        #endif
+        return PictureImport()
+    }
 
     static let items: [ParsedItem] = [
         ExtractionPipeline.parse(input: ShareInput(url: URL(string: "https://www.instagram.com/reel/C4orzo/")), metadata: LinkMetadata(

@@ -89,7 +89,7 @@ struct NameAFewView: View {
                 .frame(maxHeight: isTyping ? 260 : 440)
                 .id(item.id)
         } else if showsPicture {
-            CoverView(item: item, height: isTyping ? 130 : isLarge ? 140 : 232)
+            CoverView(item: item, height: isTyping ? 200 : isLarge ? 240 : 320, isWhole: true)
                 .accessibilityHidden(true)
                 .overlay(alignment: .bottomTrailing) {
                     if playsFromPicture, let post { playButton(post, of: item).padding(12) }
@@ -107,7 +107,8 @@ struct NameAFewView: View {
         }
         if !isShort {
             VStack(alignment: .leading, spacing: 6) {
-                NameText(text: item.title, size: 46, line: 43)
+                // "Picture" over the picture says nothing.
+                if !(showsPicture && item.digest.isUnnamed) { NameText(text: item.title, size: 46, line: 43) }
                 let facts = facts(of: item, isDated: !isLarge)
                 if !facts.isEmpty { Text(facts).foregroundStyle(Color.inkSecondary).accessibilityIdentifier("factsToName") }
                 if !isLarge, let note = item.note?.nonEmpty { Text(note) }

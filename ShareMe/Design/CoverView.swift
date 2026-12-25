@@ -6,13 +6,16 @@ import ShareMeKit
 struct CoverView: View {
     let item: Item
     let height: CGFloat
+    /// All of the picture, on its own color, where someone has to see what it's of.
+    let isWhole: Bool
 
     @State private var picture: Picture?
     @State private var hasNoPicture = false
 
-    init(item: Item, height: CGFloat) {
+    init(item: Item, height: CGFloat, isWhole: Bool = false) {
         self.item = item
         self.height = height
+        self.isWhole = isWhole
         _picture = State(initialValue: ImageStore.cached(item.id))
     }
 
@@ -38,7 +41,10 @@ struct CoverView: View {
         if let picture {
             // An overlay, so the picture's size never affects the layout.
             Color(hex: picture.deep.color)
-                .overlay { Image(uiImage: picture.image).resizable().scaledToFill() }
+                // Cut from the bottom: a screenshot's title and the tips of nails are at the top.
+                .overlay(alignment: isWhole ? .center : .top) {
+                    Image(uiImage: picture.image).resizable().aspectRatio(contentMode: isWhole ? .fit : .fill)
+                }
                 .transition(.opacity)
         } else if item.imageURLString != nil, !hasNoPicture, item.status != .pending {
             Color(hex: DeepColor.graphite.color)

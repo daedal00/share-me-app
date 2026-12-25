@@ -131,7 +131,8 @@ struct HeroView<Content: View>: View {
             .overlay(alignment: .top) {
                 if topInset > 0 {
                     shade(HeroShade.scrim, .black)
-                        .frame(height: max(200, topInset * 2))
+                        // Under words of ours there's no clock, only a button, and more would lie over the picture's first line.
+                        .frame(height: wordsBelow ? topInset + 16 : max(200, topInset * 2))
                 }
             }
     }

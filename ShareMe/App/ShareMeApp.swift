@@ -9,7 +9,7 @@ struct ShareMeApp: App {
     @State private var deepReader: DeepReader
     @State private var processor: InboxProcessor
     @State private var saver: LibrarySaver
-    @State private var imports = PictureImport()
+    @State private var imports = SampleData.pictureImport()
     @State private var savesImport: SavesImport
     @State private var undoableDelete: UndoableDelete
     @State private var instagram: InstagramInbox

@@ -70,6 +70,8 @@ struct OnboardingView: View {
                 .accessibilityIdentifier("skipOnboarding")
         }
         .padding(.horizontal, Metrics.margin)
+        // With the largest text the words scroll right up to the button.
+        .padding(.top, typeSize.isAccessibilitySize ? 12 : 0)
         .frame(maxWidth: Metrics.textWidth)
     }
 

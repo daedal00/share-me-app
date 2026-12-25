@@ -75,16 +75,6 @@ struct AddLinkSheet: View {
                     }
                     .pasteStyle()
                     .labelStyle(.titleAndIcon)
-                    pictureButton
-                        .buttonStyle(.option)
-                        .busy(readingScreenshot)
-                        .accessibilityIdentifier("choosePicture")
-                    // Each is a save, also when there's only one.
-                    ManyScreenshotsButton(onPick: { addSeveral($0, isPaced: true) { await $0() } })
-                        .buttonStyle(.option)
-                        .accessibilityIdentifier("addScreenshots")
-                    if addedSeveral, let status = imports.status(of: collection) { PicturesAdded(status: status) }
-                    if collection == nil, Features.isOn(.instagramImport) { bringButton }
                     if let picture {
                         VStack(alignment: .leading, spacing: 8) {
                             Image(uiImage: picture.image)
@@ -99,6 +89,18 @@ struct AddLinkSheet: View {
                                 .buttonStyle(.option)
                         }
                     }
+                    VStack(spacing: 0) {
+                        pictureButton
+                            .buttonStyle(.option)
+                            .busy(readingScreenshot)
+                            .accessibilityIdentifier("choosePicture")
+                        // Each is a save, also when there's only one.
+                        ManyScreenshotsButton(onPick: { addSeveral($0, isPaced: true) { await $0() } })
+                            .buttonStyle(.option)
+                            .accessibilityIdentifier("addScreenshots")
+                    }
+                    if addedSeveral, let status = imports.status(of: collection) { PicturesAdded(status: status) }
+                    if collection == nil, Features.isOn(.instagramImport) { bringButton }
                 }
                 .padding(.horizontal, Metrics.margin)
                 .padding(.vertical, 12)
@@ -239,7 +241,9 @@ struct ManyScreenshotsButton<Label: View>: View {
         #if DEBUG
         // The system's picker runs outside the app, where a test can't rely on what's in it.
         if AppConfig.hasArgument("-samplePhotos") {
-            sample(SampleData.photos(for: .looks) + [SampleData.screenshotName])
+            // Or forty, each a little different from the others (`-manyPictures`).
+            sample(AppConfig.hasArgument("-manyPictures") ? (1...40).map { "\(SampleData.screenshotName)-\($0)" }
+                : SampleData.photos(for: .looks) + [SampleData.screenshotName])
         } else if AppConfig.hasArgument("-samplePicture") {
             // Only one with words.
             sample([SampleData.screenshotName])
@@ -253,7 +257,14 @@ struct ManyScreenshotsButton<Label: View>: View {
 
     #if DEBUG
     private func sample(_ names: [String]) -> some View {
-        Button { onPick(names.map { name in { SampleData.photo(name) } }) } label: { label }
+        // With `-stuckAdding` none ever arrives, so the button that says "Adding…" stays.
+        let isStuck = AppConfig.hasArgument("-stuckAdding")
+        return Button {
+            onPick(names.map { name in {
+                if isStuck { try? await Task.sleep(for: .seconds(3600)) }
+                return SampleData.photo(name)
+            } })
+        } label: { label }
     }
     #endif
 
@@ -264,6 +275,6 @@ struct ManyScreenshotsButton<Label: View>: View {
 
 extension ManyScreenshotsButton where Label == OptionLabel {
     init(onPick: @escaping ([() async -> Data?]) -> Void) {
-        self.init(onPick: onPick) { OptionLabel(text: "Add Many Screenshots", symbol: "rectangle.on.rectangle") }
+        self.init(onPick: onPick) { OptionLabel(text: "Add Screenshots", symbol: "rectangle.on.rectangle") }
     }
 }
