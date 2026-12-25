@@ -123,6 +123,8 @@ struct NameAFewView: View {
                 .onSubmit(next)
                 .focused($isTyping)
                 .accessibilityIdentifier("nameField")
+                // Or VoiceOver hears only the example. With the largest text there's no heading either.
+                .accessibilityLabel("What is it?")
                 .fieldStyle(isFocused: isTyping)
         }
         if !isShort, isLarge {

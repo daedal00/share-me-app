@@ -854,8 +854,13 @@ final class ShareMeUITests: XCTestCase {
     private func assertOnlyTheQuestionIsLeft(_ size: String) {
         XCTAssertFalse(app.buttons["openToName"].exists, size)
         XCTAssertFalse(app.staticTexts["factsToName"].exists, size)
-        let heading = app.staticTexts["What is it?"].firstMatch
-        XCTAssertTrue(heading.isHittable, "\(size) \(heading.frame)")
+        // The heading over the field gives it its room. The field says it to VoiceOver, between the bar and the button.
+        let field = app.textFields["nameField"], done = app.navigationBars.buttons["Done"]
+        XCTAssertTrue(field.isHittable, "\(size) \(field.frame)")
+        XCTAssertEqual(field.label, "What is it?", size)
+        XCTAssertGreaterThanOrEqual(field.frame.minY, done.frame.maxY, "\(size) under the bar: \(field.frame)")
+        XCTAssertLessThanOrEqual(field.frame.maxY, app.buttons["nextToName"].frame.minY, "\(size) under the button: \(field.frame)")
+        XCTAssertTrue(app.frame.contains(field.frame), "\(size) \(field.frame)")
         XCTAssertTrue(app.keyboards.firstMatch.exists, size)
     }
 
