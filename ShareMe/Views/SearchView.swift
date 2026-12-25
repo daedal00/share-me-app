@@ -144,7 +144,8 @@ struct SearchView: View {
 
     var body: some View {
         let (results, isWeak) = search
-        let unnamed = isWeak ? LibrarySearch.shared.unnamed(in: items, around: query) : []
+        // With nothing found and pictures still being read, most of those without a name are only waiting.
+        let unnamed = isWeak && !(results.isEmpty && stillReading != nil) ? LibrarySearch.shared.unnamed(in: items, around: query) : []
         ScrollView {
             if results.isEmpty, !query.isEmpty, named.isEmpty {
                 nothing(unnamed)

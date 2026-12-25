@@ -2671,6 +2671,7 @@ final class ShareMeUITests: XCTestCase {
         snapshot("first-\(mode)-1-search-asks")
         app.typeText("parking")
         XCTAssertTrue(app.staticTexts["Nothing yet for “parking”"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["lookThrough"].exists, "they're waiting to be read")
         sleep(1)
         snapshot("first-\(mode)-2-nothing-yet")
         app.terminate()
