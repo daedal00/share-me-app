@@ -1363,6 +1363,64 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(mug.waitForExistence(timeout: 3))
     }
 
+    func testFindAndSendLight() { walkFindAndSend("light") }
+    func testFindAndSendDark() { walkFindAndSend("dark", "-forceDarkMode") }
+    func testFindAndSendLargestText() { walkFindAndSend("largest", isSlow: true, "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    /// A price limit in search, a collection sent as text, and an Undo that waits for someone who reads large text.
+    private func walkFindAndSend(_ mode: String, isSlow: Bool = false, _ arguments: String...) {
+        func start(_ library: String...) {
+            app.launchArguments = ["-uiTesting"] + library + arguments
+            app.launch()
+        }
+        start("-messyLibrary", "-features", "instagramImport=off")
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 20))
+        app.buttons["searchButton"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("shopping over 100")
+        XCTAssertTrue(button(beginning: "Shopping:").waitForExistence(timeout: 20))
+        sleep(1)
+        snapshot("price-\(mode)")
+
+        start("-seedSampleData", "-sampleCollections")
+        let collection = button(beginning: "Collection: K-pop")
+        reveal(collection)
+        collection.tap()
+        let send = app.buttons["Send as Text"]
+        open(app.buttons["Collection Options"], showing: send)
+        sleep(1)
+        snapshot("send-menu-\(mode)")
+        send.tap()
+        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 10))
+        sleep(2)
+        snapshot("send-sheet-\(mode)")
+
+        start("-seedSampleData")
+        let mug = button(beginning: "Shopping:")
+        reveal(mug)
+        choose(app.buttons["Delete"], from: mug) { $0.press(forDuration: 1.2) }
+        let undo = app.buttons["undoDelete"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 3))
+        if isSlow {
+            sleep(12)
+            XCTAssertTrue(undo.exists, "it waits for the next action")
+            snapshot("undo-after-12s-\(mode)")
+            let close = app.buttons["closeUndo"]
+            XCTAssertTrue(close.isHittable, "there's a way to put it away")
+            XCTAssertEqual(close.label, "Close")
+            close.tap()
+            XCTAssertTrue(undo.waitForNonExistence(timeout: 3))
+            XCTAssertFalse(mug.exists, "closing keeps it deleted")
+        } else {
+            sleep(1)
+            XCTAssertFalse(app.buttons["closeUndo"].exists, "one that goes by itself needs no button")
+            snapshot("undo-\(mode)")
+            XCTAssertTrue(undo.waitForNonExistence(timeout: 15))
+        }
+    }
+
     func testScreenshotIsReadIntoARecipe() {
         launch("-importSampleScreenshot")
         let recipe = button(beginning: "Recipe: Miso butter noodles")

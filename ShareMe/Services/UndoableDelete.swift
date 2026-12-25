@@ -14,15 +14,25 @@ final class UndoableDelete {
     }
 
     private var step: Step?
+    /// It won't go by itself, so it needs a way to be put away. `commit` does what the wait would have.
+    private(set) var isWaiting = false
     /// What's being deleted, for code that must leave it alone until it's been decided.
     private(set) static var pendingID: UUID?
     private(set) static var pendingCollectionID: UUID?
     private var timer: Task<Void, Never>?
     private let saver: LibrarySaver
+    private let wait: Duration
+    private let needsTime: @MainActor () -> Bool
 
-    init(saver: LibrarySaver) {
+    init(saver: LibrarySaver, wait: Duration = .seconds(8),
+         needsTime: @escaping @MainActor () -> Bool = { UndoableDelete.needsTime(textSize: UIApplication.shared.preferredContentSizeCategory, isVoiceOverOn: UIAccessibility.isVoiceOverRunning) }) {
         self.saver = saver
+        self.wait = wait
+        self.needsTime = needsTime
     }
+
+    /// Whether someone reads or listens slowly enough that it shouldn't go by itself. It still ends with the next one, and on leaving the app.
+    static func needsTime(textSize: UIContentSizeCategory, isVoiceOverOn: Bool) -> Bool { isVoiceOverOn || textSize.isAccessibilityCategory }
 
     var pending: Item? { if case .item(let item) = step { item } else { nil } }
     var pendingCollection: ItemCollection? { if case .collection(let collection, _) = step { collection } else { nil } }
@@ -59,8 +69,10 @@ final class UndoableDelete {
         commit(in: context)
         withAnimation(.snappy) { step = new }
         (Self.pendingID, Self.pendingCollectionID) = (pending?.id, pendingCollection?.id)
+        isWaiting = needsTime()
+        guard !isWaiting else { return }
         timer = Task {
-            try? await Task.sleep(for: .seconds(8))
+            try? await Task.sleep(for: wait)
             if !Task.isCancelled { commit(in: context) }
         }
     }
