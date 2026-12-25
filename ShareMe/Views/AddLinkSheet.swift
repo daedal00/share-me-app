@@ -92,6 +92,8 @@ struct AddLinkSheet: View {
                                 .scaledToFit()
                                 .frame(maxHeight: 260)
                                 .clipShape(.rect(cornerRadius: Metrics.coverRadius, style: .continuous))
+                                // A white screenshot has no edge of its own.
+                                .overlay { RoundedRectangle(cornerRadius: Metrics.coverRadius, style: .continuous).strokeBorder(Color.line, lineWidth: 1) }
                                 .accessibilityLabel("Your picture")
                             Button("Remove Picture") { withAnimation(.snappy) { self.picture = nil } }
                                 .buttonStyle(.option)
@@ -182,7 +184,7 @@ struct AddLinkSheet: View {
     /// Many at once, from Apple's picker showing only screenshots. It needs no permission to see the photos.
     @ViewBuilder
     private var screenshotsButton: some View {
-        let label = OptionLabel(text: "Add Screenshots", symbol: "rectangle.on.rectangle")
+        let label = OptionLabel(text: "Add Many Screenshots", symbol: "rectangle.on.rectangle")
         #if DEBUG
         if AppConfig.hasArgument("-samplePhotos") {
             Button { addSeveral(SampleData.photos(for: .looks) + [SampleData.screenshotName], isPaced: true) { SampleData.photo($0) } } label: { label }

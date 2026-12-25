@@ -22,7 +22,8 @@ struct PicturesAdded: View {
         } else if !status.unreadYet.isEmpty {
             // No numbers about words until every picture has been read.
             let reading = "Reading \(status.added.count - status.unreadYet.count + 1) of \(status.added.count)…"
-            working(status.pause.map { "They’re in. \($0.message)" } ?? reading)
+            let added = status.outcome.isComplete ? "All added." : "\(status.added.count) added."
+            working(status.pause.map { "\(added) \($0.readingWaits)" } ?? reading)
         } else {
             receipt
         }
@@ -33,7 +34,11 @@ struct PicturesAdded: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 24))
         layout {
             HStack(spacing: 10) {
-                ProgressView().controlSize(.small)
+                if status.pause == nil {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "pause.fill").foregroundStyle(.secondary)
+                }
                 Text(text)
             }
             .frame(minHeight: 44)
@@ -52,11 +57,12 @@ struct PicturesAdded: View {
 
     private var receipt: some View {
         let added = addedSaves
-        let wordless = Set(added.filter(\.rawText.isEmpty).map(\.id))
-        let nameless = nameless(among: wordless)
+        let wordless = added.filter(\.rawText.isEmpty)
+        // Of the ones just fetched: this line is redrawn often, and a library can be large.
+        let nameless = Set(wordless.filter(\.needsName).map(\.id))
         let leaves = leavesByItself && nameless.isEmpty
         return VStack(alignment: .leading, spacing: onClose == nil ? 14 : 0) {
-            said(status.outcome.receipt(withWords: added.count - wordless.count, without: wordless.count))
+            said(status.outcome.receipt(withWords: added.count - wordless.count, without: wordless.count, toName: nameless.count))
             if onClose == nil {
                 if let onName, !nameless.isEmpty {
                     Button { onName(nameless) } label: { OptionLabel(text: "Name Them", symbol: "pencil") }
@@ -108,11 +114,5 @@ struct PicturesAdded: View {
         let ids = status.added, deleted = undoableDelete.pending?.id
         guard !ids.isEmpty else { return [] }
         return ((try? context.saves(FetchDescriptor<Item>(predicate: #Predicate { ids.contains($0.id) }))) ?? []).filter { $0.id != deleted }
-    }
-
-    /// Those without words that have no name either.
-    private func nameless(among wordless: Set<UUID>) -> Set<UUID> {
-        guard !wordless.isEmpty else { return [] }
-        return Set(NameAFewView.waiting(in: context, without: undoableDelete.pending?.id, only: wordless).map(\.id))
     }
 }

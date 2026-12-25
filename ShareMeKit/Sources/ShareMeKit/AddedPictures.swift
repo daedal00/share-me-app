@@ -26,20 +26,24 @@ public struct AddedPictures: Equatable, Sendable {
     }
 
     /// What there is to say once every added picture has been read. Words are something to search for, which is no
-    /// promise that a search finds it. The numbers are of the saves that are still there.
-    public func receipt(withWords: Int, without: Int) -> String {
+    /// promise that a search finds it. The numbers are of the saves that are still there, and `toName` of those without
+    /// words that have no name either.
+    public func receipt(withWords: Int, without: Int, toName: Int) -> String {
         let came = withWords + without
         guard came > 0 else { return message }
-        var parts = ["\(came) came in"]
-        if came == 1 {
-            parts.append(withWords == 1 ? "It has words to search" : "It has no words to search yet")
-        } else if without == 0 {
-            parts.append("All of them have words to search")
-        } else if withWords == 0 {
-            parts.append("None of them has words to search yet")
-        } else {
-            parts.append(withWords == 1 ? "1 has words to search" : "\(withWords) have words to search")
-            parts.append(without == 1 ? "1 doesn’t yet" : "\(without) don’t yet")
+        var parts = ["\(came) added"]
+        if withWords > 0 {
+            parts.append(came == 1 ? "You can search its words" : "You can search the words in \(without == 0 ? "all of them" : "\(withWords)")")
+        }
+        if toName > 0 {
+            let them = toName == 1 ? "it" : "them"
+            if toName < without {
+                parts.append("Name \(toName) more to find \(them)")
+            } else if withWords > 0 {
+                parts.append("Name the other \(toName == 1 ? "one" : "\(toName)") to find \(them)")
+            } else {
+                parts.append("Name \(them) to find \(them)")
+            }
         }
         return Self.sentences(parts + others)
     }
@@ -78,6 +82,18 @@ public enum AddingPause: Equatable, Sendable {
         guard isReading else { return nil }
         if isSavingPower && !isOnScreen { return .savingPower }
         return !isCharging && battery >= 0 && battery < 0.2 ? .lowBattery : nil
+    }
+
+    /// Once every picture is in, what's left waiting.
+    public var readingWaits: String {
+        let until: String
+        switch self {
+        case .hot: until = "your iPhone cools down"
+        case .savingPower: until = "Low Power Mode is off"
+        case .lowBattery: until = "your iPhone is charging"
+        case .lowStorage: until = "your iPhone has more room"
+        }
+        return "Reading their words waits until \(until)."
     }
 
     public var message: String {

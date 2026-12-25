@@ -15,18 +15,33 @@ final class AddedPicturesTests: XCTestCase {
         XCTAssertFalse(AddedPictures(added: 1, unopened: 1).isComplete)
     }
 
-    func testTheReceiptSaysHowManyHaveWords() {
-        XCTAssertEqual(AddedPictures(added: 212).receipt(withWords: 190, without: 22), "212 came in. 190 have words to search. 22 don’t yet.")
-        XCTAssertEqual(AddedPictures(added: 2).receipt(withWords: 1, without: 1), "2 came in. 1 has words to search. 1 doesn’t yet.")
-        XCTAssertEqual(AddedPictures(added: 3).receipt(withWords: 3, without: 0), "3 came in. All of them have words to search.")
-        XCTAssertEqual(AddedPictures(added: 4).receipt(withWords: 0, without: 4), "4 came in. None of them has words to search yet.")
-        XCTAssertEqual(AddedPictures(added: 1).receipt(withWords: 1, without: 0), "1 came in. It has words to search.")
-        XCTAssertEqual(AddedPictures(added: 1).receipt(withWords: 0, without: 1), "1 came in. It has no words to search yet.")
-        XCTAssertEqual(AddedPictures(added: 2, repeated: 1, unopened: 1).receipt(withWords: 2, without: 0),
-                       "2 came in. All of them have words to search. 1 was already here. 1 couldn’t be opened. "
+    func testTheReceiptSaysHowToFindThem() {
+        func receipt(_ outcome: AddedPictures, _ withWords: Int, _ without: Int, toName: Int? = nil) -> String {
+            outcome.receipt(withWords: withWords, without: without, toName: toName ?? without)
+        }
+        XCTAssertEqual(receipt(AddedPictures(added: 5), 1, 4), "5 added. You can search the words in 1. Name the other 4 to find them.")
+        XCTAssertEqual(receipt(AddedPictures(added: 2), 1, 1), "2 added. You can search the words in 1. Name the other one to find it.")
+        XCTAssertEqual(receipt(AddedPictures(added: 3), 3, 0), "3 added. You can search the words in all of them.")
+        XCTAssertEqual(receipt(AddedPictures(added: 4), 0, 4), "4 added. Name them to find them.")
+        XCTAssertEqual(receipt(AddedPictures(added: 1), 1, 0), "1 added. You can search its words.")
+        XCTAssertEqual(receipt(AddedPictures(added: 1), 0, 1), "1 added. Name it to find it.")
+        // Some have a name already.
+        XCTAssertEqual(receipt(AddedPictures(added: 5), 1, 4, toName: 2), "5 added. You can search the words in 1. Name 2 more to find them.")
+        XCTAssertEqual(receipt(AddedPictures(added: 4), 0, 4, toName: 1), "4 added. Name 1 more to find it.")
+        XCTAssertEqual(receipt(AddedPictures(added: 5), 1, 4, toName: 0), "5 added. You can search the words in 1.")
+        XCTAssertEqual(receipt(AddedPictures(added: 4), 0, 4, toName: 0), "4 added")
+        XCTAssertEqual(receipt(AddedPictures(added: 2, repeated: 1, unopened: 1), 2, 0),
+                       "2 added. You can search the words in all of them. 1 was already here. 1 couldn’t be opened. "
                            + "Choose them all again to retry. The ones already here are skipped.")
-        // Nothing new, so there's nothing to have words.
-        XCTAssertEqual(AddedPictures(repeated: 4).receipt(withWords: 0, without: 0), "4 were already here")
+        // Nothing new, so there's nothing to find.
+        XCTAssertEqual(receipt(AddedPictures(repeated: 4), 0, 0), "4 were already here")
+    }
+
+    func testAPauseInTheReadingSaysWhatWaits() {
+        XCTAssertEqual(AddingPause.lowBattery.readingWaits, "Reading their words waits until your iPhone is charging.")
+        XCTAssertEqual(AddingPause.hot.readingWaits, "Reading their words waits until your iPhone cools down.")
+        XCTAssertEqual(AddingPause.savingPower.readingWaits, "Reading their words waits until Low Power Mode is off.")
+        XCTAssertEqual(AddingPause.lowStorage.readingWaits, "Reading their words waits until your iPhone has more room.")
     }
 
     func testALongBatchWaitsForABetterMoment() {

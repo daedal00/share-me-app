@@ -356,10 +356,10 @@ final class ShareMeUITests: XCTestCase {
     /// "+" takes several pictures at once, as a collection does.
     func testSeveralPicturesFromPlus() {
         addSeveralPicturesFromPlus()
-        XCTAssertTrue(app.staticTexts["4 came in. None of them has words to search yet."].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["4 added. Name them to find them."].waitForExistence(timeout: 20))
         XCTAssertFalse(app.textFields["addLinkField"].exists)
         app.buttons["closePictures"].tap()
-        XCTAssertTrue(app.staticTexts["4 came in. None of them has words to search yet."].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["4 added. Name them to find them."].waitForNonExistence(timeout: 5))
     }
 
     /// "Name Them" goes through just these, and then only those still without a name.
@@ -387,7 +387,7 @@ final class ShareMeUITests: XCTestCase {
         choose.tap()
     }
 
-    /// "Add Screenshots" says at the end how many have words, and offers to name the ones without.
+    /// "Add Many Screenshots" says at the end how many have words, and offers to name the ones without.
     func testAddingScreenshots() { photographScreenshots("light") }
     func testDesignScreenshotsDark() { photographScreenshots("dark", "-forceDarkMode") }
     func testDesignScreenshotsLargestText() { photographScreenshots("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
@@ -400,6 +400,12 @@ final class ShareMeUITests: XCTestCase {
             app.launch()
             app.buttons["addButton"].tap()
             XCTAssertTrue(add.waitForExistence(timeout: 5))
+            XCTAssertEqual(add.label, "Add Many Screenshots")
+            if paused {
+                sleep(1)
+                XCTAssertTrue(app.descendants(matching: .any)["addLinkField"].isHittable, "it opens at its top")
+                snapshot("screenshots-\(mode)-0-opens")
+            }
             reveal(add)
             if paused {
                 sleep(1)
@@ -407,7 +413,7 @@ final class ShareMeUITests: XCTestCase {
             }
             add.tap()
             if paused {
-                XCTAssertTrue(text(containing: "until your iPhone is charging").waitForExistence(timeout: 30))
+                XCTAssertTrue(app.staticTexts["All added. Reading their words waits until your iPhone is charging."].waitForExistence(timeout: 30))
                 XCTAssertFalse(app.buttons["nameThem"].exists, "no numbers until the words are read")
                 sleep(1)
                 XCTAssertTrue(app.buttons["closePictures"].exists, "it can be put away while it waits")
@@ -415,7 +421,7 @@ final class ShareMeUITests: XCTestCase {
                 app.terminate()
             }
         }
-        XCTAssertTrue(app.staticTexts["5 came in. 1 has words to search. 4 don’t yet."].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.staticTexts["5 added. You can search the words in 1. Name the other 4 to find them."].waitForExistence(timeout: 60))
         sleep(1)
         snapshot("screenshots-\(mode)-3-receipt")
         app.buttons["nameThem"].tap()
@@ -429,7 +435,7 @@ final class ShareMeUITests: XCTestCase {
         let add = app.buttons["addScreenshots"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
-        let receipt = app.staticTexts["1 came in. It has words to search."]
+        let receipt = app.staticTexts["1 added. You can search its words."]
         XCTAssertTrue(receipt.waitForExistence(timeout: 60))
         XCTAssertFalse(receipt.waitForNonExistence(timeout: 12))
         app.buttons["closePictures"].tap()
@@ -1680,7 +1686,7 @@ final class ShareMeUITests: XCTestCase {
         snapshot("102-collection-date")
         save.tap()
         XCTAssertTrue(field("picturesAdded").waitForExistence(timeout: 5))
-        XCTAssertEqual(field("picturesAdded").label, "4 came in. None of them has words to search yet.")
+        XCTAssertEqual(field("picturesAdded").label, "4 added. Name them to find them.")
         XCTAssertTrue(app.buttons["collectionDate"].label.contains("Dani"))
         sleep(1)
         snapshot("103-pictures-added")
