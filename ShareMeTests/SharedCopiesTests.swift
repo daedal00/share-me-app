@@ -195,6 +195,20 @@ final class SharedCopiesTests: XCTestCase {
         XCTAssertEqual(message.nameToEdit(sharingOn: true), "Gate")
     }
 
+    /// A post that came without words, then a screenshot with its link: the screenshot's words may be private.
+    func testRenamingStartsEmptyForAScreenshotsWordsOnAPostThatHadNone() async throws {
+        let library = try TestLibrary()
+        library.web.refuses = true
+        let link = try XCTUnwrap(URL(string: "https://a.example/x"))
+        library.processor.add(ShareInput(url: link), into: library.context)
+        await library.settle()
+        library.processor.add(ShareInput(url: link, text: "The door code is 4471", origin: .picture), into: library.context)
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertTrue(item.rawText.contains("4471"))
+        XCTAssertEqual(item.nameToEdit(sharingOn: true), "")
+    }
+
     /// Nothing can be sent, and fixing a typo is an everyday thing.
     func testWithSharingOffRenamingStartsWithTheName() {
         let message = Item(title: "The gate code is 4471", sourceURL: URL(string: "https://a.example/x"))

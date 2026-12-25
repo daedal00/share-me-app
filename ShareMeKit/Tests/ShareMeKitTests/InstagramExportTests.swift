@@ -338,22 +338,56 @@ final class InstagramExportTests: XCTestCase {
     }
 
 
-    /// Small values take far more memory once read than in the file, so there's an end to how many are read.
-    func testAFileWithTooManyValuesIsNotRead() {
-        let many = "[" + String(repeating: "1,", count: 10_000_001) + "1]"
-        XCTAssertEqual(problem { try read(many) }, .tooLarge)
+    /// Small values take far more memory once read than in the file, so there's an end to how many one entry has.
+    func testAnEntryWithTooManyValuesIsNotRead() throws {
+        let many = "{" + (0..<500_001).map { "\"\($0)\":1" }.joined(separator: ",") + "}"
+        XCTAssertEqual(problem { try read("[\(many)]") }, .tooLarge)
         // What's written inside a text is no value.
         let commas = #"{"title":"\#(String(repeating: #",[{\""#, count: 4_000_000))"}"#
         XCTAssertEqual(try read(posts(commas, post("C1a"))).saves.count, 1)
     }
 
-    /// Twenty thousand, each with a caption and as many hashtags as a post can have, saved and in a collection.
-    func testRoomForAsManySavesAsWeTake() throws {
-        let records = (0..<100).map { record("C\($0)x", caption: "Chrome, {nails} [and] more", tags: (0..<30).map { "tag\($0)" }) }
-        let files = [try text(records.map { ["timestamp": 1_700_000_000, "media": [Any](), "label_values": $0] as [String: Any] }),
-                     try savedCollections([("Nails", records)])]
-        let each = files.map { InstagramExport.values(in: Data($0.utf8)) }.reduce(0, +)
-        XCTAssertLessThan(each * (InstagramExport.mostSaves / records.count), InstagramExport.mostValues * 9 / 10)
+    /// Many entries are read one by one, however many values they have together.
+    func testManySmallValuesAreNoTrouble() throws {
+        let many = Array(repeating: #"{"a":1}"#, count: 5_000_000).joined(separator: ",")
+        let export = try read("[\(post("C1a")),\(many)]")
+        XCTAssertEqual(export.saves.count, 1)
+        XCTAssertTrue(export.isCut)
+    }
+
+    /// Also in what's left out of a long list, nesting is followed only so far.
+    func testNestingWithoutEndIsRefused() {
+        let deep = String(repeating: "[", count: 2_000_000) + String(repeating: "]", count: 2_000_000)
+        let long = String(repeating: "1,", count: 1_000)
+        XCTAssertEqual(problem { try read("[{\"a\":[\(long)\(deep)]}]") }, .damaged)
+    }
+
+    /// Each post with a caption and as many hashtags as it can have, saved and in a collection.
+    func testSavesWithAllTheirHashtagsAreAllRead() throws {
+        let records = (0..<2_000).map { record("C\($0)x", caption: "Chrome, {nails} [and] more", tags: (0..<30).map { "tag\($0)" }) }
+        let saved = try text(records.map { ["timestamp": 1_700_000_000, "media": [Any](), "label_values": $0] as [String: Any] })
+        let export = try InstagramExport.read([("saved_posts.json", Data(saved.utf8)), ("saved_collections.json", Data(try savedCollections([("Nails", records)]).utf8))])
+        XCTAssertEqual(export.counts, ["Nails": 2_000])
+        XCTAssertEqual(export.saves.map(\.hashtags.count), Array(repeating: 30, count: 2_000))
+        XCTAssertFalse(export.isCut)
+    }
+
+    /// More than an entry is read with at first. All of them are there, and in their collection.
+    func testALargeCollectionIsWhole() throws {
+        let file = try savedCollections([("Nails", (0..<2_500).map { record("C\($0)x", tags: ["a", "b"]) }), ("Lisbon", [record("D1x")])])
+        XCTAssertEqual(try read(file, "saved_collections.json").counts, ["Nails": 2_500, "Lisbon": 1])
+    }
+
+    /// Only its start is gone through, and that reads the same: also when written as bytes, wherever it's cut.
+    func testAVeryLongCaptionIsCutAsAnyOther() throws {
+        for start in ["", "a", "ab", "abc"] {
+            let caption = start + String(repeating: "💅é", count: 100_000)
+            let written = String(String.UnicodeScalarView(caption.utf8.map { Unicode.Scalar($0) }))
+            for text in [caption, written] {
+                let read = try read(savedPosts(record("C1a", caption: text))).saves.first?.caption
+                XCTAssertEqual(read, InstagramExport.words(String(caption.prefix(30_000))), start)
+            }
+        }
     }
 
     /// Only as UTF-8, which is what Instagram writes and what the values can be counted in.

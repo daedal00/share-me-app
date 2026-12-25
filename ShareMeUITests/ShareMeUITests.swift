@@ -2022,6 +2022,10 @@ final class ShareMeUITests: XCTestCase {
 
     func testBringingSavesNamingThemAndUndo() {
         openBringing()
+        // Captions can go to be read once a save is opened, if the person allows it.
+        let privacy = app.staticTexts["notInTheFile"].label
+        XCTAssertTrue(privacy.contains("can be sent to our server"), privacy)
+        XCTAssertFalse(privacy.contains("sent anywhere"), privacy)
         scroll(to: app.buttons["chooseExport"])
         app.buttons["chooseExport"].tap()
         let bring = app.buttons["bringSaves"]

@@ -246,7 +246,7 @@ private struct ChooseSaves: View {
 /// So nobody waits for pictures to appear.
 private struct NotInTheFile: View {
     var body: some View {
-        Text("Instagram’s file has links, dates, account names and captions, but no pictures. A save without a caption starts out as “Reel by @name”. \(AppInfo.name) looks for more when you open one. The file is read on your iPhone and isn’t sent anywhere.")
+        Text("Instagram’s file has links, dates, account names and captions, but no pictures. A save without a caption starts out as “Reel by @name”. \(AppInfo.name) looks for more when you open one. The file is read on your iPhone. If you let AI read posts, a save’s link and caption can be sent to our server.")
             .font(.footnote)
             .foregroundStyle(Color.inkSecondary)
             .fixedSize(horizontal: false, vertical: true)

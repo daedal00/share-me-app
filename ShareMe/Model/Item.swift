@@ -256,6 +256,18 @@ final class Item {
         collections?.removeAll { $0.id == collection.id }
     }
 
+    /// Where the person says it is.
+    func setPlace(_ place: PlaceDetails, named name: String) {
+        var details = details
+        details.place = place
+        self.details = details
+        mix(in: nil)
+        // A picture is filed as nothing in particular until someone says where it is.
+        if category == .idea { category = .place }
+        categoryIsChosen = true
+        if isUnnamed { rename(to: name) }
+    }
+
     /// Saves a recipe the person wrote. An empty one gives the recipe back to the app to fill in.
     func saveRecipe(_ recipe: RecipeDetails) {
         // Check marks are stored by position.

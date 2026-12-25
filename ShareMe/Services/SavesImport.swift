@@ -65,6 +65,8 @@ final class SavesImport {
     @ObservationIgnored private let saver: LibrarySaver
     private var list: URL { file.deletingPathExtension().appendingPathExtension("list.json") }
     @ObservationIgnored private var stops = false
+    /// Files other apps have handed over that aren't being read yet. Several come one at a time.
+    @ObservationIgnored private var arrived: [URL] = []
     @ObservationIgnored private let isOn: @MainActor () -> Bool
 
     init(saver: LibrarySaver, file: URL? = nil, isOn: @escaping @MainActor () -> Bool = { Features.isOn(.instagramImport) }) {
@@ -93,7 +95,14 @@ final class SavesImport {
     func receive(_ file: URL, in context: ModelContext) async {
         guard isOn() else { return Self.emptyInbox(keeping: []) }
         isAsked = true
-        await open([file], in: context)
+        arrived.append(file)
+        // The first one waits a moment for the others. A reading that's on its way takes what comes by itself.
+        guard !isReading, arrived.count == 1 else { return }
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !isReading, !arrived.isEmpty else { return }
+        let files = arrived
+        arrived = []
+        await open(files, in: context)
     }
 
     /// Files chosen or opened by the person: the zip, or what's inside it.
@@ -101,8 +110,16 @@ final class SavesImport {
         guard !files.isEmpty, !isReading else { return Self.removeCopies(files) }
         isReading = true
         // One that was being read when the app was closed is still there.
-        Self.emptyInbox(keeping: files)
-        let result = await Task.detached(priority: .userInitiated) { Self.read(files) }.value
+        Self.emptyInbox(keeping: files + arrived)
+        var files = files
+        var result = await Task.detached(priority: .userInitiated) { [files] in Self.read(files) }.value
+        // Handed over meanwhile. Posts and collections belong together, so they're all read again.
+        while !arrived.isEmpty {
+            files += arrived
+            arrived = []
+            result = await Task.detached(priority: .userInitiated) { [files] in Self.read(files) }.value
+        }
+        Self.removeCopies(files)
         isReading = false
         switch result {
         case .success(let export): show(export, in: context)
@@ -127,7 +144,6 @@ final class SavesImport {
             NSFileCoordinator().coordinate(readingItemAt: file, options: .withoutChanges, error: nil) { ready = $0 }
             return ready
         }
-        defer { removeCopies(files) }
         do { return .success(try InstagramExport.read(ready)) } catch { return .failure(error as? InstagramExport.Problem ?? .damaged) }
     }
 
@@ -231,9 +247,9 @@ final class SavesImport {
     // MARK: Undo
 
     /// Takes out what the last import added. Saves the person has done something with since then stay, and so do the
-    /// collections they're in, and those they renamed.
+    /// collections they're in, those they renamed, and those they set up, with what's in them.
     func undo(in context: ModelContext) async {
-        guard let job, !isRunning, !isUndoing, let library = try? context.saves(), let groceries = try? context.fetch(FetchDescriptor<GroceryEntry>()) else { return }
+        guard let job, !isRunning, !isUndoing, let library = try? context.saves() else { return }
         isUndoing = true
         defer { isUndoing = false }
         let collections = (try? context.fetch(FetchDescriptor<ItemCollection>())) ?? []
@@ -244,16 +260,29 @@ final class SavesImport {
                 if let collection = byID[filing.collection] { item.takeOut(of: collection, byHand: false) }
             }
         }
-        let onList = Set(groceries.compactMap(\.recipeID))
-        let unwanted = library.filter { $0.importID == job.id && !$0.wasWorkedOn && !onList.contains($0.id) }
+        /// Collections it made that the person has set up. They stay, with what's in them.
+        func isInOneSetUp(_ item: Item) -> Bool {
+            item.collections?.contains { job.made.contains($0.id) && $0.isSetUp } == true
+        }
+        /// Those the person has done nothing with. Without the grocery list that can't be told, so none.
+        func untouched(_ items: some Sequence<Item>) -> [Item] {
+            guard let groceries = try? context.fetch(FetchDescriptor<GroceryEntry>()) else { return [] }
+            let onList = Set(groceries.compactMap(\.recipeID))
+            return items.filter {
+                // Kept in Catch Up, or opened on two days: more than a look.
+                !$0.isDeleted && $0.modelContext != nil && !$0.wasWorkedOn && $0.openedBefore == nil && !onList.contains($0.id) && !isInOneSetUp($0)
+            }
+        }
+        let unwanted = untouched(library.filter { $0.importID == job.id })
         for start in stride(from: 0, to: unwanted.count, by: Self.step) {
-            let part = unwanted[start..<min(start + Self.step, unwanted.count)].filter { !$0.isDeleted && $0.modelContext != nil }
+            // Asked again: the person may have done something with one since this began.
+            let part = untouched(unwanted[start..<min(start + Self.step, unwanted.count)])
             UndoableDelete.erase(part, in: context, saver: saver)
             try? await Task.sleep(for: .milliseconds(20))
         }
         for id in job.made {
             guard let collection = byID[id], !collection.isDeleted, collection.modelContext != nil, collection.name == job.madeNames?[id] else { continue }
-            if collection.items?.isEmpty != false, collection.dateRaw == nil { context.delete(collection) }
+            if collection.items?.isEmpty != false, !collection.isSetUp { context.delete(collection) }
         }
         // Otherwise it can be tried again.
         guard saver.save(context) else { return }
@@ -345,17 +374,21 @@ private extension SavesImport.Job {
 
 extension Item {
     /// The person did more with it than look.
-    var wasWorkedOn: Bool {
+    var wasWorkedOn: Bool { isChanged || !handFiled.isEmpty }
+
+    /// The same, apart from what it was put in or taken out of.
+    private var isChanged: Bool {
         titleIsEdited || recipeIsEdited || categoryIsChosen || isFavorite || isDoneAnywhere || plannedFor != nil || note?.nonEmpty != nil
             || wordsAreAdded || !checkedIngredients.isEmpty || servingsScale != 1 || createdAt != firstSavedAt
-            || !handFiled.isEmpty || restingUntil != nil
+            || restingUntil != nil
     }
 
     /// Came in with many others, and nothing says what it is. It's kept apart from what was saved here, and out of picks and
     /// reminders, until it has a name or the person does something with it.
     @MainActor
     var isSetAside: Bool {
-        guard importID != nil, !wasWorkedOn else { return false }
+        // Filing counts while it's in a collection the person put it in: deleting the one it came in says nothing about it.
+        guard importID != nil, !isChanged, collections?.contains(where: { handFiled.contains($0.id.uuidString) }) != true else { return false }
         // Also while it's being read: one with a name doesn't move away for that.
         return digest.isUnnamed || digest.saysOnlyWho
     }

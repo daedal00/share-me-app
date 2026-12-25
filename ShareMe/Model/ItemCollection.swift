@@ -65,6 +65,9 @@ final class ItemCollection {
         }
     }
 
+    /// The person gave it a date, someone to go with, a look or an order.
+    var isSetUp: Bool { dateRaw != nil || companion != nil || viewRaw != nil || !stopOrder.isEmpty }
+
     private var writtenDate: WrittenDate? { dateRaw.flatMap(WrittenDate.init) }
 
     /// An appointment, a party, the day they leave. The start of the day if only the day matters.
