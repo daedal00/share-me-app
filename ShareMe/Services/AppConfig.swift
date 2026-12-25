@@ -128,6 +128,12 @@ enum AppConfig {
 
     // MARK: Daily Pick
 
+    /// New collections whose page still says that something saved before fits, until that's used or refused.
+    static var offeringSaves: Set<String> {
+        get { Set(perInstall.stringArray(forKey: "offeringSaves") ?? []) }
+        set { perInstall.set(newValue.sorted(), forKey: "offeringSaves") }
+    }
+
     /// UI tests start over each time.
     static let perInstall: UserDefaults = {
         let name = "defaults-in-tests"

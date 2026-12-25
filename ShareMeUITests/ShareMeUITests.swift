@@ -2331,7 +2331,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertEqual(app.buttons["searchCollection"].label, "Search Highway 1")
     }
 
-    /// A new collection is offered what was saved before it that fits its name, with nothing ticked.
+    /// A new collection's page says that something saved before fits its name, and shows none of it until asked.
     func testANewCollectionOffersWhatWasAlreadySaved() {
         photographOffer("light")
     }
@@ -2342,7 +2342,15 @@ final class ShareMeUITests: XCTestCase {
         photographOffer("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL")
     }
 
-    private func photographOffer(_ look: String, _ arguments: String...) {
+    /// `reveal` is for Home.
+    private func scrollPage(to element: XCUIElement) {
+        for _ in 0..<4 where !element.isHittable {
+            app.swipeUp()
+            sleep(1)
+        }
+    }
+
+    private func startNailIdeas(_ arguments: [String] = []) {
         app.launchArguments = ["-uiTesting", "-seedSampleData"] + arguments
         app.launch()
         let start = app.buttons["startCollection"]
@@ -2353,8 +2361,22 @@ final class ShareMeUITests: XCTestCase {
         _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
         name.typeText("Nail ideas")
         app.buttons["startThisCollection"].tap()
+    }
+
+    private func photographOffer(_ look: String, _ arguments: String...) {
+        startNailIdeas(arguments)
+        let row = app.buttons["offeredSaves"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertEqual(row.label, "You also saved some that fit")
+        XCTAssertFalse(app.buttons["addChosenSaves"].exists, "nothing opens by itself")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'french tips'")).firstMatch.exists)
+        scrollPage(to: row)
+        sleep(1)
+        snapshot("109-offer-row-\(look)")
+        row.tap()
 
         XCTAssertTrue(app.staticTexts["You also saved these"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Not Now"].exists)
         let add = app.buttons["addChosenSaves"]
         XCTAssertFalse(add.isEnabled)
         let nails = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'french tips'")).firstMatch
@@ -2365,7 +2387,57 @@ final class ShareMeUITests: XCTestCase {
         nails.tap()
         XCTAssertEqual(add.label, "Add 1 Save")
         add.tap()
-        XCTAssertTrue(app.buttons["skipDate"].waitForExistence(timeout: 10))
+        let skip = app.buttons["skipDate"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 10))
+        skip.tap()
+        XCTAssertFalse(row.exists, "it was used")
+    }
+
+    /// The row stays until it's used or refused, also after leaving the page. The other ways into the picker say Cancel.
+    func testNotNowPutsTheOfferAway() {
+        startNailIdeas()
+        let row = app.buttons["offeredSaves"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        back()
+        let card = button(beginning: "Collection: Nail ideas")
+        reveal(card)
+        card.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        scrollPage(to: row)
+        row.tap()
+        let notNow = app.buttons["Not Now"]
+        XCTAssertTrue(notNow.waitForExistence(timeout: 5))
+        notNow.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        let choose = app.buttons["chooseSaves"]
+        scrollPage(to: choose)
+        choose.tap()
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
+        XCTAssertFalse(notNow.exists)
+        app.buttons["Cancel"].tap()
+        back()
+        reveal(card)
+        card.tap()
+        XCTAssertTrue(choose.waitForExistence(timeout: 5))
+        sleep(2)
+        XCTAssertFalse(row.exists)
+    }
+
+    /// The lock screen button's link, and the widget's, can be sent at any time.
+    func testTheLinksLeaveAPickerWithTicks() {
+        startNailIdeas()
+        let row = app.buttons["offeredSaves"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        scrollPage(to: row)
+        row.tap()
+        let nails = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'french tips'")).firstMatch
+        XCTAssertTrue(nails.waitForExistence(timeout: 5))
+        nails.tap()
+        XCUIDevice.shared.system.open(URL(string: "shareme-search://open")!)
+        sleep(2)
+        XCTAssertTrue(nails.exists)
+        XCTAssertTrue(nails.isSelected)
+        XCTAssertEqual(app.buttons["addChosenSaves"].label, "Add 1 Save")
     }
 
     func testAddingWhatIsAlreadySaved() {

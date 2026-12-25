@@ -1,6 +1,31 @@
 import SwiftUI
 import ShareMeKit
 
+/// What someone has ticked, and what fits the collection's name. That is worked out once for each opening: it goes over
+/// the whole library, which a tick mustn't.
+@MainActor
+@Observable
+final class SavePicks {
+    var chosen: Set<UUID> = []
+    /// Nil until it's worked out.
+    private var fitting: [UUID]?
+
+    func workOut(for name: String, in saves: [Item]) async {
+        guard fitting == nil else { return }
+        let found = await LibrarySearch.shared.belonging(to: name, in: saves)
+        guard !Task.isCancelled else { return }
+        fitting = found.map(\.id)
+    }
+
+    /// What fits, and the rest. `offering` is what fits where that's known already.
+    func split(_ saves: [Item], offering: [UUID]?) -> (offered: [Item], rest: [Item]) {
+        let ids = offering ?? fitting ?? []
+        let byID = Dictionary(saves.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let fits = Set(ids)
+        return (ids.compactMap { byID[$0] }, saves.filter { !fits.contains($0.id) })
+    }
+}
+
 /// Everything saved that isn't in a collection yet, to put some of it there.
 struct SavePicker: View {
     @Environment(\.dismiss) private var dismiss
@@ -14,12 +39,16 @@ struct SavePicker: View {
     var next: String?
     /// The collection's name. What fits it comes first.
     var name: String?
+    /// What fits it, where the page that opens this has worked that out already.
+    var offering: [UUID]?
+    /// Set where the app brought up what fits: closing without adding is then "Not Now".
+    var onRefuse: (() -> Void)?
     /// A tap picks that save and closes, with nothing else to press.
     var picksOne = false
     let onAdd: ([Item]) -> Void
     @State private var text = ""
     /// Kept while they search for more.
-    @State private var chosen: Set<UUID> = []
+    @State private var picks = SavePicks()
 
     private var query: String { text.trimmingCharacters(in: .whitespaces) }
 
@@ -28,14 +57,15 @@ struct SavePicker: View {
     }
 
     var body: some View {
-        let (offered, saves) = split(shown)
+        // All in the rest while they search.
+        let (offered, saves) = query.isEmpty ? picks.split(shown, offering: offering) : ([], shown)
         NavigationStack {
             ScrollView {
                 if !saves.isEmpty || !offered.isEmpty {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if let footnote { Text(footnote).font(.subheadline).foregroundStyle(Color.inkSecondary).padding(.vertical, 8) }
                         if !offered.isEmpty {
-                            SectionTitle("You also saved these").padding(.vertical, 8)
+                            SectionTitle(offered.count == 1 ? "You also saved this" : "You also saved these").padding(.vertical, 8)
                             ForEach(offered) { row($0) }
                             if !saves.isEmpty { SectionTitle("Everything else").padding(.top, 28).padding(.bottom, 8) }
                         }
@@ -53,9 +83,9 @@ struct SavePicker: View {
             .floatingAtBottom {
                 if !picksOne {
                     ActionBar {
-                        Button(next ?? (chosen.isEmpty ? "Add" : chosen.count == 1 ? "Add 1 Save" : "Add \(chosen.count) Saves"), action: add)
+                        Button(next ?? (picks.chosen.isEmpty ? "Add" : picks.chosen.count == 1 ? "Add 1 Save" : "Add \(picks.chosen.count) Saves"), action: add)
                             .buttonStyle(.main)
-                            .disabled(chosen.isEmpty)
+                            .disabled(picks.chosen.isEmpty)
                             .accessibilityIdentifier("addChosenSaves")
                     }
                 }
@@ -64,25 +94,27 @@ struct SavePicker: View {
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Names, places, notes, any word"))
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(onRefuse == nil ? "Cancel" : "Not Now") {
+                        onRefuse?()
+                        dismiss()
+                    }
+                }
             }
         }
-        .sensoryFeedback(.selection, trigger: chosen)
-        .task(id: library.map(\.id)) { await LibrarySearch.shared.refresh(library) }
-    }
-
-    /// What fits the collection's name, and the rest. All in the rest while they search.
-    private func split(_ saves: [Item]) -> (offered: [Item], rest: [Item]) {
-        guard query.isEmpty, let name else { return ([], saves) }
-        let offered = LibrarySearch.shared.belonging(to: name, in: saves)
-        let ids = Set(offered.map(\.id))
-        return (offered, saves.filter { !ids.contains($0.id) })
+        .sensoryFeedback(.selection, trigger: picks.chosen)
+        // Ticks aren't thrown away by a swipe, or by a link that closes what's open.
+        .interactiveDismissDisabled(!picks.chosen.isEmpty)
+        .task(id: library.map(\.id)) {
+            await LibrarySearch.shared.refresh(library)
+            if offering == nil, let name { await picks.workOut(for: name, in: library.filter { !inside.contains($0.id) }) }
+        }
     }
 
     private func row(_ item: Item) -> some View {
-        let isChosen = chosen.contains(item.id)
+        let isChosen = picks.chosen.contains(item.id)
         return Button {
-            chosen.formSymmetricDifference([item.id])
+            picks.chosen.formSymmetricDifference([item.id])
             if picksOne { add() }
         } label: {
             HStack(spacing: 14) {
@@ -107,7 +139,7 @@ struct SavePicker: View {
     }
 
     private func add() {
-        onAdd(library.filter { chosen.contains($0.id) })
+        onAdd(library.filter { picks.chosen.contains($0.id) })
         dismiss()
     }
 }
