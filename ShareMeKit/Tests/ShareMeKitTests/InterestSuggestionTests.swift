@@ -81,4 +81,45 @@ final class InterestSuggestionTests: XCTestCase {
         // Many times what it takes, for a busy Mac.
         XCTAssertLessThan(Date.now.timeIntervalSince(start), 10)
     }
+
+    private func isPrivate(_ text: String, _ category: ItemCategory = .idea) -> Bool {
+        InterestSuggestion.best(in: saves(6, "gel manicure #nails \(text)", category)) == nil
+    }
+
+    func testMorePrivateSubjectsAreLeftOut() {
+        for text in ["living with herpes", "#herpesawareness", "what PrEP is like", "#PrEP", "Truvada refill", "starting HRT", "#hrt",
+                     "hormone replacement, week 3", "panic attacks at night", "#panicattack", "panic disorder", "body dysmorphia",
+                     "my mum had a stroke", "stroke survivor", "#strokerecovery", "signs of a stroke", "뇌졸중 재활", "pray the rosary",
+                     "#rosary", "rosaries I made", "nails for the mosque", "#mosque", "outfit for the masjid"] {
+            XCTAssertTrue(isPrivate(text), text)
+        }
+    }
+
+    func testOrdinaryWordsNearPrivateOnesStay() {
+        for text in ["nail art with tiny brush strokes", "one stroke flower #onestroke", "swimming stroke drills, backstroke", "a stroke of genius",
+                     "meal prep sunday #mealprep", "Prep time 10 minutes", "PREP LIST", "#nailprep before the gel", "Rosario's salon",
+                     "herpetology museum", "panic buying"] {
+            XCTAssertFalse(isPrivate(text), text)
+        }
+    }
+
+    /// A mosque someone wants to visit says where they're going, not what they believe.
+    func testAMosqueThatIsAPlaceStays() {
+        func isIn(_ text: String, _ category: ItemCategory) -> Bool { PrivateSubjects.isIn(Words(text), category: category) }
+        XCTAssertFalse(isIn("the blue mosque in Istanbul", .place))
+        XCTAssertFalse(isIn("Istanbul: mosque, bazaar, ferry #mosque", .trip))
+        XCTAssertFalse(isIn("La Mezquita de Córdoba", .place))
+        XCTAssertTrue(isIn("the blue mosque in Istanbul", .idea))
+        XCTAssertTrue(isIn("#mosque #ramadan", .place))
+    }
+
+    func testACancelledPassStops() async {
+        let library = saves(8, "#nails")
+        let pass = Task { () -> InterestSuggestion? in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return InterestSuggestion.best(in: library)
+        }
+        let suggestion = await pass.value
+        XCTAssertNil(suggestion)
+    }
 }

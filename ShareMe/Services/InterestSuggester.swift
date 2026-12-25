@@ -15,6 +15,11 @@ final class InterestSuggester {
 
     private var found: Offer?
     @ObservationIgnored private let defaults: UserDefaults
+    /// The last pass that was started. A new one stops it and waits, so there are never two at once.
+    @ObservationIgnored private var pass: Task<InterestSuggestion?, Never>?
+
+    /// How many of the saves in no collection are looked at. More would keep the phone busy for minutes after a large import.
+    private static let newest = 1_000
 
     private static let declinedKey = "interestsDeclined", leftOutKey = "interestLeftOut"
 
@@ -42,15 +47,31 @@ final class InterestSuggester {
     }
 
     /// Works it out again. Only copying happens on the main thread, a few milliseconds at a time.
+    /// - Parameter items: newest first.
     /// - Parameter names: collections that mustn't get more in them without being asked for, such as shared ones. Nothing is
     ///   suggested for an interest of the same name.
     func refresh(_ items: [Item], without names: [String]) async {
         let leftOut = leftOut
-        guard let copies = await items.copied({ Copy($0, isLeftOut: leftOut.contains($0.id.uuidString)) }) else { return }
+        var looked = 0
+        guard let copies = await items.copied({ item -> Copy? in
+            guard looked < Self.newest, Copy.isLoose(item), !leftOut.contains(item.id.uuidString) else { return nil }
+            looked += 1
+            return Copy(item)
+        }) else { return }
         let skipped = declined.union(Interest.all.filter { interest in names.contains { interest.isNamed($0) } }.map(\.id))
-        let best = await Task.detached(priority: .utility) {
-            InterestSuggestion.best(in: copies.compactMap(\.save), declined: skipped)
-        }.value
+        let earlier = pass
+        earlier?.cancel()
+        let work = Task.detached(priority: .utility) { () -> InterestSuggestion? in
+            _ = await earlier?.value
+            var saves: [InterestSave] = []
+            for case let copy? in copies {
+                if Task.isCancelled { return nil }
+                saves.append(copy.save)
+            }
+            return InterestSuggestion.best(in: saves, declined: skipped)
+        }
+        pass = work
+        let best = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
         guard !Task.isCancelled else { return }
         let byID = best == nil ? [:] : Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         found = best.map { Offer(interest: $0.interest, saves: $0.saves.compactMap { byID[$0] }) }
@@ -97,22 +118,22 @@ final class InterestSuggester {
         private let id: UUID
         private let category: ItemCategory
         private let text: [String]
-        private let isFiled: Bool
-        private let isPending: Bool
+
+        /// In no collection, and not being read.
+        @MainActor
+        static func isLoose(_ item: Item) -> Bool {
+            // One that was taken out of a collection stays out.
+            item.status != .pending && item.handFiled.isEmpty && (item.collections ?? []).isEmpty
+        }
 
         @MainActor
-        init(_ item: Item, isLeftOut: Bool) {
+        init(_ item: Item) {
             id = item.id
             category = item.category
             text = [item.title, item.rawText, item.note ?? ""]
-            // One that was taken out of a collection stays out.
-            isFiled = isLeftOut || !item.handFiled.isEmpty || !(item.collections ?? []).isEmpty
-            isPending = item.status == .pending
         }
 
-        var save: InterestSave? {
-            isFiled || isPending ? nil : InterestSave(id: id, category: category, text: text.joined(separator: "\n"))
-        }
+        var save: InterestSave { InterestSave(id: id, category: category, text: text.joined(separator: "\n")) }
     }
 }
 
