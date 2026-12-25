@@ -2651,6 +2651,48 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    func testFromTheWelcomeToFindingOne() { photographFirstFind("light") }
+    func testDesignFirstFindDark() { photographFirstFind("dark", "-forceDarkMode") }
+    func testDesignFirstFindLargestText() { photographFirstFind("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    /// Two taps after the pictures are chosen, then a word.
+    private func photographFirstFind(_ mode: String, _ arguments: String...) {
+        let start = ["-uiTesting", "-showOnboarding", "-samplePhotos", "-features", "instagramImport=off"] + arguments
+        let add = app.buttons["onboardingAdd"], find = app.buttons["findOne"]
+        app.launchArguments = start + ["-picturesPaused"]
+        app.launch()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        XCTAssertTrue(app.staticTexts["All added. Reading their words waits until your iPhone is charging."].waitForExistence(timeout: 30))
+        XCTAssertFalse(find.exists, "nothing is read yet")
+        app.buttons["searchButton"].tap()
+        XCTAssertTrue(app.staticTexts["What do you remember from one?"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("first-\(mode)-1-search-asks")
+        app.typeText("parking")
+        XCTAssertTrue(app.staticTexts["Nothing yet for “parking”"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("first-\(mode)-2-nothing-yet")
+        app.terminate()
+
+        app.launchArguments = start
+        app.launch()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        XCTAssertTrue(app.staticTexts["5 added. You can search the words in 1."].waitForExistence(timeout: 60))
+        XCTAssertFalse(app.buttons["nameThem"].exists, "one thing at a time")
+        sleep(1)
+        snapshot("first-\(mode)-3-find-one")
+        find.tap()
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+        app.typeText("miso")
+        XCTAssertTrue(button(beginning: "Recipe: Miso").waitForExistence(timeout: 10))
+        sleep(1)
+        snapshot("first-\(mode)-4-found")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["nameThem"].waitForExistence(timeout: 5), "naming comes after")
+    }
+
     // MARK: Finishing a recipe
 
     private func field(_ identifier: String) -> XCUIElement { app.descendants(matching: .any)[identifier].firstMatch }

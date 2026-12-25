@@ -44,6 +44,24 @@ struct SearchView: View {
         return (4 + columns - 1) / columns * columns
     }
 
+    /// Said while there are pictures search can't know yet.
+    private var stillReading: String? {
+        let left = imports.leftToRead
+        return left == 0 ? nil : "\(AppInfo.name) still has \(left == 1 ? "1 picture" : "\(left) pictures") to read."
+    }
+
+    /// With nothing typed, what there is to type.
+    private var question: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("What do you remember from one?").font(.display(.title2)).foregroundStyle(Color.ink)
+            Text(["A name, a price, any word in it.", stillReading].compactMap { $0 }.joined(separator: " ")).foregroundStyle(Color.inkSecondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: Metrics.textWidth, alignment: .leading)
+        .padding(.horizontal, Metrics.margin)
+        .padding(.bottom, 12)
+    }
+
     private func rows(_ items: some Collection<Item>, isRest: Bool = false) -> some View {
         let columns = LibraryRows.columns(for: typeSize, width)
         return LibraryRows(sections: LibraryLayout.sections(Array(items), columns: columns, grouped: false, isRest: isRest, date: { $0.createdAt }, leads: { _ in false }),
@@ -70,6 +88,7 @@ struct SearchView: View {
             // Under all of it, so it stands between nothing that was found.
             if !unnamed.isEmpty { offer(unnamed).padding(.top, 16) }
         } else {
+            if query.isEmpty { question }
             if !named.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(named) { collection in
@@ -107,9 +126,9 @@ struct SearchView: View {
         VStack(spacing: 6) {
             // Still, because this comes and goes while someone types.
             if !isLarge { OlmiSeal(pose: .looking, width: 128).padding(.bottom, 14) }
-            Text("No Results for “\(query)”").font(.display(.title2)).foregroundStyle(Color.ink)
+            Text(stillReading == nil ? "No Results for “\(query)”" : "Nothing yet for “\(query)”").font(.display(.title2)).foregroundStyle(Color.ink)
             if isLarge, !unnamed.isEmpty { offer(unnamed).padding(.vertical, 8) }
-            Text("Check the spelling, or try another word.").foregroundStyle(Color.inkSecondary)
+            Text(stillReading.map { "\($0) This page looks again by itself." } ?? "Check the spelling, or try another word.").foregroundStyle(Color.inkSecondary)
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
@@ -132,6 +151,9 @@ struct SearchView: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     found(results, isWeak: isWeak, unnamed: unnamed)
+                    if !query.isEmpty, let stillReading {
+                        Text(stillReading).font(.footnote).foregroundStyle(Color.inkSecondary).padding(.horizontal, Metrics.margin)
+                    }
                 }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 12)
