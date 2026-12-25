@@ -15,6 +15,8 @@ final class LibrarySearch {
     /// Nil until the library has been read once.
     private var index: SearchIndex?
     @ObservationIgnored private let pictures: ImageStore
+    /// The saves without a name, so they aren't looked for again at each letter typed.
+    private let nameless = Kept<[ObjectIdentifier], [Item]>()
     init(pictures: ImageStore = .shared) { self.pictures = pictures }
 
     /// The items that fit, best first, compared only with each other. All of them for nothing.
@@ -32,9 +34,10 @@ final class LibrarySearch {
     }
 
     /// Saves a search can't know, because they have no name. With a date in the search, those from around then.
-    static func unnamed(in items: [Item], around query: String) -> [Item] {
-        let isAround = SearchIndex.savedAround(query)
-        return items.filter { $0.needsName && isAround?([$0.createdAt, $0.firstSavedAt].compactMap { $0 }) != false }
+    func unnamed(in items: [Item], around query: String) -> [Item] {
+        let all = nameless.value(for: items.map { ObjectIdentifier($0) }) { items.filter(\.needsName) }
+        guard let isAround = SearchIndex.savedAround(query) else { return all }
+        return all.filter { isAround([$0.createdAt, $0.firstSavedAt].compactMap { $0 }) }
     }
 
     /// Changes when what’s listed does, or a name someone gave.

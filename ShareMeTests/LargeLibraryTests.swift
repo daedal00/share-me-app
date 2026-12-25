@@ -203,6 +203,29 @@ final class LargeLibraryTests: XCTestCase {
         XCTAssertGreaterThan(again.timesWorkedOut, 0)
     }
 
+    // MARK: Search
+
+    /// An unsure search offers the saves without a name. They're looked for once, not again at each letter typed.
+    func testTypingDoesNotLookThroughTheLibraryForSavesWithoutAName() async throws {
+        try fill()
+        let all = try all(), search = LibrarySearch()
+        let first = await work { XCTAssertEqual(search.unnamed(in: all, around: "chrome"), []) }
+        XCTAssertEqual(first, LibraryWork(timesWorkedOut: 1))
+        let typing = await work {
+            for letters in 1...100 { _ = search.unnamed(in: all, around: String(repeating: "a", count: letters)) }
+            XCTAssertEqual(search.unnamed(in: all, around: "chrome last month"), [])
+        }
+        XCTAssertEqual(typing, LibraryWork())
+
+        // One that loses its name shows at once, and only if it was saved around the date that's typed.
+        (all[0].title, all[0].createdAt) = ("Reel from Instagram", .now.addingTimeInterval(-200 * 86_400))
+        all[0].rawText = ""
+        XCTAssertEqual(search.unnamed(in: all, around: "chrome").map(\.id), [all[0].id])
+        XCTAssertEqual(search.unnamed(in: all, around: "chrome today"), [], "not from around then")
+        all[0].rename(to: "Chrome nails")
+        XCTAssertEqual(search.unnamed(in: all, around: "chrome"), [])
+    }
+
     // MARK: Adding hundreds
 
     func testAddingHundredsDoesNotGoThroughTheLibraryEachTime() async throws {

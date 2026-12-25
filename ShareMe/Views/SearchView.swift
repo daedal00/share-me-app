@@ -93,7 +93,7 @@ struct SearchView: View {
 
     var body: some View {
         let (results, isWeak) = search
-        let unnamed = isWeak ? LibrarySearch.unnamed(in: items, around: query) : []
+        let unnamed = isWeak ? LibrarySearch.shared.unnamed(in: items, around: query) : []
         ScrollView {
             if results.isEmpty, !query.isEmpty, named.isEmpty {
                 VStack(spacing: 6) {

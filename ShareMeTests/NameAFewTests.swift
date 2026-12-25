@@ -65,7 +65,7 @@ final class NameAFewTests: XCTestCase {
         let recent = addLink("recent", daysAgo: 0), old = addLink("old", daysAgo: 200)
         addLink("named", daysAgo: 0).rename(to: "Ramen place")
         let items = try library.items()
-        XCTAssertEqual(Set(LibrarySearch.unnamed(in: items, around: "chrome nails").map(\.id)), [recent.id, old.id])
-        XCTAssertEqual(LibrarySearch.unnamed(in: items, around: "chrome nails today").map(\.id), [recent.id])
+        XCTAssertEqual(Set(LibrarySearch().unnamed(in: items, around: "chrome nails").map(\.id)), [recent.id, old.id])
+        XCTAssertEqual(LibrarySearch().unnamed(in: items, around: "chrome nails today").map(\.id), [recent.id])
     }
 }
