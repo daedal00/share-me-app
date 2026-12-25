@@ -90,6 +90,18 @@ public struct SharedOffer: Equatable, Sendable {
         SharedLink.opensWithSecret(link) || SharedLink.cleaned(ShareInput.stripTracking(link)).map { SharedLink.isDoubtful($0) } ?? true
     }
 
+    /// The saves as a message to anyone: the collection's name, then each one's name and link, as sharing them would send
+    /// with nobody asked about their own words.
+    public static func message(name: String, saves: [Save]) -> String {
+        let offer = SharedOffer(saves, room: .max)
+        let entries = offer.parts.map { part in
+            ([SharedInvite.withoutSecrets(part.content.title), part.content.url?.absoluteString]).compactMap { $0 }.joined(separator: "\n")
+        }
+        let unlisted = offer.onlyPhotos + offer.leftOut
+        let rest = unlisted == 0 ? [] : ["And \(unlisted) that \(unlisted == 1 ? "isn’t" : "aren’t") listed."]
+        return ([SharedInvite.withoutSecrets(name)] + entries + rest).joined(separator: "\n\n")
+    }
+
     public var done: Int { parts.filter(\.isDone).count }
 
     /// Those that only send their name, and those that send their link without the person's own words.

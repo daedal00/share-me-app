@@ -357,6 +357,10 @@ struct CollectionPage: View {
         if style.view == .map, collection.items?.filter({ $0.digest.details.place?.latitude != nil }).count ?? 0 > 1 {
             Button { sheet = .order } label: { Label("Change the Order", systemImage: "arrow.up.arrow.down") }
         }
+        if collection.items?.isEmpty == false {
+            // Works with sharing off: it's only a message.
+            Button { sheet = .send } label: { Label("Send as Text", systemImage: "square.and.arrow.up") }
+        }
         Divider()
         addOptions
         Button { sheet = .date(isAsking: false) } label: {
@@ -439,6 +443,7 @@ enum CollectionSheet: Identifiable, Equatable {
     case order
     case saves
     case share
+    case send
 
     var id: String {
         switch self {
@@ -448,6 +453,7 @@ enum CollectionSheet: Identifiable, Equatable {
         case .order: return "order"
         case .saves: return "saves"
         case .share: return "share"
+        case .send: return "send"
         }
     }
 
@@ -478,6 +484,9 @@ private struct CollectionPresentations: ViewModifier {
                 case .order: StopOrderSheet(collection: collection)
                 case .saves: SavePicker(inside: Set((collection.items ?? []).map(\.id)), library: library, onAdd: onAddSaves)
                 case .share: ShareCollectionSheet(collection: collection, saves: collection.saves(without: undoableDelete.pending?.id))
+                case .send:
+                    let saves = SharedCopies.saves(collection.saves(without: undoableDelete.pending?.id))
+                    ActivitySheet(text: SharedOffer.message(name: collection.name, saves: saves)).presentationDetents([.medium, .large])
                 }
             }
             .sheet(isPresented: $addingLink) { AddLinkSheet(collection: collection) }
