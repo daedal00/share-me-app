@@ -2626,7 +2626,7 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["proRow"].exists)
     }
 
-    /// As the first testers get it, with a save that an earlier version had planned.
+    /// As Release has it, with a save that an earlier version had planned.
     func testWithoutPicksCatchUpPlansAndGroceries() {
         for (mode, extra) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("largest", Self.largestText)] {
             app.launchArguments = ["-uiTesting", "-seedSampleData", "-sampleCollections", "-samplePlanned",
