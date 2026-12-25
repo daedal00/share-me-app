@@ -220,6 +220,13 @@ struct LibraryView: View {
         let hasHero = leading != nil || !today.hero.isEmpty
         return ScrollViewReader { [today] proxy in
             scroll(home, today, leading: leading)
+                // A collection comes or goes above the suggestion's row, and the lazy list can lose its place: the row
+                // is put back where it was, if it was on screen.
+                .onChange(of: suggester.made?.id) {
+                    let anchor = movement.rowAnchor
+                    guard (0...1).contains(anchor) else { return }
+                    Task { proxy.scrollTo(Self.suggestionID, anchor: UnitPoint(x: 0.5, y: anchor)) }
+                }
                 .onChange(of: filter) { _, new in
                     // Home's own rows go away with a filter on, so start from the tabs and not from wherever that leaves us.
                     if new != .all { proxy.scrollTo(Self.tabs, anchor: .top) }
@@ -229,7 +236,7 @@ struct LibraryView: View {
         .modifier(HomeTopBar(top: top, title: "Your saves", hasHero: hasHero) { showingSettings = true })
     }
 
-    private static let tabs = "tabs"
+    private static let tabs = "tabs", suggestionID = "suggestion"
 
     private func scroll(_ home: HomeContents, _ today: Today, leading: ItemCollection?) -> some View {
         let hasHero = leading != nil || !today.hero.isEmpty
@@ -278,13 +285,27 @@ struct LibraryView: View {
         return suggester.offer(without: undoableDelete.pending?.id)
     }
 
-    /// Below the first saves, so it doesn't push them down.
-    private func suggestionRow(_ offer: InterestSuggester.Offer) -> some View {
+    private var madeCollection: (collection: ItemCollection, isNew: Bool)? {
+        guard hasInterests, let made = suggester.made, let collection = ownCollections.first(where: { $0.id == made.id }) else { return nil }
+        return (collection, made.isNew)
+    }
+
+    private func offerRow(_ offer: InterestSuggester.Offer) -> some View {
         let existing = ownCollections.first { offer.interest.isNamed($0.name) }
         return InterestSuggestionRow(offer: offer, existing: existing) { asked = AskedCollection(offer: offer, existing: existing) }
+    }
+
+    /// Below the first saves, so it doesn't push them down.
+    private func suggestionRow(@ViewBuilder _ row: () -> some View) -> some View {
+        row()
             .overlay(alignment: .top) { Hairline() }
             .padding(.horizontal, Metrics.margin)
             .padding(.top, 36 - Metrics.rowGap)
+            .onGeometryChange(for: CGFloat.self) { row in
+                let shown = row.bounds(of: .scrollView)?.height ?? 0
+                return shown > row.size.height ? row.frame(in: .scrollView).minY / (shown - row.size.height) : 0
+            } action: { [movement] in movement.rowAnchor = $0 }
+            .id(Self.suggestionID)
     }
 
     /// Worked out again each time Home is left in peace after something may have changed.
@@ -349,12 +370,19 @@ struct LibraryView: View {
         let cut = LibraryLayout.cut(sections)
         var today = today
         today.leaveOut(Set(cut.first.flatMap(\.rows).flatMap(\.items).map(\.id)))
-        let offer = suggestion, isBroken = offer != nil || today.hasRows
+        let offer = suggestion, made = madeCollection
+        let isBroken = offer != nil || made != nil || today.hasRows
         let needsHeading = cut.isMidSection && isBroken
         return LazyVStack(alignment: .leading, spacing: Metrics.rowGap) {
             sectionRows(cut.first, columns: columns)
-            if let offer { suggestionRow(offer) }
-            if today.hasRows { TodayRows(today: today, followsSuggestion: offer != nil) { catchUp() } }
+            // One view for both, or the lazy list keeps showing the question.
+            if offer != nil || made != nil {
+                suggestionRow {
+                    if let made { InterestMadeRow(collection: made.collection, isNew: made.isNew) { openCollection(made.collection.id) } }
+                    else if let offer { offerRow(offer) }
+                }
+            }
+            if today.hasRows { TodayRows(today: today, followsSuggestion: offer != nil || made != nil) { catchUp() } }
             if needsHeading {
                 SectionTitle("More saves").padding(.horizontal, Metrics.margin).padding(.top, 36 - Metrics.rowGap).padding(.bottom, 12 - Metrics.rowGap)
             }

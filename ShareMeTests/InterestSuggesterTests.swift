@@ -236,6 +236,28 @@ final class InterestSuggesterTests: XCTestCase {
         XCTAssertEqual(suggester.offer(without: nil)?.saves.count, 9)
     }
 
+    /// The row doesn't leave the list under a finger: it says what was made until it may change.
+    func testTheRowSaysWhatWasMadeUntilItMayChange() async throws {
+        try save(9)
+        let suggester = suggester, found = try await refreshed(suggester)
+        let offer = try XCTUnwrap(found)
+        suggester.accept(offer, leaving: [], into: nil, in: library.context, undo: library.undoableDelete)
+        XCTAssertEqual(suggester.made?.id, try collections().first?.id)
+        XCTAssertEqual(suggester.made?.isNew, true)
+        library.undoableDelete.undo()
+        XCTAssertNil(suggester.made)
+
+        suggester.accept(offer, leaving: [], into: nil, in: library.context, undo: library.undoableDelete)
+        let items = try library.items()
+        var mayShow = false
+        let pass = Task { await suggester.refresh(items, without: [], when: { mayShow }) }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNotNil(suggester.made, "as it was")
+        mayShow = true
+        await pass.value
+        XCTAssertNil(suggester.made, "nothing more to ask, and Home is left in peace")
+    }
+
     func testStillAtTheTop() {
         let movement = Movement(), now = Date.now
         XCTAssertTrue(movement.isStillAtTop(since: now.addingTimeInterval(-5), now: now))

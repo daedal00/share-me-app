@@ -14,6 +14,9 @@ final class InterestSuggester {
     }
 
     private var found: Offer?
+    /// What was just said yes to. Its row stays, and says so, until Home is next left in peace: a row that leaves the list
+    /// under a finger sends Home back to the top.
+    private(set) var made: (id: UUID, isNew: Bool)?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let sorter = Sorter()
     /// The last pass that was started. A new one stops it, and `sorter` takes one at a time.
@@ -72,12 +75,12 @@ final class InterestSuggester {
         let next = best.map { Offer(interest: $0.interest, saves: $0.saves.compactMap { byID[$0] }) }
         // Through `offer`, which leaves out what has been erased since.
         let shown = offer(without: nil)
-        guard next?.interest != shown?.interest || next?.saves.map(\.id) != shown?.saves.map(\.id) else { return }
+        guard made != nil || next?.interest != shown?.interest || next?.saves.map(\.id) != shown?.saves.map(\.id) else { return }
         while !mayShow() {
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
         }
-        found = next
+        (found, made) = (next, nil)
     }
 
     /// Puts all but `left` in `existing`, or in a new collection named for the interest.
@@ -93,7 +96,7 @@ final class InterestSuggester {
         context.storeNow()
         let newlyLeftOut = Set(left.map(\.uuidString)).subtracting(leftOut)
         leftOut.formUnion(newlyLeftOut)
-        found = nil
+        (found, made) = (nil, (collection.id, existing == nil))
 
         let count = chosen.count == 1 ? "1 save" : "\(chosen.count) saves"
         let text = existing == nil ? "Made “\(collection.name)” with \(count)" : "Added \(count) to “\(collection.name)”"
@@ -117,6 +120,7 @@ final class InterestSuggester {
             self?.leftOut.subtract(newlyLeftOut)
             // Back as it was, without waiting for the top of Home: they asked.
             self?.found = offer
+            self?.made = nil
         }
     }
 
