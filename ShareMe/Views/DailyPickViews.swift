@@ -5,6 +5,14 @@ import ShareMeKit
 /// When the library last scrolled. Not observed, so it can change on every frame.
 final class Movement {
     var last = Date.distantPast
+    var isAtTop = true
+    /// Where the suggestion row is in the list, as a scroll anchor.
+    var rowAnchor: CGFloat = 0
+
+    /// At the very top, and neither scrolled nor just come back to for a moment.
+    func isStillAtTop(since shown: Date, now: Date = .now) -> Bool {
+        isAtTop && now.timeIntervalSince(max(last, shown)) >= 1
+    }
 }
 
 /// Offers the Daily Pick once, after someone has planned or finished something they saved: that's when it's clear

@@ -22,6 +22,9 @@ struct NameAFewView: View {
     @State private var place = 0
     @State private var named = 0
     @State private var name = ""
+    @State private var namedAt = Date.distantPast
+    /// The save whose post is playing here.
+    @State private var playing: UUID?
     /// Seen in this sitting, so the next few are others.
     @State private var seen = Set<UUID>()
     @FocusState private var isTyping: Bool
@@ -47,7 +50,10 @@ struct NameAFewView: View {
             .floatingAtBottom {
                 if item != nil {
                     ActionBar {
-                        Button(typed == nil ? "Skip" : "Save Name", action: next)
+                        Button(typed == nil ? "Skip" : "Save Name") {
+                            // "Skip" takes the place of "Save Name", and a second quick tap isn't meant for it.
+                            if typed != nil || Date.now.timeIntervalSince(namedAt) > 0.5 { next() }
+                        }
                             .buttonStyle(ActionButtonStyle(kind: typed == nil ? .quiet : .main))
                             .accessibilityIdentifier("nextToName")
                     }
@@ -56,10 +62,11 @@ struct NameAFewView: View {
             .navigationTitle(item == nil ? "Name a Few" : "\(place + 1) of \(batch.count)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done", action: finish).fontWeight(.semibold) }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.fontWeight(.semibold) }
             }
         }
         .onAppear(perform: load)
+        .onDisappear(perform: keep)
     }
 
     // MARK: One of them
@@ -67,10 +74,22 @@ struct NameAFewView: View {
     @ViewBuilder
     private func question(_ item: Item) -> some View {
         let hasPicture = item.imageURLString != nil, isShort = isTyping && (hasPicture || typeSize.isAccessibilitySize)
+        let post = Features.isOn(.playPosts) ? PostEmbed(for: item.sourceURL) : nil
+        let isPlaying = post != nil && playing == item.id
         // There's little room above the keyboard: only the picture stays while typing, and with the largest text nothing does.
         if !isShort, choices.count > 1 { collectionMenu }
-        if hasPicture, !(isTyping && typeSize.isAccessibilitySize) {
-            CoverView(item: item, height: isTyping ? 130 : 232).accessibilityHidden(true)
+        let showsPicture = hasPicture && !(isTyping && typeSize.isAccessibilitySize)
+        if isPlaying, let post {
+            // Stays while its name is typed, smaller, so what's being named is in sight. Never so tall that "Hide" is under the bar.
+            PostPlayer(item: item, post: post) { playing = nil }
+                .frame(maxHeight: isTyping ? 260 : 440)
+                .id(item.id)
+        } else if showsPicture {
+            CoverView(item: item, height: isTyping ? 130 : 232)
+                .accessibilityHidden(true)
+                .overlay(alignment: .bottomTrailing) {
+                    if let post { playButton(post, of: item).padding(12) }
+                }
         }
         if !isShort {
             VStack(alignment: .leading, spacing: 6) {
@@ -78,10 +97,15 @@ struct NameAFewView: View {
                 Text(facts(of: item)).foregroundStyle(Color.inkSecondary).accessibilityIdentifier("factsToName")
                 if let note = item.note?.nonEmpty { Text(note) }
             }
-            if let url = item.sourceURL {
-                Button { open(url) } label: { ActionLabel(item.platform.openLabel, symbol: "arrow.up.right") }
-                    .buttonStyle(.quiet)
-                    .accessibilityIdentifier("openToName")
+            // Where there's no picture to play from, it goes beside the way out, so nothing is pushed further down.
+            HStack(spacing: 12) {
+                // The player has its own.
+                if !isPlaying, let url = item.sourceURL {
+                    Button { open(url) } label: { ActionLabel(item.platform.openLabel, symbol: "arrow.up.right") }
+                        .buttonStyle(.quiet)
+                        .accessibilityIdentifier("openToName")
+                }
+                if !isPlaying, !showsPicture, let post { playButton(post, of: item) }
             }
         }
         VStack(alignment: .leading, spacing: 12) {
@@ -92,6 +116,23 @@ struct NameAFewView: View {
                 .focused($isTyping)
                 .accessibilityIdentifier("nameField")
                 .fieldStyle(isFocused: isTyping)
+        }
+    }
+
+    /// The button the save's own page has: round for a video, in words for what may be a photo.
+    @ViewBuilder
+    private func playButton(_ post: PostEmbed, of item: Item) -> some View {
+        let play = { playing = item.id }
+        let look = HeroLook.paper(.stone)
+        if post.isVideo {
+            Button(action: play) { Image(systemName: "play.fill") }
+                .buttonStyle(PlayButtonStyle(look: look))
+                .accessibilityLabel("Watch")
+                .accessibilityIdentifier("showPost")
+        } else {
+            Button(action: play) { ActionLabel("View Post", symbol: "photo") }
+                .buttonStyle(.quiet)
+                .accessibilityIdentifier("showPost")
         }
     }
 
@@ -107,12 +148,19 @@ struct NameAFewView: View {
         openURL(url)
     }
 
-    private func next() {
+    /// What's in the field belongs to the save it was typed for.
+    private func keepTyped() {
         if let item, let typed {
             item.rename(to: typed)
             named += 1
+            namedAt = .now
         }
         name = ""
+    }
+
+    private func next() {
+        keepTyped()
+        playing = nil
         withAnimation(.snappy) { place += 1 }
         if item == nil { save() }
     }
@@ -166,8 +214,12 @@ struct NameAFewView: View {
     }
 
     private func choose(_ new: UUID?) {
+        keepTyped()
+        save()
+        playing = nil
+        // What this few never got to, the one on screen with them, hasn't been seen.
+        seen.subtract(batch.dropFirst(place).map(\.id))
         collection = new
-        name = ""
         begin()
     }
 
@@ -191,10 +243,9 @@ struct NameAFewView: View {
 
     private func save() { saver.save(context) }
 
-    private func finish() {
-        // Typed and not yet saved is still meant.
+    /// However the sheet goes away, what was typed and not yet saved is still meant.
+    private func keep() {
         if let item, let typed { item.rename(to: typed) }
         save()
-        dismiss()
     }
 }

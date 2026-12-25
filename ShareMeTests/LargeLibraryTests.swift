@@ -78,6 +78,20 @@ final class LargeLibraryTests: XCTestCase {
 
     // MARK: Home
 
+    /// What's right above isn't offered a second time among the reminders, and the row of links is still full.
+    func testWhatIsAlreadyShownIsLeftOutBelow() throws {
+        SampleData.insert(into: library.context)
+        SampleData.insertLinks(into: library.context)
+        var today = Today(items: try all(), now: AppConfig.now)
+        let others = today.others.map(\.id), unfinished = today.unfinished.map(\.id), hero = today.hero.map(\.id)
+        XCTAssertGreaterThan(others.count, 1)
+        XCTAssertGreaterThan(unfinished.count, 6, "more than are shown, so it stays full after some are left out")
+        today.leaveOut([others[0], unfinished[0]])
+        XCTAssertEqual(today.others.map(\.id), Array(others.dropFirst()).filter { $0 != unfinished[0] })
+        XCTAssertEqual(today.unfinished.map(\.id), Array(unfinished.dropFirst()).filter { $0 != others[0] })
+        XCTAssertEqual(today.hero.map(\.id), hero)
+    }
+
     func testOpeningReadsHardlyAnyDetails() async throws {
         try fill()
         let all = try all(), start = Date.now

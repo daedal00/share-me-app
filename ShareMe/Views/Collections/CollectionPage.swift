@@ -34,6 +34,11 @@ extension ItemCollection {
     var dateText: String? { date.map { CollectionDay.phrase($0, hasTime: dateHasTime, now: AppConfig.now) } }
 }
 
+private struct ToName: Identifiable {
+    let id = UUID()
+    let ids: Set<UUID>
+}
+
 /// A collection, shown as pictures, as a set to complete, on a map or as a list.
 struct CollectionPage: View {
     @Environment(\.modelContext) private var context
@@ -57,6 +62,7 @@ struct CollectionPage: View {
     @State private var choosingPhotos = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var addingLink = false
+    @State private var naming: ToName?
     @State private var sheet: CollectionSheet?
     @State private var look: LookStart?
     @State private var hasShownLooks = false
@@ -93,7 +99,7 @@ struct CollectionPage: View {
     private var content: some View {
         let saves = collection.saves(without: undoableDelete.pending?.id)
         let stops = style.view == .map ? Stop.all(in: saves, of: collection) : []
-        let hasMap = stops.contains { $0.coordinate != nil }
+        let hasMap = stops.contains { $0.placed != nil }
         let barLook = heroIsPast ? nil : hasMap ? mapLook : HeroLook.paper(style.view.paper)
         return page(saves, stops, hasMap: hasMap)
             .floatingAtBottom { bottom(saves, stops) }
@@ -113,6 +119,7 @@ struct CollectionPage: View {
             .onDisappear { imports.forget(collection.id) }
             .modifier(CollectionPresentations(collection: collection, library: library, sheet: $sheet, look: $look, addingLink: $addingLink, onAddSaves: add))
             .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: 30, selectionBehavior: .ordered, matching: .images)
+            .sheet(item: $naming) { NameAFewView(only: $0.ids) }
             .onChange(of: photos) { _, chosen in
                 guard !chosen.isEmpty else { return }
                 photos = []
@@ -212,22 +219,11 @@ struct CollectionPage: View {
 
     @ViewBuilder
     private var added: some View {
-        if let adding, adding.isRunning {
-            HStack(spacing: 10) {
-                ProgressView().controlSize(.small)
-                Text(adding.progress)
-            }
-            .padding(.top, 16)
-            .accessibilityElement(children: .combine)
-        } else if let outcome = adding?.outcome {
-            let isGood = outcome.isComplete
-            Label {
-                Text(outcome.added == outcome.count && style.view == .haveWant ? "\(outcome.message). Tick the ones you have." : outcome.message)
-            } icon: {
-                Image(systemName: isGood ? "checkmark" : "exclamationmark.circle").fontWeight(.semibold).foregroundStyle(isGood ? Color.done : .accentText)
-            }
-            .padding(.top, 16)
-            .accessibilityIdentifier("picturesAdded")
+        if let adding {
+            PicturesAdded(status: adding, isHaveWant: style.view == .haveWant) { naming = ToName(ids: $0) }
+                .padding(.top, 16)
+                // Under the button comes the collection's own.
+                .padding(.bottom, 4)
         }
     }
 
@@ -357,6 +353,10 @@ struct CollectionPage: View {
         if style.view == .map, collection.items?.filter({ $0.digest.details.place?.latitude != nil }).count ?? 0 > 1 {
             Button { sheet = .order } label: { Label("Change the Order", systemImage: "arrow.up.arrow.down") }
         }
+        if collection.items?.isEmpty == false {
+            // Works with sharing off: it's only a message.
+            Button { sheet = .send } label: { Label("Send as Text", systemImage: "square.and.arrow.up") }
+        }
         Divider()
         addOptions
         Button { sheet = .date(isAsking: false) } label: {
@@ -410,7 +410,7 @@ struct CollectionPage: View {
     }
 
     private func add(_ saves: [Item]) {
-        withAnimation(reduceMotion ? Feel.calm : .snappy) { for save in saves where !save.isDeleted { save.file(in: collection) } }
+        withAnimation(reduceMotion ? Feel.calm : .snappy) { collection.add(saves) }
         Task { await finishStarting() }
     }
 
@@ -439,6 +439,7 @@ enum CollectionSheet: Identifiable, Equatable {
     case order
     case saves
     case share
+    case send
 
     var id: String {
         switch self {
@@ -448,6 +449,7 @@ enum CollectionSheet: Identifiable, Equatable {
         case .order: return "order"
         case .saves: return "saves"
         case .share: return "share"
+        case .send: return "send"
         }
     }
 
@@ -478,6 +480,9 @@ private struct CollectionPresentations: ViewModifier {
                 case .order: StopOrderSheet(collection: collection)
                 case .saves: SavePicker(inside: Set((collection.items ?? []).map(\.id)), library: library, onAdd: onAddSaves)
                 case .share: ShareCollectionSheet(collection: collection, saves: collection.saves(without: undoableDelete.pending?.id))
+                case .send:
+                    let saves = SharedCopies.saves(collection.saves(without: undoableDelete.pending?.id))
+                    ActivitySheet(text: SharedOffer.message(name: collection.name, saves: saves)).presentationDetents([.medium, .large])
                 }
             }
             .sheet(isPresented: $addingLink) { AddLinkSheet(collection: collection) }

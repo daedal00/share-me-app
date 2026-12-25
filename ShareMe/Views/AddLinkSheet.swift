@@ -9,12 +9,15 @@ struct AddLinkSheet: View {
     @Environment(InboxProcessor.self) private var processor
     @Environment(Sharing.self) private var sharing
     @Environment(SavesImport.self) private var saves
+    @Environment(PictureImport.self) private var imports
     /// Where it goes, besides the library.
     var collection: ItemCollection?
     /// Told what was saved, once the sheet is on its way out.
     var onAdded: (Item) -> Void = { _ in }
     @State private var text = ""
-    @State private var screenshot: PhotosPickerItem?
+    @State private var chosen: [PhotosPickerItem] = []
+    /// Several were chosen while something was typed here, so the sheet stayed.
+    @State private var addedSeveral = false
     @State private var readingScreenshot = false
     @State private var picture: ChosenPicture?
     /// The link was among the words in a picture, which makes it as private as those.
@@ -74,12 +77,11 @@ struct AddLinkSheet: View {
                     }
                     .pasteStyle()
                     .labelStyle(.titleAndIcon)
-                    PhotosPicker(selection: $screenshot, matching: .images) {
-                        OptionLabel(text: readingScreenshot ? "Reading…" : picture == nil ? "Choose a Picture" : "Choose Another Picture", symbol: "photo")
-                    }
-                    .buttonStyle(.option)
-                    .busy(readingScreenshot)
-                    .accessibilityIdentifier("choosePicture")
+                    pictureButton
+                        .buttonStyle(.option)
+                        .busy(readingScreenshot)
+                        .accessibilityIdentifier("choosePicture")
+                    if addedSeveral, let status = imports.status(of: collection) { PicturesAdded(status: status) }
                     if collection == nil, Features.isOn(.instagramImport) { bringButton }
                     if let picture, !hasLink {
                         VStack(alignment: .leading, spacing: 8) {
@@ -126,13 +128,17 @@ struct AddLinkSheet: View {
             }
             .onAppear { focused = true }
             .sheet(isPresented: $bringing, onDismiss: { if saves.job != nil, saves.job?.id != lastImport { dismiss() } }) { BringSavesView() }
-            .onChange(of: screenshot) { _, picked in
-                guard let picked else { return }
+            .onChange(of: chosen) { _, picked in
+                guard let first = picked.first else { return }
+                chosen = []
+                if picked.count > 1 {
+                    addSeveral(picked) { try? await $0.loadTransferable(type: Data.self) }
+                    return
+                }
                 Task {
                     readingScreenshot = true
-                    await use(picked)
+                    await use(first)
                     readingScreenshot = false
-                    screenshot = nil
                 }
             }
             .alert(problem?.rawValue ?? "", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }, presenting: problem) { _ in
@@ -141,6 +147,36 @@ struct AddLinkSheet: View {
                 Text($0.message)
             }
         }
+    }
+
+    @ViewBuilder
+    private var pictureButton: some View {
+        let label = OptionLabel(text: readingScreenshot ? "Reading…" : picture == nil ? "Choose a Picture" : "Choose Another Picture", symbol: "photo")
+        #if DEBUG
+        // The system's picker runs outside the app, where a test can't rely on what's in it.
+        if AppConfig.hasArgument("-samplePhotos") {
+            Button { addSeveral(SampleData.photos(for: .looks)) { SampleData.photo($0) } } label: { label }
+        } else {
+            picker(label)
+        }
+        #else
+        picker(label)
+        #endif
+    }
+
+    private func picker(_ label: OptionLabel) -> some View {
+        PhotosPicker(selection: $chosen, maxSelectionCount: 30, selectionBehavior: .ordered, matching: .images) { label }
+    }
+
+    /// Each is a save of its own, added the way a collection adds them. It goes on after the sheet has gone,
+    /// which it does at once unless that would lose something typed here.
+    private func addSeveral<Source>(_ sources: [Source], load: @escaping (Source) async -> Data?) {
+        let imports = imports, collection = collection, processor = processor, context = context
+        Task {
+            await imports.add(sources, to: collection, with: processor, in: context, load: load)
+            if let outcome = imports.status(of: collection)?.outcome { AccessibilityNotification.Announcement(outcome.message).post() }
+        }
+        if !canSave { dismiss() } else { addedSeveral = true }
     }
 
     private var bringButton: some View {

@@ -174,11 +174,16 @@ private struct ReadingSettings: View {
 
     var body: some View {
         Form {
+            Section("When You Save") {
+                Text("Your iPhone opens a saved link to read its page and get its picture, so that site, and the one that keeps the picture, can see the visit. A link found in a picture you shared is opened when you open that save. Places are looked up and drawn with Apple Maps.")
+                    .font(.callout)
+            }
+
             Section {
                 Toggle("Apple Intelligence", isOn: $useAppleIntelligence).switchStyle()
                     .onChange(of: useAppleIntelligence) { _, on in AppConfig.useAppleIntelligence = on }
             } footer: {
-                Text("\(AppInfo.name) reads posts on your iPhone. When a caption is hard to follow, Apple Intelligence helps, also on your iPhone.")
+                Text("\(AppInfo.name) reads posts on your iPhone. On an iPhone with Apple Intelligence, that helps with captions that are hard to follow, also on your iPhone.")
             }
 
             if deepReader.isAvailable, let reader = deepReader.reader {
@@ -198,7 +203,7 @@ private struct ReadingSettings: View {
 
             if AppConfig.hostedURL != nil, Features.isOn(.instagram) {
                 Section("Instagram") {
-                    Text("If you connect Instagram, posts you send to \(AppInfo.name)’s account wait on our server until this iPhone picks them up, for up to 30 days, and are then deleted.")
+                    Text("If you connect Instagram, posts you send to \(AppInfo.name)’s account wait on \(ServerClient.usesOwnServer ? "your" : "our") server until this iPhone picks them up, for up to 30 days, and are then deleted.")
                         .font(.callout)
                 }
             }

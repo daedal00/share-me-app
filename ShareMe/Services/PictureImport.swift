@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 import ShareMeKit
 
-/// Adds pictures to collections one after the other, each as a save of its own. It belongs to the app and not to a page,
+/// Adds pictures, to a collection or just to the library, one after the other, each as a save of its own. It belongs to the app and not to a page,
 /// so leaving the page doesn't stop it, and coming back shows how far it is. Pictures the app was closed on are counted, to
 /// say so the next time.
 @MainActor
@@ -12,6 +12,9 @@ final class PictureImport {
     struct Status: Equatable {
         var total = 0
         var outcome = AddedPictures()
+        /// The saves these became, and those of them whose words haven't been read yet.
+        var added: [UUID] = []
+        var unreadYet: Set<UUID> = []
 
         var isRunning: Bool { outcome.count < total }
         var progress: String { "Adding \(min(outcome.count + 1, total)) of \(total)…" }
@@ -27,6 +30,9 @@ final class PictureImport {
             }
         }
     }
+
+    /// Stands for pictures that go to no collection.
+    private static let noCollection = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 
     /// How many pictures the app was closed on, by collection. Kept until the person has seen it.
     private(set) var interrupted: [UUID: Int]
@@ -48,14 +54,15 @@ final class PictureImport {
         interrupted = Dictionary(uniqueKeysWithValues: left.compactMap { id, count in UUID(uuidString: id).map { ($0, count) } })
     }
 
-    func status(of collection: ItemCollection) -> Status? { statuses[collection.id] }
+    /// Nil for the ones added to no collection.
+    func status(of collection: ItemCollection?) -> Status? { statuses[collection?.id ?? Self.noCollection] }
 
     /// Returns when these are done. A second batch waits for the first.
     /// `load` gets one picture at a time, because 30 photos at full size wouldn't fit in memory.
-    func add<Source>(_ sources: [Source], to collection: ItemCollection, with processor: InboxProcessor, in context: ModelContext,
+    func add<Source>(_ sources: [Source], to collection: ItemCollection?, with processor: InboxProcessor, in context: ModelContext,
                      load: @escaping (Source) async -> Data?) async {
         guard !sources.isEmpty else { return }
-        let id = collection.id
+        let id = collection?.id ?? Self.noCollection
         if statuses[id]?.isRunning == true { statuses[id]?.total += sources.count } else { statuses[id] = Status(total: sources.count) }
         remember()
         let earlier = last
@@ -67,12 +74,12 @@ final class PictureImport {
         await task.value
     }
 
-    private func run<Source>(_ sources: [Source], to collection: ItemCollection, id: UUID, with processor: InboxProcessor, in context: ModelContext,
+    private func run<Source>(_ sources: [Source], to collection: ItemCollection?, id: UUID, with processor: InboxProcessor, in context: ModelContext,
                              load: (Source) async -> Data?) async {
         let time = BackgroundTime("Adding pictures")
         var new: [(item: Item, picture: Data)] = []
         // If the collection was deleted in the meantime, they're still pictures someone chose to keep.
-        func home() -> ItemCollection? { collection.isDeleted || collection.modelContext == nil ? nil : collection }
+        func home() -> ItemCollection? { collection.flatMap { $0.isDeleted || $0.modelContext == nil ? nil : $0 } }
         for source in sources {
             var result: Result
             repeat {
@@ -83,7 +90,12 @@ final class PictureImport {
                 // What's there already can't be compared while it's locked.
                 await lock.open()
                 var isRepeat = false
-                if let home = home() { isRepeat = await processor.isKept(small, in: home) }
+                // With no collection to look in, anywhere in the library counts.
+                if collection == nil {
+                    isRepeat = await processor.isKept(small, in: context)
+                } else if let home = home() {
+                    isRepeat = await processor.isKept(small, in: home)
+                }
                 if isRepeat {
                     result = .repeated
                 } else if let item = processor.add(small, to: home(), into: context) {
@@ -96,6 +108,10 @@ final class PictureImport {
             switch result {
             case .added(let item, let small):
                 statuses[id]?.outcome.added += 1
+                statuses[id]?.added.append(item.id)
+                statuses[id]?.unreadYet.insert(item.id)
+                // Once for them all.
+                if new.isEmpty, let home = home() { CollectionUse.used(home.id) }
                 new.append((item, small))
             case .repeated: statuses[id]?.outcome.repeated += 1
             case .unopened: statuses[id]?.outcome.unopened += 1
@@ -105,7 +121,7 @@ final class PictureImport {
         }
         // Reading takes longest, and every picture is safe by now.
         Task {
-            await readText(of: new, with: processor, in: context)
+            await readText(of: new, with: processor, in: context) { statuses[id]?.unreadYet.remove($0) }
             time.end()
         }
     }
@@ -117,8 +133,11 @@ final class PictureImport {
         await readText(of: again, with: processor, in: context)
     }
 
-    private func readText(of pictures: [(item: Item, picture: Data)], with processor: InboxProcessor, in context: ModelContext) async {
+    private func readText(of pictures: [(item: Item, picture: Data)], with processor: InboxProcessor, in context: ModelContext,
+                          after: (UUID) -> Void = { _ in }) async {
         for (item, picture) in pictures {
+            let id = item.id
+            defer { after(id) }
             let text = await read(picture)
             // Its words may be there already, from being read for search.
             guard !item.isDeleted, item.modelContext != nil, item.rawText.isEmpty else { continue }
@@ -127,8 +146,9 @@ final class PictureImport {
     }
 
     /// Once it has been seen. One that's still going stays.
-    func forget(_ collection: UUID) {
-        if statuses[collection]?.isRunning == false { statuses[collection] = nil }
+    func forget(_ collection: UUID?) {
+        let id = collection ?? Self.noCollection
+        if statuses[id]?.isRunning == false { statuses[id] = nil }
     }
 
     func forgetInterrupted() {

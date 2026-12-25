@@ -70,7 +70,7 @@ struct CollectionHero: View {
         ClearOfBar(top: size.contentStart(look, topInset: screen.topInset), screen: screen) {
             Button { onOpen(.page) } label: {
                 VStack(alignment: .leading, spacing: 12) {
-                    NameText(text: collection.title, size: 66, line: 60, tracking: -1.5, maxLines: 3, minimumScale: 0.6, ink: UIColor(hex: look.inkHex))
+                    NameText(text: collection.title, size: 46, line: 42, tracking: -1.5, maxLines: 2, minimumScale: 0.6, ink: UIColor(hex: look.inkHex))
                     Text(collection.summary(of: saves)).font(.callout.weight(.medium))
                 }
                 .multilineTextAlignment(.leading)
@@ -105,10 +105,10 @@ struct CollectionHero: View {
     }
 }
 
-/// Everything someone is into, in place of tabs, which run out of room after two or three.
+/// Everything someone is into, in place of tabs, which run out of room after two or three. One row, so the saves
+/// below it stay near the top however many there are.
 struct CollectionShelf: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.horizontalSizeClass) private var width
     let collections: [ItemCollection]
     let deleted: UUID?
     let onStart: () -> Void
@@ -121,33 +121,47 @@ struct CollectionShelf: View {
                     Spacer()
                     Text("\(collections.count)").font(.subheadline).foregroundStyle(Color.inkSecondary).accessibilityHidden(true)
                 }
-                let columns = LibraryRows.columns(for: typeSize, width)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Metrics.columnGap, alignment: .top), count: columns), alignment: .leading, spacing: 20) {
-                    ForEach(collections) { CollectionCard(collection: $0, saves: $0.saves(without: deleted)) }
+                .padding(.horizontal, Metrics.margin)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    // Not lazy, which can cut off a taller name.
+                    HStack(alignment: .top, spacing: Metrics.columnGap) {
+                        ForEach(collections) { CollectionCard(collection: $0, saves: $0.saves(without: deleted)).frame(width: typeSize.isAccessibilitySize ? 240 : 150) }
+                    }
+                    .scrollTargetLayout()
                 }
+                .contentMargins(.horizontal, Metrics.margin, for: .scrollContent)
+                .scrollTargetBehavior(.viewAligned)
             }
             Button(action: onStart) { OptionLabel(text: "Start a Collection", symbol: "plus", leadsOn: false) }
                 .buttonStyle(.option)
                 .accessibilityIdentifier("startCollection")
+                .padding(.horizontal, Metrics.margin)
         }
-        .padding(.horizontal, Metrics.margin)
     }
 }
 
 struct CollectionCard: View {
     let collection: ItemCollection
     let saves: [Item]
+    /// Set once the card is on the screen or next to it. A cover takes up to four pictures, or a map, and the row
+    /// holds every collection.
+    @State private var isNear = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationLink(value: Route.collection(collection, .page)) {
             VStack(alignment: .leading, spacing: 1) {
                 Color.panel
-                    .frame(height: 171)
-                    .overlay { CollectionCover(collection: collection, saves: saves) }
+                    .frame(height: 150)
+                    .overlay { if isNear { CollectionCover(collection: collection, saves: saves) } }
                     .clipShape(.rect(cornerRadius: Metrics.coverRadius, style: .continuous))
+                    .onGeometryChange(for: Bool.self) { card in
+                        guard let shown = card.bounds(of: .scrollView(axis: .horizontal)) else { return true }
+                        return shown.maxX > -card.size.width && shown.minX < 2 * card.size.width
+                    } action: { if $0 { isNear = true } }
                     .padding(.bottom, 8)
                 Text(collection.name).font(.callout.weight(.semibold)).foregroundStyle(Color.ink).lineLimit(2)
-                Text(facts).font(.subheadline).foregroundStyle(Color.inkSecondary).lineLimit(2)
+                Text(facts).font(.subheadline).foregroundStyle(Color.inkSecondary).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
             }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -174,7 +188,7 @@ private struct CollectionCover: View {
 
     var body: some View {
         let pictures = saves.filter { $0.imageURLString != nil }
-        if collection.style.view == .map, let place = saves.first(where: { $0.digest.details.place?.latitude != nil }), let latitude = place.digest.details.place?.latitude,
+        if collection.style.view == .map, let place = saves.first(where: { !$0.isHeld && $0.digest.details.place?.latitude != nil }), let latitude = place.digest.details.place?.latitude,
            let longitude = place.digest.details.place?.longitude {
             MapCover(id: place.id, pin: place.digest.glance.pin, latitude: latitude, longitude: longitude) { FilledCover(item: place) }
         } else if pictures.count >= 4 {

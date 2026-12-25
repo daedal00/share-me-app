@@ -64,6 +64,10 @@ final class Item {
     var pageTitle: String?
     /// The person pasted or pictured words for it. A save can come with words, which says nothing about what they did.
     var wordsAreAdded: Bool = false
+    /// Words arrived from a picture and its page hasn't been opened since, so they open no link and go nowhere.
+    var isHeld: Bool = false
+    /// One of several shared pictures that the sheet never showed.
+    var isUnseen: Bool = false
     /// The import from Instagram it came in with. Nil for everything saved here.
     var importID: UUID?
     /// The ids of collections the person put it in, or took it out of. An import's Undo leaves those as they are.
@@ -115,6 +119,9 @@ final class Item {
     /// Stands where a picture's address would be when the person shared the picture itself. `ImageStore` has the only copy.
     static let ownPicture = "own:picture"
     var hasOwnPicture: Bool { imageURLString == Self.ownPicture }
+    /// Not while it waits to be opened, and never when it's a picture with its link read in it: the person sharing
+    /// that link makes a save of its own.
+    var takesShares: Bool { !isHeld && !(hasOwnPicture && origin == .picture) }
 
     var imageURL: URL? { imageURLString.flatMap(URL.init(string:)) }
     var sourceURL: URL? { sourceURLString.flatMap(URL.init(string:)) }
@@ -131,7 +138,8 @@ final class Item {
         }
         if !recipeIsEdited { category = parsed.category }
         platform = parsed.platform
-        if !titleIsEdited { title = parsed.title }
+        // A page at a link in a picture doesn't rename the picture.
+        if !titleIsEdited, !((isUnseen || hasOwnPicture && origin == .picture) && reachedLink && sourceURL != nil) { title = parsed.title }
         summary = parsed.summary
         if !hasOwnPicture { imageURLString = parsed.imageURL?.absoluteString ?? imageURLString }
         sourceURLString = parsed.sourceURL?.absoluteString ?? sourceURLString
@@ -150,7 +158,13 @@ final class Item {
         if reachedLink { readAt = .now }
     }
 
+    /// For a tap, so it's on disk at once. `setDone` is for many at a time, and whoever uses it stores them.
     func markDone(_ done: Bool) {
+        setDone(done)
+        modelContext?.storeNow()
+    }
+
+    func setDone(_ done: Bool) {
         isDone = done
         doneAt = done ? .now : nil
     }
@@ -178,11 +192,16 @@ final class Item {
 
     /// Ticks it off in a collection. Whether that says something about it elsewhere depends on the collection: see `ticksAreItsOwn`.
     func markDone(_ done: Bool, in collection: ItemCollection) {
+        setDone(done, in: collection)
+        modelContext?.storeNow()
+    }
+
+    func setDone(_ done: Bool, in collection: ItemCollection) {
         // Ticked while the collection was shown another way. Taking that back says nothing about the save elsewhere either.
         let hasItsTick = doneIn.contains(collection.id.uuidString)
         forgetTicks(in: collection)
         if !collection.ticksAreItsOwn, done || !hasItsTick {
-            markDone(done)
+            setDone(done)
         } else if done {
             doneIn.append(collection.id.uuidString)
         } else if isDone {
@@ -243,6 +262,17 @@ final class Item {
         if !handFiled.contains(id) { handFiled.append(id) }
     }
 
+    /// The person put it in a collection, or took it out, with a tap.
+    func choose(_ collection: ItemCollection, isIn: Bool) {
+        if isIn {
+            file(in: collection)
+            CollectionUse.used(collection.id)
+        } else {
+            takeOut(of: collection)
+        }
+        modelContext?.storeNow()
+    }
+
     /// - Parameter byHand: false for what an import or its Undo does, which says nothing about the person.
     func file(in collection: ItemCollection, byHand: Bool = true) {
         if byHand { noteHandFiled(collection) }
@@ -297,23 +327,25 @@ extension ParsedItem {
     /// The one-line description under a card's title, e.g. "8 ingredients · 30 min".
     var subtitle: String {
         let d = details
+        // "Web" says nothing that helps find it, so a page goes by its site's name.
+        let from = platform == .web ? sourceURL?.host?.replacingOccurrences(of: "www.", with: "") ?? "" : platform.displayName
         switch category {
         case .recipe:
             var parts: [String] = []
             if let count = d.recipe?.ingredients.count, count > 0 { parts.append("\(count) ingredients") }
             if let time = d.recipe?.totalTime { parts.append(time) }
-            return parts.isEmpty ? platform.displayName : parts.joined(separator: " · ")
+            return parts.isEmpty ? from : parts.joined(separator: " · ")
         case .place:
-            return [d.place?.kind, d.place?.city].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? platform.displayName
+            return [d.place?.kind, d.place?.city].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? from
         case .product:
-            return [d.product?.price, d.product?.store].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? platform.displayName
+            return [d.product?.price, d.product?.store].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? from
         case .trip:
             var parts: [String] = []
             if let days = d.trip?.durationDays { parts.append(days == 1 ? "1 day" : "\(days) days") }
             if let stops = d.trip?.stops.count, stops > 0 { parts.append("\(stops) stops") }
-            return parts.isEmpty ? platform.displayName : parts.joined(separator: " · ")
+            return parts.isEmpty ? from : parts.joined(separator: " · ")
         case .idea:
-            return author ?? platform.displayName
+            return author ?? from
         }
     }
 }

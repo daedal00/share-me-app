@@ -544,6 +544,81 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(try library.items().count, 0)
     }
 
+    /// From "+" on Home there's no collection, so what was added before is looked for in the whole library.
+    func testSeveralPicturesWithNoCollection() async throws {
+        let library = try TestLibrary()
+        let adding = PictureImport(defaults: try emptyDefaults()) { _ in "" }
+        let photos = [Sample.photo(width: 610, height: 400), Sample.photo(width: 400, height: 610)]
+        await adding.add(photos, to: nil, with: library.processor, in: library.context) { $0 }
+        XCTAssertEqual(adding.status(of: nil)?.outcome, AddedPictures(added: 2))
+        XCTAssertEqual(Set(adding.status(of: nil)?.added ?? []), Set(try library.items().map(\.id)))
+        await adding.add(photos, to: nil, with: library.processor, in: library.context) { $0 }
+        XCTAssertEqual(adding.status(of: nil)?.outcome, AddedPictures(repeated: 2))
+        XCTAssertEqual(adding.status(of: nil)?.added, [], "only the ones just added")
+        adding.forget(nil)
+        XCTAssertNil(adding.status(of: nil))
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
+    /// Naming is offered only once the words are read, which can give a picture its name.
+    func testPicturesAreUnreadUntilTheirWordsAreIn() async throws {
+        let library = try TestLibrary()
+        var finish: CheckedContinuation<String?, Never>?
+        let adding = PictureImport(defaults: try emptyDefaults()) { _ in await withCheckedContinuation { finish = $0 } }
+        await adding.add([Sample.photo(width: 620, height: 400)], to: nil, with: library.processor, in: library.context) { $0 }
+        let item = try library.onlyItem()
+        for _ in 0..<200 where finish == nil { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(adding.status(of: nil)?.unreadYet, [item.id])
+        finish?.resume(returning: "Almond milk, two cups")
+        for _ in 0..<200 where adding.status(of: nil)?.unreadYet.isEmpty == false { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(adding.status(of: nil)?.unreadYet, [])
+        await library.settle()
+        XCTAssertFalse(item.needsName)
+        XCTAssertEqual(NameAFewView.waiting(in: library.context, only: [item.id]).map(\.id), [])
+        await ImageStore.shared.remove(item.id)
+    }
+
+    /// Thirty photos of 12 megapixels would take 1.4 GB if they were all open at once.
+    func testThirtyLargePicturesAreNotAllHeldAtOnce() async throws {
+        let library = try TestLibrary()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let files = try (0..<30).map { number in
+            let file = folder.appendingPathComponent("\(number).jpg")
+            try autoreleasepool { try Sample.photo(width: 4000, height: 3000 - number * 20).write(to: file) }
+            return file
+        }
+        var peak: UInt64 = 0
+        let adding = PictureImport(defaults: try emptyDefaults()) { _ in
+            peak = max(peak, Self.footprint())
+            return ""
+        }
+        let start = Self.footprint()
+        await adding.add(files, to: nil, with: library.processor, in: library.context) { file in
+            peak = max(peak, Self.footprint())
+            return try? Data(contentsOf: file)
+        }
+        peak = max(peak, Self.footprint())
+        XCTAssertEqual(adding.status(of: nil)?.outcome, AddedPictures(added: 30))
+        let grown = Int(peak > start ? peak - start : 0) / 1_000_000
+        print("30 large pictures: memory grew by at most \(grown) MB")
+        XCTAssertLessThan(grown, 250)
+        await library.settle()
+        for item in try library.items() { await ImageStore.shared.remove(item.id) }
+    }
+
+    /// What the app takes of the phone's memory now, as iOS counts it.
+    private static func footprint() -> UInt64 {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        return result == KERN_SUCCESS ? info.phys_footprint : 0
+    }
+
     func testWantListIsAPictureOfWhatIsMissing() async throws {
         let library = try TestLibrary()
         let cards = ItemCollection(name: "Photocards", style: CollectionStyle(.haveWant, .have))
@@ -840,6 +915,58 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertNil(wordless.origin, "nothing was read in it")
     }
 
+    private func bareSaves(_ count: Int, in library: TestLibrary) -> [Item] {
+        (0..<count).map { _ in
+            let item = Item(title: InboxEntry.pictureTitle, status: .parsed)
+            item.imageURLString = Item.ownPicture
+            library.context.insert(item)
+            return item
+        }
+    }
+
+    /// Thousands of pictures may have no text. They aren't gone through again each time Olmi comes to the front.
+    func testAPictureWithNothingInItIsLookedAtOncePerLaunch() async throws {
+        let store = ImageStore(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let library = try TestLibrary(pictures: store)
+        let items = bareSaves(3, in: library)
+        store.keep(PictureWords(colors: ["green"]), for: items[0].id)
+        store.keep(PictureWords(text: "9:41"), for: items[1].id)
+        func looked() async -> Int {
+            let before = LibraryWork.soFar.wordFilesRead
+            await library.processor.useWordsAlreadyRead(in: library.context)
+            return LibraryWork.soFar.wordFilesRead - before
+        }
+        var count = await looked()
+        XCTAssertEqual(count, 3)
+        count = await looked()
+        XCTAssertEqual(count, 1, "only the one that isn't read yet")
+        store.keep(PictureWords(text: "Lemon bars\nIngredients\n1 cup flour\n2 lemons"), for: items[2].id)
+        count = await looked()
+        XCTAssertEqual(count, 1)
+        XCTAssertTrue(items[2].rawText.hasPrefix("Lemon bars"), "read since")
+    }
+
+    /// Hundreds of texts may be waiting. Home stays usable while they're taken in.
+    func testWaitingWordsAreTakenInGroups() async throws {
+        let store = ImageStore(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let library = try TestLibrary(pictures: store)
+        let items = bareSaves(60, in: library)
+        for item in items { store.keep(PictureWords(text: "Lemon bars\nIngredients\n1 cup flour\n2 lemons"), for: item.id) }
+        var seen: Set<Int> = [], isDone = false
+        let other = Task { @MainActor in
+            while !isDone {
+                seen.insert(items.count { !$0.rawText.isEmpty })
+                try? await Task.sleep(for: .milliseconds(1))
+            }
+        }
+        await library.processor.useWordsAlreadyRead(in: library.context)
+        isDone = true
+        await other.value
+        await library.settle(seconds: 60)
+        XCTAssertTrue(items.allSatisfy { !$0.rawText.isEmpty })
+        XCTAssertTrue(seen.contains { $0 > 0 && $0 < 60 }, "something else got a turn in between: \(seen.sorted())")
+    }
+
     // MARK: Words read in a picture open nothing by themselves
 
     private let signIn = "Lemon bars\nIngredients\n1 cup flour\n2 lemons\nhttps://example.com/sign-in?token=once"
@@ -939,5 +1066,340 @@ final class InboxProcessorTests: XCTestCase {
         XCTAssertEqual(item.origin, .picture)
         XCTAssertEqual(library.web.requests, 0)
         await ImageStore.shared.remove(item.id)
+    }
+
+    // MARK: The hold starts when the words arrive, and ends on the save's page
+
+    private let pasta = "The best creamy pasta recipe, you have to make this for dinner tonight"
+
+    func testAPictureOpenedBeforeItsWordsArrivedIsHeld() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let item = barePicture(in: library)
+        item.markOpened()
+        library.processor.use(PictureWords(text: signIn), from: item, in: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+
+        library.processor.showing(item, in: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 1)
+    }
+
+    /// Catch Up writes down that it was dealt with, without showing it.
+    func testKeepingItInCatchUpIsNotOpeningIt() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let item = barePicture(in: library)
+        library.processor.use(PictureWords(text: signIn), from: item, in: library.context)
+        await library.settle()
+        (item.lastOpenedAt, item.openedBefore) = (.now, .now)
+        library.processor.move(item, to: .idea, in: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+    }
+
+    func testWordsThatArriveWhileThePageIsOpenAreReadAtOnce() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let shown = barePicture(in: library)
+        library.processor.showing(shown, in: library.context)
+        library.processor.use(PictureWords(text: signIn), from: shown, in: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 1)
+
+        let left = barePicture(in: library)
+        library.processor.showing(left, in: library.context)
+        library.processor.left(left)
+        library.processor.use(PictureWords(text: signIn), from: left, in: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 1)
+    }
+
+    /// The share sheet has parsed it already, which counts as read.
+    func testAPictureTheSheetParsedIsStillAskedAboutWhenOpened() async throws {
+        let server = AppConfig.ownServerURL
+        defer { AppConfig.ownServerURL = server }
+        AppConfig.ownServerURL = URL(string: "https://server.invalid")
+        let reader = DeepReader(store: ProStore())
+        let library = try TestLibrary(deepReader: reader)
+        let input = ShareInput(text: pasta, origin: .picture).normalized()
+        let entry = InboxEntry(input: input, hasPicture: true,
+                               parsed: ExtractionPipeline.parse(input: input, metadata: nil, categoryOverride: nil))
+        try library.inbox.save(entry, picture: try XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo(width: 300, height: 200))))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertFalse(reader.isWaitingForAnswer)
+
+        library.processor.showing(try library.onlyItem(), in: library.context)
+        await library.settle()
+        XCTAssertTrue(reader.isWaitingForAnswer)
+        await ImageStore.shared.remove(entry.id)
+    }
+
+    func testAHeldPlaceIsNotLookedUpOnAppleMaps() async throws {
+        let library = try TestLibrary()
+        let item = barePicture(in: library)
+        library.processor.use(PictureWords(text: "Harbor Street Clinic\n12 Harbor Street, Portland"), from: item, in: library.context)
+        await library.settle()
+        XCTAssertEqual(item.category, .place)
+        XCTAssertEqual(library.maps.queries, [])
+    }
+
+    /// The second to fourth picture of one share: the sheet shows only the first.
+    func testALinkInAPictureTheSheetNeverShowedIsOpenedOnlyWithTheSave() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        var entry = InboxEntry(input: ShareInput(), hasPicture: true)
+        entry.isUnseen = true
+        try library.inbox.save(entry, picture: try XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo(width: 300, height: 200))))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        entry.input = ShareInput(text: signIn, origin: .picture).normalized()
+        try library.inbox.save(entry)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.sourceURL?.host, "example.com")
+        let name = item.title
+
+        library.processor.showing(item, in: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 1)
+        XCTAssertEqual(item.title, name, "the page doesn't rename it")
+        XCTAssertTrue(item.hasOwnPicture)
+        await ImageStore.shared.remove(item.id)
+    }
+
+    func testSoIsOneThatArrivesWithItsWordsAlready() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        var entry = InboxEntry(input: ShareInput(text: signIn, origin: .picture).normalized())
+        entry.isUnseen = true
+        try library.inbox.save(entry)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+    }
+
+    func testOneWhoseLinkWasSavedBeforeIsStillASaveOfItsOwn() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let input = ShareInput(text: signIn, origin: .picture).normalized()
+        let earlier = Item(title: "Sign in", sourceURL: input.url, status: .parsed)
+        library.context.insert(earlier)
+        try library.context.save()
+        var entry = InboxEntry(input: input, hasPicture: true)
+        entry.isUnseen = true
+        try library.inbox.save(entry, picture: try XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo(width: 300, height: 200))))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+        let items = try library.items()
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items.first { $0.id == entry.id }?.hasOwnPicture, true)
+        XCTAssertEqual(earlier.rawText, "", "nothing from the picture was added to it")
+        await ImageStore.shared.remove(entry.id)
+    }
+
+    // MARK: A picture with a link in it stays a picture
+
+    private func smallPicture() throws -> Data {
+        try XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo(width: 300, height: 200)))
+    }
+
+    private var linkOnly: ShareInput { ShareInput(text: "https://example.com/lemon-bars", origin: .picture).normalized() }
+
+    /// The app imported the picture while the sheet was still reading it.
+    func testALinkThatArrivesAloneAfterThePictureIsNotOpened() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        var entry = InboxEntry(input: ShareInput(), hasPicture: true)
+        try library.inbox.save(entry, picture: try smallPicture())
+        library.processor.drain(into: library.context)
+        await library.settle()
+        entry.input = linkOnly
+        try library.inbox.save(entry)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.sourceURL, Sample.link)
+        XCTAssertTrue(item.isHeld)
+        XCTAssertTrue(item.hasOwnPicture)
+        XCTAssertEqual(item.title, InboxEntry.pictureTitle)
+        await ImageStore.shared.remove(item.id)
+    }
+
+    /// The sheet was stopped before it had worked anything out.
+    func testAPictureWithOnlyALinkIsNotNamedAfterIt() async throws {
+        let library = try TestLibrary()
+        try library.inbox.save(InboxEntry(input: linkOnly, hasPicture: true), picture: try smallPicture())
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertEqual(item.title, InboxEntry.pictureTitle)
+        XCTAssertEqual(library.web.requests, 0)
+        await ImageStore.shared.remove(item.id)
+    }
+
+    /// The version before threw the picture away, and may have read the page already.
+    func testAnEarlierVersionsEntryForALinkInAPictureOpensNothing() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let input = ShareInput(text: signIn, origin: .picture).normalized()
+        var parsed = ExtractionPipeline.parse(input: input, metadata: nil, categoryOverride: .place)
+        parsed.imageURL = URL(string: "https://example.com/preview.jpg")
+        parsed.details.place = PlaceDetails(name: "Harbor Street Clinic", address: "12 Harbor Street")
+        try library.inbox.save(InboxEntry(input: input, parsed: parsed))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let item = try library.onlyItem()
+        XCTAssertTrue(item.isHeld)
+        XCTAssertNil(item.imageURLString)
+        XCTAssertNil(item.readAt)
+        XCTAssertEqual(library.web.requests, 0)
+        XCTAssertEqual(library.maps.queries, [])
+    }
+
+    func testAPictureOfAPostSavedAlreadyIsASaveOfItsOwn() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let earlier = Item(title: "My lemon bars", sourceURL: Sample.link, status: .parsed, note: "for Sunday")
+        earlier.titleIsEdited = true
+        library.context.insert(earlier)
+        try library.context.save()
+        let entry = InboxEntry(input: ShareInput(text: signIn, origin: .picture).normalized(), hasPicture: true)
+        earlier.sourceURLString = entry.input.url?.absoluteString
+        try library.context.save()
+        try library.inbox.save(entry, picture: try smallPicture())
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let items = try library.items()
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items.first { $0.id == entry.id }?.hasOwnPicture, true)
+        XCTAssertEqual([earlier.title, earlier.note, earlier.rawText], ["My lemon bars", "for Sunday", ""])
+        XCTAssertEqual(library.web.requests, 0)
+        await ImageStore.shared.remove(entry.id)
+    }
+
+    func testAddingAPictureWithALinkKeepsThePicture() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let input = ShareInput(text: "Lemon bars https://example.com/lemon-bars", origin: .picture)
+        let earlier = Item(title: "Lemon bars", sourceURL: Sample.link, status: .parsed)
+        library.context.insert(earlier)
+        try library.context.save()
+        let item = try XCTUnwrap(library.processor.save(input, picture: try smallPicture(), into: library.context))
+        await library.settle()
+        XCTAssertNotEqual(item.id, earlier.id)
+        XCTAssertTrue(item.hasOwnPicture)
+        XCTAssertEqual(item.sourceURL, Sample.link)
+        XCTAssertTrue(item.isHeld)
+        XCTAssertEqual(library.web.requests, 0)
+        await ImageStore.shared.remove(item.id)
+    }
+
+    func testAScreenshotAddedToABareLinkBecomesItsCover() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let bare = Item(title: "Web link", sourceURL: Sample.link, status: .parsed)
+        let covered = Item(title: "Pasta", status: .parsed)
+        covered.imageURLString = "https://example.com/pasta.jpg"
+        library.context.insert(bare)
+        library.context.insert(covered)
+        library.processor.addScreenshot(pasta, picture: try smallPicture(), to: bare, in: library.context)
+        library.processor.addScreenshot(pasta, picture: try smallPicture(), to: covered, in: library.context)
+        await library.settle()
+        XCTAssertTrue(bare.hasOwnPicture)
+        XCTAssertNotEqual(bare.title, "Web link", "the page still names it")
+        XCTAssertFalse(covered.hasOwnPicture)
+        let kept = await library.processor.isKept(try smallPicture(), in: library.context)
+        XCTAssertTrue(kept)
+        await ImageStore.shared.remove(bare.id)
+    }
+
+    /// Such a save can't be what the same link, shared by the person, goes into, also once it has been opened.
+    /// Until then no map shows its place.
+    func testALinkSharedByThePersonNeverGoesIntoAPictureWithThatLink() async throws {
+        let library = try TestLibrary()
+        let input = ShareInput(text: "https://maps.apple.com/?q=Pier&ll=38.25,-9.5", origin: .picture).normalized()
+        let url = try XCTUnwrap(input.url)
+        let entry = InboxEntry(input: input, hasPicture: true)
+        try library.inbox.save(entry, picture: try XCTUnwrap(PictureLoader.ownCopy(of: Sample.photo(width: 300, height: 200))))
+        // In the same go as the picture.
+        try library.inbox.save(InboxEntry(createdAt: entry.createdAt.addingTimeInterval(1), input: ShareInput(url: url), name: "The pier"))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(try library.items().count, 2)
+        let picture = try XCTUnwrap(library.items().first { $0.id == entry.id })
+        XCTAssertTrue(picture.isHeld)
+        var parsed = picture.parsed
+        parsed.details.place = PlaceDetails(name: "Pier", latitude: 38.25, longitude: -9.5)
+        picture.apply(parsed)
+        let trip = ItemCollection(name: "Trip")
+        library.context.insert(trip)
+        picture.file(in: trip)
+        XCTAssertNil(Stop.all(in: [picture], of: trip).first?.placed)
+
+        /// Only the picture's save is there, and the link is added by hand.
+        func addedAgain() async throws {
+            UndoableDelete.erase(try library.items().filter { $0.id != entry.id }, in: library.context, saver: library.saver)
+            library.processor.add(ShareInput(url: url), into: library.context)
+            await library.settle()
+            XCTAssertEqual(try library.items().count, 2, "a save of its own")
+        }
+        try await addedAgain()
+
+        library.processor.showing(picture, in: library.context)
+        await library.settle()
+        XCTAssertNotNil(Stop.all(in: [picture], of: trip).first?.placed)
+        try await addedAgain()
+        await ImageStore.shared.remove(picture.id)
+    }
+
+    func testNorIntoAHeldSaveWithoutAPicture() async throws {
+        let library = try TestLibrary()
+        var entry = InboxEntry(input: ShareInput(text: signIn, origin: .picture).normalized())
+        entry.isUnseen = true
+        try library.inbox.save(entry)
+        library.processor.drain(into: library.context)
+        await library.settle()
+        try library.inbox.save(InboxEntry(input: ShareInput(url: entry.input.url)))
+        library.processor.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(try library.items().count, 2)
+    }
+
+    /// Drawing one asks Apple Maps about the place.
+    func testAHeldSaveHasNoMapForItsCover() throws {
+        let library = try TestLibrary()
+        let item = Item(category: .place, title: "Pier", status: .parsed)
+        library.context.insert(item)
+        var parsed = item.parsed
+        parsed.details.place = PlaceDetails(name: "Pier", latitude: 38.25, longitude: -9.5)
+        item.apply(parsed)
+        item.isHeld = true
+        XCTAssertEqual(item.digest.glance.cover, .place)
+        item.isHeld = false
+        XCTAssertEqual(item.digest.glance.cover, .map(latitude: 38.25, longitude: -9.5))
+    }
+
+    func testAWebSaveWithNothingElseToSayIsUnderTheSitesName() {
+        for category in [ItemCategory.recipe, .place, .product, .trip, .idea] {
+            let url = URL(string: "https://www.example.com/signup")
+            XCTAssertEqual(ParsedItem(category: category, title: "Party", platform: .web, sourceURL: url).subtitle, "example.com")
+            XCTAssertEqual(ParsedItem(category: category, title: "Party", platform: .web).subtitle, "")
+        }
+    }
+
+    func testAWebPageThatCantBeReadIsNotCalledAPost() {
+        let web = Item(platform: .web, title: "Sign up", status: .failed)
+        let post = Item(platform: .instagram, title: "Sign up", status: .failed)
+        XCTAssertEqual(web.readProblem, "Couldn’t reach this page. \(AppInfo.name) will try again.")
+        XCTAssertEqual(post.readProblem, "Couldn’t reach this post. \(AppInfo.name) will try again.")
+        web.readFailures = 99
+        XCTAssertEqual(web.readProblem, "Couldn’t read this page. To try once more, choose Read Again.")
     }
 }

@@ -1,3 +1,4 @@
+import CoreData
 import SwiftData
 import XCTest
 import ShareMeKit
@@ -106,6 +107,57 @@ final class LibraryStoreTests: XCTestCase {
         item.collections = [collection]
         container.mainContext.insert(ShareMe.GroceryEntry(text: "2 lemons", recipe: item))
         try container.mainContext.save()
+    }
+
+    /// The version before kept no hold: a picture with words read in it was held until it was opened.
+    func testAPictureNeverOpenedBeforeTheUpdateIsStillHeld() throws {
+        let opened = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        try makeStoreFromMain([
+            "never opened": [:],
+            "opened": ["lastOpenedAt": opened],
+            "no words from it": ["originRaw": nil],
+            "a page's picture": ["imageURLString": "https://example.com/preview.jpg"],
+        ])
+        func saves(_ container: ModelContainer) throws -> [String: ShareMe.Item] {
+            Dictionary(uniqueKeysWithValues: try container.mainContext.fetch(FetchDescriptor<ShareMe.Item>()).map { ($0.title, $0) })
+        }
+        do {
+            let container = try LibraryStore.open(at: url)
+            let library = try saves(container)
+            XCTAssertEqual(library.filter { $0.value.isHeld }.keys.sorted(), ["never opened"])
+            XCTAssertEqual(library["never opened"]?.takesShares, false)
+            // Opening it ends the hold, as `readImported` does.
+            let save = try XCTUnwrap(library["never opened"])
+            (save.lastOpenedAt, save.isHeld) = (opened, false)
+            try container.mainContext.save()
+        }
+        let container = try LibraryStore.open(at: url)
+        XCTAssertEqual(try saves(container)["never opened"]?.isHeld, false)
+    }
+
+    /// A library as the version before wrote it: these models without the fields added since. Each save is a picture of
+    /// one's own with words read in it, apart from what's given for it.
+    private func makeStoreFromMain(_ saves: [String: [String: Any?]]) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // A copy, since the one given out can't be changed.
+        let current = try XCTUnwrap(NSManagedObjectModel.makeManagedObjectModel(for: LibrarySchemaV1.models))
+        let model = try XCTUnwrap(current.copy() as? NSManagedObjectModel)
+        let entity = try XCTUnwrap(model.entitiesByName["Item"])
+        entity.properties.removeAll { ["isHeld", "isUnseen"].contains($0.name) }
+        model.versionIdentifiers = ["1.0.0"]
+        let coordinator = NSPersistentStoreCoordinator(managedObjectModel: model)
+        let store = try coordinator.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: url,
+                                                       options: [NSPersistentHistoryTrackingKey: true])
+        let context = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
+        context.persistentStoreCoordinator = coordinator
+        for (title, changes) in saves {
+            let save = NSManagedObject(entity: entity, insertInto: context)
+            let values: [String: Any?] = ["id": UUID(), "title": title, "imageURLString": ShareMe.Item.ownPicture,
+                                          "originRaw": "picture", "rawText": "words", "statusRaw": "parsed"]
+            for (key, value) in values.merging(changes, uniquingKeysWith: { $1 }) { save.setValue(value, forKey: key) }
+        }
+        try context.save()
+        try coordinator.remove(store)
     }
 
     func testDevelopmentLibraryOpensAndCanBeMoved() throws {
@@ -219,7 +271,7 @@ final class LibraryStoreTests: XCTestCase {
         }
         XCTAssertEqual(fields("Item"), [
             "author", "categoryIsChosen", "categoryRaw", "checkedIngredients", "collections", "createdAt", "detailsData", "doneAt", "doneIn",
-            "firstSavedAt", "handFiled", "id", "imageURLString", "importID", "isDone", "isFavorite", "lastOpenedAt", "notDoneIn", "note", "openedBefore", "originRaw", "pageTitle", "plannedFor",
+            "firstSavedAt", "handFiled", "id", "imageURLString", "importID", "isDone", "isFavorite", "isHeld", "isUnseen", "lastOpenedAt", "notDoneIn", "note", "openedBefore", "originRaw", "pageTitle", "plannedFor",
             "platformRaw", "rawText", "readAt", "readFailedAt", "readFailures", "recipeIsEdited", "reelID", "restingUntil", "servingsScale",
             "sourceURLString", "statusRaw", "summary", "title", "titleIsEdited", "wordsAreAdded",
         ])

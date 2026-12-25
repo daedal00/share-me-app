@@ -204,6 +204,8 @@ The server won't start without access control. Pick one or both:
 
 Usage counts live in one file, so run a single instance. The same goes for shared collections.
 
+Running it with Docker, backing it up and updating it: [server/OPERATIONS.md](server/OPERATIONS.md).
+
 ### Backing up shared collections
 
 The server can't read what's in a shared collection, and nobody else has a full copy, so back it up before you turn it on:

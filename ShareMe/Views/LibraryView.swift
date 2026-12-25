@@ -62,7 +62,7 @@ struct LibraryView: View {
     @State private var asked: AskedCollection?
     @State private var showingAdd = false
     /// Just added here, and said so for a little while: in a long library it's out of sight.
-    @State private var added: UUID?
+    @State private var added: JustAdded?
     @State private var startingCollection = false
     @State private var showingSettings = false
     @State private var showingGroceries = false
@@ -220,6 +220,13 @@ struct LibraryView: View {
         let hasHero = leading != nil || !today.hero.isEmpty
         return ScrollViewReader { [today] proxy in
             scroll(home, today, leading: leading)
+                // A collection comes or goes above the suggestion's row, and the lazy list can lose its place: the row
+                // is put back where it was, if it was on screen.
+                .onChange(of: suggester.made?.id) {
+                    let anchor = movement.rowAnchor
+                    guard (0...1).contains(anchor) else { return }
+                    Task { proxy.scrollTo(Self.suggestionID, anchor: UnitPoint(x: 0.5, y: anchor)) }
+                }
                 .onChange(of: filter) { _, new in
                     // Home's own rows go away with a filter on, so start from the tabs and not from wherever that leaves us.
                     if new != .all { proxy.scrollTo(Self.tabs, anchor: .top) }
@@ -229,7 +236,7 @@ struct LibraryView: View {
         .modifier(HomeTopBar(top: top, title: "Your saves", hasHero: hasHero) { showingSettings = true })
     }
 
-    private static let tabs = "tabs"
+    private static let tabs = "tabs", suggestionID = "suggestion"
 
     private func scroll(_ home: HomeContents, _ today: Today, leading: ItemCollection?) -> some View {
         let hasHero = leading != nil || !today.hero.isEmpty
@@ -251,38 +258,54 @@ struct LibraryView: View {
                 if filter == .all, deepReader.isWaitingForAnswer {
                     AIQuestionRow { showingAIQuestion = true }.padding(.horizontal, Metrics.margin).padding(.top, hasHero ? 22 : 0)
                 }
-                TodayRows(today: today, onCatchUp: { catchUp() })
                 if hasInterests, filter == .all {
                     CollectionShelf(collections: ownCollections, deleted: undoableDelete.pending?.id) { startingCollection = true }
-                        .padding(.top, hasHero || !today.isEmpty ? 26 : 4)
-                        .padding(.bottom, 14)
+                        .padding(.top, hasHero ? 26 : 4)
                 }
                 if sharing.isOn || !sharing.collections.isEmpty, filter == .all { SharedShelf().padding(.top, 12).padding(.bottom, 14) }
                 if !home.items.isEmpty {
                     FilterBar(selection: $filter, tabs: home.tabs)
-                        .padding(.top, today.isEmpty ? 0 : 14)
+                        .padding(.top, filter == .all && (hasHero || hasInterests) ? 14 : 0)
                         .id(Self.tabs)
-                    suggestionRow
-                    saves(home).padding(.top, 20)
+                    saves(home, today).padding(.top, 20)
                 }
             }
             // The last one got a name, and its tab is gone.
             .onChange(of: home.tabs.contains { $0.filter == .unnamed }) { _, any in if !any, filter == .unnamed { filter = .all } }
             .padding(.bottom, 24)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { [movement] _ in movement.last = .now }
+            .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY > -1 } action: { [movement] in movement.isAtTop = $0 }
         }
         .refreshable { processor.drain(into: context) }
     }
 
-    /// Directly above the saves, and only there. Never with another question.
-    @ViewBuilder
-    private var suggestionRow: some View {
-        if hasInterests, filter == .all, !deepReader.isWaitingForAnswer, !savesImport.isRunning, let offer = suggester.offer(without: undoableDelete.pending?.id) {
-            let existing = ownCollections.first { offer.interest.isNamed($0.name) }
-            InterestSuggestionRow(offer: offer, existing: existing) { asked = AskedCollection(offer: offer, existing: existing) }
-                .padding(.horizontal, Metrics.margin)
-                .padding(.top, 4)
-        }
+    /// Never with another question.
+    private var suggestion: InterestSuggester.Offer? {
+        guard hasInterests, !deepReader.isWaitingForAnswer, !savesImport.isRunning else { return nil }
+        return suggester.offer(without: undoableDelete.pending?.id)
+    }
+
+    private var madeCollection: (collection: ItemCollection, isNew: Bool)? {
+        guard hasInterests, let made = suggester.made, let collection = ownCollections.first(where: { $0.id == made.id }) else { return nil }
+        return (collection, made.isNew)
+    }
+
+    private func offerRow(_ offer: InterestSuggester.Offer) -> some View {
+        let existing = ownCollections.first { offer.interest.isNamed($0.name) }
+        return InterestSuggestionRow(offer: offer, existing: existing) { asked = AskedCollection(offer: offer, existing: existing) }
+    }
+
+    /// Below the first saves, so it doesn't push them down.
+    private func suggestionRow(@ViewBuilder _ row: () -> some View) -> some View {
+        row()
+            .overlay(alignment: .top) { Hairline() }
+            .padding(.horizontal, Metrics.margin)
+            .padding(.top, 36 - Metrics.rowGap)
+            .onGeometryChange(for: CGFloat.self) { row in
+                let shown = row.bounds(of: .scrollView)?.height ?? 0
+                return shown > row.size.height ? row.frame(in: .scrollView).minY / (shown - row.size.height) : 0
+            } action: { [movement] in movement.rowAnchor = $0 }
+            .id(Self.suggestionID)
     }
 
     /// Worked out again each time Home is left in peace after something may have changed.
@@ -297,10 +320,11 @@ struct LibraryView: View {
         guard !Task.isCancelled else { return }
         // Filing into a shared collection would send the save to the others.
         let shared = collections.filter { sharing.isOn && sharing.shared(from: $0.id) != nil }.map(\.name)
-        await suggester.refresh(items, without: shared)
+        // The row comes and changes only while Home is at the very top and untouched, so no card moves from under a finger.
+        await suggester.refresh(items, without: shared) { movement.isStillAtTop(since: shownAt) }
     }
 
-    private func saves(_ home: HomeContents) -> some View {
+    private func saves(_ home: HomeContents, _ today: Today) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let openCollection {
                 CollectionHeader(collection: openCollection) { filter = .all }.padding(.horizontal, Metrics.margin)
@@ -311,12 +335,12 @@ struct LibraryView: View {
                     .padding(.horizontal, Metrics.margin)
                     .accessibilityIdentifier("nameAFewUnnamed")
             }
-            rows(home)
+            rows(home, today)
         }
     }
 
     @ViewBuilder
-    private func rows(_ home: HomeContents) -> some View {
+    private func rows(_ home: HomeContents, _ today: Today) -> some View {
         let columns = LibraryRows.columns(for: typeSize, width), now = AppConfig.now
         let sections = keptSections.value(for: .init(home.items, in: filter, columns: columns, now: now)) {
             HomeContents.sections(home.items, in: filter, columns: columns, now: now)
@@ -325,8 +349,44 @@ struct LibraryView: View {
             ContentUnavailableView("Nothing Here Yet", systemImage: "rectangle.stack",
                                    description: openCollection == nil ? nil : Text("Touch and hold anything in your library, then choose Collections."))
                 .padding(.top, 40)
+        } else if filter == .all {
+            firstSavesAndTheRest(sections, columns: columns, today: today)
         } else {
-            LibraryRows(sections: sections, columns: columns, onNameAFew: { bringing = .importedNames }) { organizing = $0 }
+            libraryRows(sections, columns: columns)
+        }
+    }
+
+    private func libraryRows(_ sections: [LibraryLayout.Section<Item>], columns: Int) -> some View {
+        LibraryRows(sections: sections, columns: columns, onNameAFew: { bringing = .importedNames }) { organizing = $0 }
+    }
+
+    private func sectionRows(_ sections: [LibraryLayout.Section<Item>], columns: Int, continues: Bool = false, gap: CGFloat = 0) -> some View {
+        SectionRows(sections: sections, columns: columns, continues: continues, gap: gap, onNameAFew: { bringing = .importedNames }) { organizing = $0 }
+    }
+
+    /// The newest saves come first. The other ways back into the library wait below them. All of it is one lazy stack,
+    /// so the space above each part is what it needs less the space between rows.
+    private func firstSavesAndTheRest(_ sections: [LibraryLayout.Section<Item>], columns: Int, today: Today) -> some View {
+        let cut = LibraryLayout.cut(sections)
+        var today = today
+        today.leaveOut(Set(cut.first.flatMap(\.rows).flatMap(\.items).map(\.id)))
+        let offer = suggestion, made = madeCollection
+        let isBroken = offer != nil || made != nil || today.hasRows
+        let needsHeading = cut.isMidSection && isBroken
+        return LazyVStack(alignment: .leading, spacing: Metrics.rowGap) {
+            sectionRows(cut.first, columns: columns)
+            // One view for both, or the lazy list keeps showing the question.
+            if offer != nil || made != nil {
+                suggestionRow {
+                    if let made { InterestMadeRow(collection: made.collection, isNew: made.isNew) { openCollection(made.collection.id) } }
+                    else if let offer { offerRow(offer) }
+                }
+            }
+            if today.hasRows { TodayRows(today: today, followsSuggestion: offer != nil || made != nil) { catchUp() } }
+            if needsHeading {
+                SectionTitle("More saves").padding(.horizontal, Metrics.margin).padding(.top, 36 - Metrics.rowGap).padding(.bottom, 12 - Metrics.rowGap)
+            }
+            sectionRows(cut.rest, columns: columns, continues: true, gap: isBroken && !needsHeading ? 36 - Metrics.rowGap : 0)
         }
     }
 
@@ -336,12 +396,23 @@ struct LibraryView: View {
             if let text = undoableDelete.text {
                 UndoBanner(text: text) { undoableDelete.undo() }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if let item = home.items.first(where: { $0.id == added }) {
+            } else if let item = home.items.first(where: { $0.id == added?.item }) {
                 UndoBanner(text: "Saved “\(item.title)”", button: "Open", identifier: "openAdded") {
                     added = nil
                     path = [.item(item)]
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let status = imports.status(of: nil) {
+                PicturesAdded(status: status, onName: { bringing = .these($0) }, onClose: { imports.forget(nil) })
+                    .font(.subheadline)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.thickMaterial, in: .rect(cornerRadius: 26, style: .continuous))
+                    .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: 520)
             }
             let toBuy = groceries.count { !$0.isChecked }
             if !home.items.isEmpty || toBuy > 0 || (hasInterests && !collections.isEmpty) {
@@ -418,6 +489,12 @@ struct LibraryView: View {
     }
 }
 
+/// New each time something is added, so the same save added again gets the line's full time.
+private struct JustAdded: Equatable {
+    let item: UUID
+    let id = UUID()
+}
+
 private struct AskedCollection: Identifiable {
     let id = UUID()
     let offer: InterestSuggester.Offer
@@ -425,9 +502,11 @@ private struct AskedCollection: Identifiable {
 }
 
 /// Bringing in Instagram's file, and naming what has no name.
-private enum BringPage: String, Identifiable {
+private enum BringPage: Hashable, Identifiable {
     case saves, names, importedNames
-    var id: String { rawValue }
+    /// Names for just these.
+    case these(Set<UUID>)
+    var id: Self { self }
 }
 
 private struct LibrarySheets: ViewModifier {
@@ -435,7 +514,7 @@ private struct LibrarySheets: ViewModifier {
     @Environment(InboxProcessor.self) private var processor
     @Environment(DeepReader.self) private var deepReader
     @Binding var showingAdd: Bool
-    @Binding var added: UUID?
+    @Binding var added: JustAdded?
     @Binding var startingCollection: Bool
     @Binding var showingSettings: Bool
     @Binding var showingInstagram: Bool
@@ -451,7 +530,7 @@ private struct LibrarySheets: ViewModifier {
             // Full height from the start: the keyboard is up at once, and a shorter sheet would jump, with Add under the finger.
             .sheet(isPresented: $showingAdd) {
                 AddLinkSheet { item in
-                    added = item.id
+                    added = JustAdded(item: item.id)
                     AccessibilityNotification.Announcement("Saved \(item.title)").post()
                 }
             }
@@ -459,7 +538,12 @@ private struct LibrarySheets: ViewModifier {
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .sheet(isPresented: $showingInstagram) { ConnectInstagramView() }
             .sheet(item: $bringing) { page in
-                if page == .saves { BringSavesView() } else { NameAFewView(onlyImported: page == .importedNames) }
+                switch page {
+                case .saves: BringSavesView()
+                case .names: NameAFewView()
+                case .importedNames: NameAFewView(onlyImported: true)
+                case .these(let ids): NameAFewView(only: ids)
+                }
             }
             .sheet(isPresented: $showingAIQuestion) {
                 if let reader = deepReader.reader { AIQuestionView(reader: reader) { processor.readWaiting(in: context) } }

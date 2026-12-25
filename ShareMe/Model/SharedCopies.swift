@@ -48,9 +48,10 @@ enum SharedCopies {
                 context.insert(item)
                 item.file(in: collection)
                 // Someone else's mark isn't this person's.
-                if post.isDone, post.doneBy?.isMe == true { item.markDone(true, in: collection) }
+                if post.isDone, post.doneBy?.isMe == true { item.setDone(true, in: collection) }
             }
         }
+        CollectionUse.used(collection.id)
         return saver.save(context) ? collection : nil
     }
 

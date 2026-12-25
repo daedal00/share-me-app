@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strings"
 	"time"
@@ -55,6 +56,8 @@ var (
 	ErrBudget = errors.New("allowance used up")
 	// ErrBusy means every slot for a model call stayed taken, so none was made or charged.
 	ErrBusy = errors.New("too many posts are being read")
+	// ErrNoModel means the server has no model to read with.
+	ErrNoModel = errors.New("this server can't read with AI")
 	// ErrNotBilled marks a model call that certainly cost nothing: it never arrived, or was turned away.
 	ErrNotBilled = errors.New("model call not billed")
 	// ErrOurFailure marks a call that failed through no doing of the caller's but may have been billed.
@@ -209,7 +212,7 @@ func (s *Service) shared(ctx context.Context, in Input, page *Page, key string, 
 	}
 	if page != nil && !namesPost(in.URL) && namesPost(page.FinalURL) {
 		if s.Cache != nil {
-			_ = s.Cache.Put(aliasKey(CanonicalKey(in.URL)), page.FinalURL, aliasTTL)
+			s.keep(aliasKey(CanonicalKey(in.URL)), page.FinalURL, aliasTTL)
 		}
 		return result{}, movedLink{page}
 	}
@@ -250,7 +253,7 @@ func (s *Service) fromText(ctx context.Context, in Input, page *Page, canonical 
 			if err == nil && s.Cache != nil {
 				kept := r.item
 				kept.SourceURL, kept.RawText = "", ""
-				_ = s.Cache.Put(key, kept, min(textTTL, ttl(kept)))
+				s.keep(key, kept, min(textTTL, ttl(kept)))
 			}
 			return r, err
 		})
@@ -296,6 +299,9 @@ func (s *Service) private(ctx context.Context, in Input, page *Page, budget Budg
 }
 
 func (s *Service) ask(ctx context.Context, in Input, page *Page, budget Budget) (*Extraction, error) {
+	if s.Model == nil {
+		return nil, ErrNoModel
+	}
 	wait := time.NewTimer(queueTime)
 	defer wait.Stop()
 	select {
@@ -322,11 +328,19 @@ func (s *Service) ask(ctx context.Context, in Input, page *Page, budget Budget) 
 }
 
 func (s *Service) remember(key string, item ParsedItem) {
+	item.SourceURL = ""
+	s.keep(key, item, ttl(item))
+}
+
+// keep stores something for next time. The answer stands if it can't, but a full disk or cache mustn't go
+// unnoticed: every repeat is then paid for again. The key is left out of the log, as it names the post.
+func (s *Service) keep(key string, value any, life time.Duration) {
 	if s.Cache == nil {
 		return
 	}
-	item.SourceURL = ""
-	_ = s.Cache.Put(key, item, ttl(item))
+	if err := s.Cache.Put(key, value, life); err != nil {
+		slog.Warn("result not kept", "err", err)
+	}
 }
 
 func ttl(item ParsedItem) time.Duration {

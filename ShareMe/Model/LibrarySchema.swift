@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import ShareMeKit
 
 /// The library as first released. Version 2 needs a frozen copy of these models in here first.
 ///
@@ -33,12 +34,28 @@ enum LibraryStore {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let schema = Schema(versionedSchema: LibrarySchemaV1.self)
         let configuration = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
+        let container: ModelContainer
         do {
-            return try ModelContainer(for: schema, migrationPlan: LibraryMigrationPlan.self, configurations: [configuration])
+            container = try ModelContainer(for: schema, migrationPlan: LibraryMigrationPlan.self, configurations: [configuration])
         } catch where LibraryMigrationPlan.stages.isEmpty {
             // A plan refuses libraries from before version 1, which have no version. Without one, new fields are just added.
-            return try ModelContainer(for: schema, configurations: [configuration])
+            container = try ModelContainer(for: schema, configurations: [configuration])
         }
+        keepEarlierHolds(in: container)
+        return container
+    }
+
+    /// Versions before `Item.isHeld` held a picture with words read in it until it was opened, without storing that.
+    /// If this can't be stored, it's done at the next launch.
+    private static func keepEarlierHolds(in container: ModelContainer) {
+        let context = ModelContext(container)
+        let own = Item.ownPicture, picture = WordsOrigin.picture.rawValue
+        let unopened = FetchDescriptor<Item>(predicate: #Predicate {
+            $0.imageURLString == own && $0.originRaw == picture && $0.lastOpenedAt == nil && !$0.isHeld
+        })
+        guard let items = try? context.fetch(unopened), !items.isEmpty else { return }
+        for item in items { item.isHeld = true }
+        try? context.save()
     }
 
     static func openInMemory() throws -> ModelContainer {

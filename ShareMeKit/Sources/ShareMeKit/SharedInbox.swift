@@ -17,6 +17,8 @@ public struct InboxEntry: Codable, Hashable, Identifiable, Sendable {
     public var collectionID: UUID?
     /// A picture was shared, not a link to one. It waits in a file beside this one.
     public var hasPicture: Bool
+    /// One of several shared pictures that the sheet never showed, so nobody has seen what's read in it.
+    public var isUnseen = false
     /// Filled in when the extension had time to parse before closing.
     public var parsed: ParsedItem?
 
@@ -52,6 +54,9 @@ extension InboxEntry {
     /// Whether it's worth keeping although there's an invite in it: they added something, or it came with more.
     public var holdsMoreThanInvite: Bool { hasPicture || note != nil || name != nil || input.holdsMoreThanInvite }
 
+    /// Its link was read in a picture, so nobody has looked at where it goes.
+    public var hasLinkInPicture: Bool { input.origin == .picture && input.url != nil }
+
     public var isOnlyPicture: Bool { hasPicture && input.url == nil && TextTools.trimmed(input.text ?? "").isEmpty }
 
     /// Files can wait here across an update. If one part no longer decodes, the rest still gets saved.
@@ -63,6 +68,7 @@ extension InboxEntry {
                   categoryOverride: value(.categoryOverride), platform: value(.platform), reelID: value(.reelID),
                   collectionID: value(.collectionID), hasPicture: value(.hasPicture) ?? false,
                   parsed: value(.parsed))
+        isUnseen = value(.isUnseen) ?? false
     }
 }
 
@@ -132,7 +138,7 @@ public struct SharedInbox: Sendable {
         }
     }
 
-    private func write(_ data: Data, to file: URL) throws {
+    func write(_ data: Data, to file: URL) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         #if os(iOS)
         // Encrypted whenever the phone is locked.

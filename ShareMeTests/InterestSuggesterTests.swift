@@ -121,6 +121,192 @@ final class InterestSuggesterTests: XCTestCase {
         XCTAssertEqual(try collections().count, 1)
     }
 
+    func testWorkingItOutAgainAfterOneOfTheOfferedWasErased() async throws {
+        let items = try save(9), suggester = suggester
+        _ = try await refreshed(suggester)
+        UndoableDelete.erase([items[0]], in: library.context, saver: library.saver)
+        let offer = try await refreshed(suggester)
+        XCTAssertEqual(offer?.saves.count, 8)
+    }
+
+    /// As when one is let go in Catch Up while Undo still shows.
+    func testUndoAfterOneWasErased() async throws {
+        let items = try save(9), suggester = suggester
+        let found = try await refreshed(suggester)
+        suggester.accept(try XCTUnwrap(found), leaving: [], into: nil, in: library.context, undo: library.undoableDelete)
+        UndoableDelete.erase([items[0]], in: library.context, saver: library.saver)
+        library.undoableDelete.undo()
+        XCTAssertTrue(try collections().isEmpty)
+        XCTAssertEqual(try library.items().count, 8)
+        XCTAssertTrue(try library.items().allSatisfy { $0.handFiled.isEmpty && ($0.collections ?? []).isEmpty })
+    }
+
+    func testUndoAfterTheCollectionWasErased() async throws {
+        try save(9)
+        let suggester = suggester, found = try await refreshed(suggester)
+        suggester.accept(try XCTUnwrap(found), leaving: [], into: nil, in: library.context, undo: library.undoableDelete)
+        library.context.delete(try XCTUnwrap(try collections().first))
+        try library.context.save()
+        library.undoableDelete.undo()
+        XCTAssertTrue(try collections().isEmpty)
+        XCTAssertTrue(try library.items().allSatisfy { $0.handFiled.isEmpty })
+    }
+
+    /// What was picked from a list that's older than a deletion.
+    func testAddingLeavesOutOneThatWasErased() throws {
+        let items = try save(2), trip = ItemCollection(name: "Trip")
+        library.context.insert(trip)
+        UndoableDelete.erase([items[0]], in: library.context, saver: library.saver)
+        trip.add(items)
+        XCTAssertEqual(trip.items?.map(\.id), [items[1].id])
+    }
+
+    private func sorted(_ suggester: InterestSuggester) async throws -> Int {
+        let before = LibraryWork.soFar.savesSorted
+        _ = try await refreshed(suggester)
+        return LibraryWork.soFar.savesSorted - before
+    }
+
+    func testOnlyWhatIsNewOrChangedIsWorkedOutAgain() async throws {
+        let items = try save(20), suggester = suggester
+        var work = try await sorted(suggester)
+        XCTAssertEqual(work, 20)
+        work = try await sorted(suggester)
+        XCTAssertEqual(work, 0, "nothing changed")
+
+        try save(1, "#balayage", age: -1)
+        work = try await sorted(suggester)
+        XCTAssertEqual(work, 1, "a new one")
+
+        items[0].rawText = "#balayage"
+        items[1].title = "Balayage"
+        items[2].note = "for May"
+        items[3].category = .product
+        work = try await sorted(suggester)
+        XCTAssertEqual(work, 4)
+        // The answers kept are the ones it goes by.
+        XCTAssertEqual(suggester.offer(without: nil)?.saves.contains { $0.id == items[0].id }, false)
+    }
+
+    func testWhatIsSaidNoToNeedsNoNewWork() async throws {
+        try save(9)
+        try save(6, "#balayage")
+        let suggester = suggester, found = try await refreshed(suggester)
+        suggester.decline(try XCTUnwrap(found), in: library.context, undo: library.undoableDelete)
+        let work = try await sorted(suggester)
+        XCTAssertEqual(work, 0)
+        XCTAssertEqual(suggester.offer(without: nil)?.interest.id, "hair")
+    }
+
+    /// Undo is at the bottom of the screen, often with Home scrolled down to where the row was.
+    func testUndoPutsTheRowBackAtOnce() async throws {
+        try save(9)
+        let suggester = suggester, found = try await refreshed(suggester)
+        let offer = try XCTUnwrap(found)
+        suggester.accept(offer, leaving: [offer.saves[0].id], into: nil, in: library.context, undo: library.undoableDelete)
+        library.undoableDelete.undo()
+        XCTAssertEqual(suggester.offer(without: nil)?.saves.count, 9)
+        suggester.decline(offer, in: library.context, undo: library.undoableDelete)
+        XCTAssertNil(suggester.offer(without: nil))
+        library.undoableDelete.undo()
+        XCTAssertEqual(suggester.offer(without: nil)?.saves.count, 9)
+    }
+
+    /// Nothing may push the saves down under a finger.
+    func testTheRowComesAndChangesOnlyWhenItMay() async throws {
+        try save(9)
+        let suggester = suggester, items = try library.items()
+        var mayShow = false
+        let pass = Task { await suggester.refresh(items, without: [], when: { mayShow }) }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNil(suggester.offer(without: nil))
+        mayShow = true
+        await pass.value
+        XCTAssertEqual(suggester.offer(without: nil)?.saves.count, 9)
+
+        mayShow = false
+        try save(1, age: -1)
+        let more = try library.items()
+        let next = Task { await suggester.refresh(more, without: [], when: { mayShow }) }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(suggester.offer(without: nil)?.saves.count, 9, "as it was")
+        // Home was left: it gives up.
+        next.cancel()
+        await next.value
+        XCTAssertEqual(suggester.offer(without: nil)?.saves.count, 9)
+    }
+
+    /// The row doesn't leave the list under a finger: it says what was made until it may change.
+    func testTheRowSaysWhatWasMadeUntilItMayChange() async throws {
+        try save(9)
+        let suggester = suggester, found = try await refreshed(suggester)
+        let offer = try XCTUnwrap(found)
+        suggester.accept(offer, leaving: [], into: nil, in: library.context, undo: library.undoableDelete)
+        XCTAssertEqual(suggester.made?.id, try collections().first?.id)
+        XCTAssertEqual(suggester.made?.isNew, true)
+        library.undoableDelete.undo()
+        XCTAssertNil(suggester.made)
+
+        suggester.accept(offer, leaving: [], into: nil, in: library.context, undo: library.undoableDelete)
+        let items = try library.items()
+        var mayShow = false
+        let pass = Task { await suggester.refresh(items, without: [], when: { mayShow }) }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNotNil(suggester.made, "as it was")
+        mayShow = true
+        await pass.value
+        XCTAssertNil(suggester.made, "nothing more to ask, and Home is left in peace")
+    }
+
+    func testStillAtTheTop() {
+        let movement = Movement(), now = Date.now
+        XCTAssertTrue(movement.isStillAtTop(since: now.addingTimeInterval(-5), now: now))
+        XCTAssertFalse(movement.isStillAtTop(since: now, now: now), "just shown")
+        movement.last = now.addingTimeInterval(-0.2)
+        XCTAssertFalse(movement.isStillAtTop(since: now.addingTimeInterval(-5), now: now), "just scrolled")
+        movement.last = now.addingTimeInterval(-5)
+        movement.isAtTop = false
+        XCTAssertFalse(movement.isStillAtTop(since: now.addingTimeInterval(-5), now: now))
+    }
+
+    /// Taking them out one at a time takes four times as long for each, with four times as many.
+    func testUndoOfALargeSuggestionIsQuick() throws {
+        func time(_ count: Int, existing: Bool) throws -> TimeInterval {
+            let library = try TestLibrary()
+            let items = (0..<count).map { number in
+                let item = Item(title: "Save \(number)", status: .parsed)
+                library.context.insert(item)
+                return item
+            }
+            let collection = existing ? ItemCollection(name: "Nails") : nil
+            var own: Item?
+            if let collection {
+                library.context.insert(collection)
+                own = Item(title: "Already there", status: .parsed)
+                library.context.insert(own!)
+                own!.file(in: collection)
+            }
+            try library.context.save()
+            let offer = InterestSuggester.Offer(interest: try XCTUnwrap(Interest.all.first { $0.id == "nails" }), saves: items)
+            suggester.accept(offer, leaving: [], into: collection, in: library.context, undo: library.undoableDelete)
+            try library.context.save()
+            let start = Date()
+            library.undoableDelete.undo()
+            try library.context.save()
+            let time = Date().timeIntervalSince(start)
+            let after = try library.items()
+            XCTAssertTrue(after.filter { $0.id != own?.id }.allSatisfy { $0.handFiled.isEmpty && ($0.collections ?? []).isEmpty })
+            let collections = try library.context.fetch(FetchDescriptor<ItemCollection>())
+            XCTAssertEqual(collections.flatMap { $0.items ?? [] }.map(\.id), own.map { [$0.id] } ?? [])
+            print("SPEED undo of a suggestion of \(count), into one there already: \(existing): \(time) s")
+            return time
+        }
+        for existing in [false, true] {
+            let few = try time(750, existing: existing), many = try time(3000, existing: existing)
+            XCTAssertLessThan(many, few * 9)
+        }
+    }
+
     func testNoIsKeptAfterARestartAndCanBeUndone() async throws {
         try save(9)
         let first = suggester, found = try await refreshed(first)

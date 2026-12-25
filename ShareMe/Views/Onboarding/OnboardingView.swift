@@ -231,7 +231,7 @@ private struct WelcomeStep: View {
     private var words: some View {
         VStack(alignment: .leading, spacing: 10) {
             NameText(text: "Find anything\nyou save.", size: 56, line: 52, tracking: -1.2, spoken: "Find anything you save.")
-            Text("Nails, homes, cafés, clothes, recipes. Share it to \(AppInfo.name), and it’s sorted and easy to search.")
+            Text("Nails, homes, cafés, clothes, recipes. Share it to \(AppInfo.name), and it’s easy to find again.")
                 .foregroundStyle(Color.inkSecondary)
         }
         .fixedSize(horizontal: false, vertical: true)

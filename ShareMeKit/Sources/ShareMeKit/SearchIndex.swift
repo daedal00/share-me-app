@@ -17,6 +17,8 @@ public struct SearchDocument: Sendable, Equatable {
     public var dates: [Date]
     /// `title` was made up, because nothing says what this is.
     public var isUnnamed: Bool
+    /// What it costs, if it's a thing that was read as such. Otherwise the first price in its words counts.
+    public var price: String?
 
     public init(id: UUID, category: ItemCategory, platform: SourcePlatform = .text, title: String, caption: String = "", note: String = "", author: String = "",
                 details: [String] = [], collections: [String] = [], picture: PictureWords = PictureWords(), dates: [Date] = [], isUnnamed: Bool = false) {
@@ -43,6 +45,7 @@ public struct SearchDocument: Sendable, Equatable {
                   details: ([place?.name, place?.city, place?.kind, place?.address, product?.store, product?.brand, product?.price,
                             item.platform == .web ? item.sourceURL?.host : nil].compactMap { $0 } + (item.details.trip?.stops ?? [])),
                   collections: collections, picture: picture, dates: dates, isUnnamed: SaveName.isMissing(in: item))
+        price = product?.price
     }
 }
 
@@ -62,6 +65,12 @@ extension SearchDocument {
         case .product: return ("buy", usual)
         case .trip, .idea: return ("", usual)
         }
+    }
+
+    fileprivate var cost: String? {
+        if let price { return price }
+        let text = [isUnnamed ? "" : title, note, caption, picture.text].joined(separator: "\n")
+        return Price.isMentioned(in: text) ? ProductParser.price(in: text) : nil
     }
 
     /// What a text shows without saying it: nobody writes "phone number" beside one.
@@ -103,6 +112,7 @@ public struct SearchIndex: Sendable {
         let id: UUID
         let dates: [Date]
         let isUnnamed: Bool
+        let price: Price?
         var isGone = false
     }
 
@@ -120,6 +130,9 @@ public struct SearchIndex: Sendable {
     public init(_ documents: [SearchDocument]) { update(documents) }
 
     public var count: Int { slotOf.count }
+
+    /// What search takes the save to cost.
+    static func price(of document: SearchDocument) -> Price? { document.cost.flatMap(Price.init) }
 
     // MARK: Building
 
@@ -140,7 +153,8 @@ public struct SearchIndex: Sendable {
     private mutating func add(_ document: SearchDocument) {
         remove(document.id)
         let slot = Int32(slots.count)
-        slots.append(Slot(id: document.id, dates: document.dates, isUnnamed: document.isUnnamed))
+        let cost = document.cost, price = cost.flatMap(Price.init)
+        slots.append(Slot(id: document.id, dates: document.dates, isUnnamed: document.isUnnamed, price: price))
         slotOf[document.id] = Int(slot)
         known[document.id] = document
 
@@ -161,6 +175,12 @@ public struct SearchIndex: Sendable {
                 for wide in kinds { ideas[wide] = max(ideas[wide] ?? 0, weight * 0.9) }
                 if document.isUnnamed { for idea in kinds + [id] { ideaSources[idea] = max(ideaSources[idea] ?? .kind, source) } }
             }
+        }
+        // "1850" is the "$1,850" it costs, before it's a street number.
+        if let cost, let joined = price?.unbroken(in: cost) {
+            let number = number(of: joined, stem: joined)
+            words[number] = 1
+            wordSources[number] = .words
         }
         // By meaning alone. As words they would also come up for "seafood" and "foot".
         let (usual, weight) = document.everydayWords
@@ -216,7 +236,9 @@ public struct SearchIndex: Sendable {
     /// The same, and whether it may have missed: something was typed and no save has all of it. One word alone also has to
     /// fit some save as more than a typo of another word or a piece of it: "fryer" isn't surely "dryer".
     public func find(_ typed: String, among: Set<UUID>? = nil, now: Date = Date(), calendar: Calendar = .current) -> (ids: [UUID], isWeak: Bool) {
-        let text = SearchWords.folded(String(typed.prefix(200)))
+        let whole = SearchWords.folded(String(typed.prefix(200)))
+        let limit = PriceLimit.find(in: whole)
+        let text = limit?.rest ?? whole
         let when = SearchDates(now: now, calendar: calendar).find(in: text)
         let all = SearchWords.split(when?.rest ?? text)
         var asked = all.filter { !SearchWords.empty.contains($0) }
@@ -225,13 +247,16 @@ public struct SearchIndex: Sendable {
         // Ages, for what fits equally well.
         let ages = slots.map { slot in Float(max(0, now.timeIntervalSince(slot.dates.max() ?? .distantPast)) / 86_400) }
 
-        guard !asked.isEmpty || TextTools.trimmed(typed).isEmpty || when != nil else { return ([], true) }
+        guard !asked.isEmpty || TextTools.trimmed(typed).isEmpty || when != nil || limit != nil else { return ([], true) }
+        // 0 for a price that fits, 1 where none can be compared, 2 for one that doesn't.
+        let cost = limit.map { limit in slots.map { slot in limit.fits(slot.price).map { $0 ? 0 : 2 } ?? 1 } }
         let isWanted = slots.map { slot in !slot.isGone && among?.contains(slot.id) != false }
         let dated = when.map(fit)
         guard !asked.isEmpty else {
             // With only a date: what's about that month, then what was saved in it.
             let ids = slots.indices.filter { isWanted[$0] && (dated == nil || dated![$0] >= 0.9) }
-                .sorted { (-(dated?[$0] ?? 1), slots[$0].isUnnamed ? 1 : 0, ages[$0]) < (-(dated?[$1] ?? 1), slots[$1].isUnnamed ? 1 : 0, ages[$1]) }.map { slots[$0].id }
+                .sorted { (cost?[$0] ?? 1, -(dated?[$0] ?? 1), slots[$0].isUnnamed ? 1 : 0, ages[$0]) < (cost?[$1] ?? 1, -(dated?[$1] ?? 1), slots[$1].isUnnamed ? 1 : 0, ages[$1]) }
+                .map { slots[$0].id }
             return (ids, when != nil && ids.isEmpty)
         }
 
@@ -283,7 +308,16 @@ public struct SearchIndex: Sendable {
             // Between themselves they stay in order.
             order[slot] = last - 0.001 * (2 - own)
         }
-        let ids = shown.sorted { (order[$0]!, slots[$0].id.uuidString) > (order[$1]!, slots[$1].id.uuidString) }.map { slots[$0].id }
+        var ranked = shown.sorted { (order[$0]!, slots[$0].id.uuidString) > (order[$1]!, slots[$1].id.uuidString) }
+        if let cost {
+            // What costs too much goes last. Before that, those with all the words stay ahead, and a price that fits leads.
+            let place = { (slot: Int) in (cost[slot] == 2 ? 1 : 0, hasAll[slot] ? 0 : 1, cost[slot]) }
+            ranked = ranked.enumerated().sorted { one, other in
+                let (a, b) = (place(one.element), place(other.element))
+                return (a.0, a.1, a.2, one.offset) < (b.0, b.1, b.2, other.offset)
+            }.map(\.element)
+        }
+        let ids = ranked.map { slots[$0].id }
         return (ids, !shown.contains { hasAll[$0] && isPlain[$0] })
     }
 

@@ -11,7 +11,7 @@ enum SampleData {
             let item = Item(createdAt: AppConfig.now.addingTimeInterval(Double(-offset * offset) * 3600 * 20), title: parsed.title)
             item.apply(parsed)
             if offset == 0 { item.isFavorite = true }
-            if offset == 2 { item.markDone(true) }
+            if offset == 2 { item.setDone(true) }
             context.insert(item)
         }
         try? context.save()
@@ -29,7 +29,7 @@ enum SampleData {
             }
             // Old enough to come before the newer dinners.
             if item.title.contains("orzo") { item.createdAt = AppConfig.now.addingTimeInterval(-3 * day) }
-            if item.title.contains("cookies") { item.markDone(true) }
+            if item.title.contains("cookies") { item.setDone(true) }
         }
         func reel(_ id: String) -> URL? { URL(string: "https://www.instagram.com/reel/\(id)/") }
         let noodles = RecipeDetails(servings: "2 servings", totalTime: "15 min",
@@ -102,6 +102,13 @@ enum SampleData {
             let item = Item(createdAt: AppConfig.now.addingTimeInterval(Double(-number * 3) * 86_400 - 3600), title: parsed.title)
             item.apply(parsed)
             context.insert(item)
+            // For choosing between collections while naming (`-filedLinks`): two in one among the first few, one in another further on.
+            if AppConfig.hasArgument("-filedLinks"), [1, 2, 10].contains(number) {
+                let name = number < 3 ? "Sofas" : "Trips"
+                let collection = (try? context.fetch(FetchDescriptor<ItemCollection>()))?.first { $0.name == name } ?? ItemCollection(name: name)
+                context.insert(collection)
+                item.file(in: collection)
+            }
         }
         try? context.save()
     }
@@ -191,7 +198,7 @@ enum SampleData {
                 }
                 context.insert(item)
                 item.file(in: collection)
-                if save.isDone { item.markDone(true, in: collection) }
+                if save.isDone { item.setDone(true, in: collection) }
             }
             return collection
         }
@@ -222,6 +229,12 @@ enum SampleData {
         ])
         trip.setDate(Calendar.current.date(byAdding: .day, value: 40, to: now))
         trip.companion = "Sam"
+        // `-collections 40`: that many of them, to see and time a long row.
+        let names = ["Gift ideas", "Small kitchen", "Run routes", "Fall outfits", "Date nights", "Plant shelf", "Tattoo ideas"]
+        for number in 3..<max(UserDefaults.standard.integer(forKey: "collections"), 3) {
+            let pictures = ["lighthouse", "pier", "coast", "motel"].map { (picture: $0, title: "Save \(number) \($0)", note: String?.none, isDone: false, place: PlaceDetails?.none) }
+            _ = add(number - 3 < names.count ? names[number - 3] : "List \(number)", CollectionStyle(.list, .done), pictures)
+        }
         if AppConfig.hasArgument("-sharedLinks") { insertOrdinaryLinks(into: context) }
         try? context.save()
     }

@@ -4,6 +4,8 @@ import XCTest
 /// Walks the main flows on a seeded library and saves screenshots for visual review.
 /// Set `TEST_RUNNER_SCREENSHOT_DIR` when running xcodebuild to write PNGs to disk.
 final class ShareMeUITests: XCTestCase {
+    /// How a card's label starts.
+    private static let kinds = ["Recipe", "Place", "Shopping", "Trip", "Idea"]
     private var app: XCUIApplication!
     /// The library's title. The app's own name is only there while it's empty.
     private static let library = "Your saves"
@@ -101,6 +103,7 @@ final class ShareMeUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.textFields["whatIsIt"].exists, "it has a name")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'share a screenshot'")).firstMatch.exists)
         XCTAssertTrue(app.buttons["Don’t Save"].exists, "it’s stored, and this takes it back")
         snapshot("30-share-sheet")
         let place = app.buttons["Place"]
@@ -180,6 +183,60 @@ final class ShareMeUITests: XCTestCase {
         }
     }
 
+    /// One tap chooses a collection, a second takes it back, and neither the name nor Done moves away for it.
+    func testSharingIntoACollection() {
+        for (mode, extra) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("large", Self.largestText)] {
+            for (argument, shot) in [("", "126-share-collection-link"), ("-sharePictures", "127-share-collection-pictures"), ("-onlyALink", "128-share-collection-name")] {
+                app.launchArguments = ["-uiTesting", "-sampleCollections", "-previewShareSheet"] + (argument.isEmpty ? [] : [argument]) + extra
+                app.launch()
+                XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 10))
+                let done = app.buttons["Done"].firstMatch, nails = app.buttons["Nails"]
+                XCTAssertTrue(done.isHittable)
+                if argument == "-onlyALink", mode != "large" { XCTAssertTrue(app.textFields["whatIsIt"].isHittable) }
+                let heading = app.staticTexts[argument == "-sharePictures" ? "Add all to a collection" : "Add to a collection"]
+                sleep(1)
+                snapshot("\(shot)-\(mode)-top")
+                // In a row, all of them and the note's heading are above Done as the sheet opens.
+                if mode != "large", argument != "-onlyALink" {
+                    for name in ["Highway 1", "K-pop photocards", "Nails"] {
+                        let choice = app.buttons[name]
+                        XCTAssertLessThanOrEqual(choice.frame.maxY, done.frame.minY, name)
+                        XCTAssertGreaterThanOrEqual(choice.frame.height, 44, name)
+                    }
+                    XCTAssertLessThanOrEqual(app.staticTexts[argument == "-sharePictures" ? "Note for all" : "Note"].frame.maxY, done.frame.minY)
+                }
+                for _ in 0..<6 where !nails.exists || !nails.isHittable || nails.frame.maxY > done.frame.minY { app.swipeUp() }
+                XCTAssertTrue(heading.exists)
+                XCTAssertFalse(nails.isSelected)
+                nails.tap()
+                wait(for: [expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: nails)], timeout: 3)
+                sleep(1)
+                snapshot("\(shot)-\(mode)")
+                XCTAssertTrue(done.isHittable)
+                XCTAssertLessThanOrEqual(nails.frame.maxX, app.frame.maxX, "the chosen one is all in view")
+                guard argument == "-onlyALink", mode == "light" else { continue }
+                nails.tap()
+                wait(for: [expectation(for: NSPredicate(format: "isSelected == false"), evaluatedWith: nails)], timeout: 3)
+                nails.tap()
+                done.tap()
+                let collection = button(beginning: "Nails")
+                reveal(collection)
+                collection.tap()
+                XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
+                sleep(1)
+                snapshot("129-share-collection-arrived")
+                XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Instagram' OR label CONTAINS 'instagram'")).firstMatch.waitForExistence(timeout: 5))
+            }
+        }
+    }
+
+    /// Without a collection there's no row.
+    func testNoCollectionNoRowInTheShareSheet() {
+        launch("-previewShareSheet", "-onlyALink")
+        XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Add to a collection"].exists)
+    }
+
     private func shareOnlyALink(_ arguments: String...) -> XCUIElement {
         app.launchArguments = ["-uiTesting", "-previewShareSheet", "-onlyALink"] + arguments
         app.launch()
@@ -192,6 +249,7 @@ final class ShareMeUITests: XCTestCase {
     func testNamingAShareThatIsOnlyALink() {
         let name = shareOnlyALink()
         XCTAssertTrue(app.staticTexts["What is it?"].exists)
+        XCTAssertTrue(app.staticTexts["Or share a screenshot of it. Olmi can search what’s in the picture."].exists, "a way that needs no typing")
         XCTAssertFalse(app.keyboards.firstMatch.exists, "it can be left alone")
         XCTAssertTrue(app.buttons["Done"].firstMatch.isEnabled)
         XCTAssertLessThan(name.frame.minY, app.buttons["Place"].frame.minY, "the name comes first")
@@ -269,6 +327,211 @@ final class ShareMeUITests: XCTestCase {
         field.typeText("Zebra nails\n")
         app.navigationBars["2 of 8"].buttons["Done"].tap()
         XCTAssertTrue(app.buttons["No name yet, 29"].waitForExistence(timeout: 5))
+    }
+
+    /// A swipe closes the sheet as Done does: what's typed is kept.
+    func testSwipingNamingAwayKeepsWhatWasTyped() {
+        openNaming()
+        app.textFields["nameField"].typeText("Zebra nails")
+        let bar = app.navigationBars["1 of 8"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        bar.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        XCTAssertTrue(app.textFields["nameField"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["No name yet, 29"].waitForExistence(timeout: 5))
+    }
+
+    /// Once the name is saved the button says "Skip" where "Save Name" was, and the second tap isn't meant for it.
+    func testASecondQuickTapOnSaveNameSkipsNothing() {
+        openNaming()
+        app.textFields["nameField"].typeText("Zebra nails")
+        let save = app.buttons["nextToName"]
+        save.doubleTap()
+        XCTAssertTrue(app.navigationBars["2 of 8"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.navigationBars["3 of 8"].waitForExistence(timeout: 2))
+        // A tap of its own still skips.
+        XCTAssertEqual(save.label, "Skip")
+        save.tap()
+        XCTAssertTrue(app.navigationBars["3 of 8"].waitForExistence(timeout: 5))
+    }
+
+    // MARK: Several pictures, and naming them
+
+    /// "+" takes several pictures at once, as a collection does.
+    func testSeveralPicturesFromPlus() {
+        addSeveralPicturesFromPlus()
+        XCTAssertTrue(app.staticTexts["4 pictures added"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.textFields["addLinkField"].exists)
+        app.buttons["closePictures"].tap()
+        XCTAssertTrue(app.staticTexts["4 pictures added"].waitForNonExistence(timeout: 5))
+    }
+
+    /// "Name Them" goes through just these, and then only those still without a name.
+    func testNamingThePicturesJustAdded() {
+        addSeveralPicturesFromPlus()
+        let name = app.buttons["nameThem"]
+        XCTAssertTrue(name.waitForExistence(timeout: 30))
+        name.tap()
+        XCTAssertTrue(app.navigationBars["1 of 4"].waitForExistence(timeout: 5))
+        let field = app.textFields["nameField"]
+        field.tap()
+        field.typeText("Zebra nails\n")
+        app.navigationBars["2 of 4"].buttons["Done"].tap()
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        XCTAssertTrue(app.navigationBars["1 of 3"].waitForExistence(timeout: 5))
+    }
+
+    private func addSeveralPicturesFromPlus() {
+        // Thirty links without a name are there already, and aren't among "these".
+        launch("-sampleLinks", "-samplePhotos", "-features", "instagramImport=off")
+        app.buttons["addButton"].tap()
+        let choose = app.buttons["choosePicture"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 5))
+        choose.tap()
+    }
+
+    func testDesignSeveralPicturesLight() { photographSeveralPictures("light") }
+    func testDesignSeveralPicturesDark() { photographSeveralPictures("dark", "-forceDarkMode") }
+    func testDesignSeveralPicturesLargestText() { photographSeveralPictures("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    private func photographSeveralPictures(_ mode: String, _ arguments: String...) {
+        let start = ["-uiTesting", "-sampleLinks", "-samplePhotos", "-features", "instagramImport=off"] + arguments
+        app.launchArguments = start
+        app.launch()
+        app.buttons["addButton"].tap()
+        let picture = app.buttons["choosePicture"]
+        XCTAssertTrue(picture.waitForExistence(timeout: 5))
+        picture.tap()
+        let name = app.buttons["nameThem"]
+        XCTAssertTrue(name.waitForExistence(timeout: 30))
+        sleep(1)
+        snapshot("many-\(mode)-1-home")
+        name.tap()
+        XCTAssertTrue(app.textFields["nameField"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("many-\(mode)-2-name-picture")
+        app.navigationBars.buttons["Done"].tap()
+
+        app.terminate()
+        app.launch()
+        let tab = button(beginning: "No name yet")
+        reveal(tab)
+        tab.tap()
+        let few = app.buttons["nameAFewUnnamed"]
+        reveal(few)
+        few.tap()
+        let play = app.buttons["showPost"]
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("many-\(mode)-3-name-link")
+        play.tap()
+        XCTAssertTrue(app.buttons["hidePost"].waitForExistence(timeout: 5))
+        sleep(2)
+        snapshot("many-\(mode)-4-playing")
+
+        app.terminate()
+        app.launchArguments = ["-uiTesting", "-sampleCollections", "-samplePhotos"] + arguments
+        app.launch()
+        let looks = button(beginning: "Nail")
+        reveal(looks)
+        looks.tap()
+        choose(app.buttons["From Your Photos"], from: app.buttons["addToCollection"])
+        XCTAssertTrue(app.buttons["nameThem"].waitForExistence(timeout: 30))
+        sleep(1)
+        snapshot("many-\(mode)-5-collection")
+    }
+
+    func testNameAFewPlaysThePost() {
+        openNaming()
+        let play = app.buttons["showPost"]
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        XCTAssertEqual(play.label, "Watch")
+        play.tap()
+        let hide = app.buttons["hidePost"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["openToName"].exists, "the player has its own way out")
+        hide.tap()
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        // The next one isn't already playing.
+        play.tap()
+        app.buttons["nextToName"].tap()
+        XCTAssertTrue(app.navigationBars["2 of 8"].waitForExistence(timeout: 5))
+        XCTAssertFalse(hide.exists)
+    }
+
+    func testAnotherCollectionKeepsWhatWasTyped() {
+        openNaming("-filedLinks")
+        app.textFields["nameField"].typeText("Zebra nails")
+        let trips = app.buttons["Trips"]
+        choose(trips, from: app.buttons["nameCollection"])
+        XCTAssertTrue(app.navigationBars["1 of 1"].waitForExistence(timeout: 5))
+        app.navigationBars["1 of 1"].buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["No name yet, 29"].waitForExistence(timeout: 5))
+    }
+
+    /// Saves in the first few that were never shown are still to be named when their collection is chosen.
+    func testChoosingACollectionOffersTheOnesNotReachedYet() {
+        openNaming("-filedLinks")
+        // Two are skipped, one of them in Sofas. The third, in Sofas too, is on screen with no answer yet.
+        for shown in ["2 of 8", "3 of 8"] {
+            app.buttons["nextToName"].tap()
+            XCTAssertTrue(app.navigationBars[shown].waitForExistence(timeout: 5))
+        }
+        choose(app.buttons["Sofas"], from: app.buttons["nameCollection"])
+        XCTAssertTrue(app.navigationBars["1 of 1"].waitForExistence(timeout: 5))
+    }
+
+    /// With nothing left to do about them, the panel doesn't wait to be closed.
+    func testThePanelAboutPicturesLeavesWhenNothingIsLeftToDo() {
+        addTheSamePicturesAgain()
+        let said = app.staticTexts["4 were already here"]
+        XCTAssertTrue(said.waitForExistence(timeout: 20))
+        XCTAssertTrue(said.waitForNonExistence(timeout: 15))
+    }
+
+    func testThePanelAboutPicturesStaysWithLargeText() {
+        addTheSamePicturesAgain("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL")
+        let said = app.staticTexts["4 were already here"]
+        XCTAssertTrue(said.waitForExistence(timeout: 20))
+        XCTAssertFalse(said.waitForNonExistence(timeout: 12))
+    }
+
+    /// While one still needs a name, it stays.
+    func testThePanelAboutPicturesStaysWhileNamesAreMissing() {
+        addSeveralPicturesFromPlus()
+        XCTAssertTrue(app.buttons["nameThem"].waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["nameThem"].waitForNonExistence(timeout: 12))
+    }
+
+    private func addTheSamePicturesAgain(_ arguments: String...) {
+        app.launchArguments = ["-uiTesting", "-sampleLinks", "-samplePhotos", "-features", "instagramImport=off"] + arguments
+        app.launch()
+        for round in 0..<2 {
+            app.buttons["addButton"].tap()
+            let picture = app.buttons["choosePicture"]
+            XCTAssertTrue(picture.waitForExistence(timeout: 5))
+            picture.tap()
+            if round == 0 {
+                let close = app.buttons["closePictures"]
+                XCTAssertTrue(close.waitForExistence(timeout: 30))
+                close.tap()
+            }
+        }
+    }
+
+    /// The first of the saves without a name, with the field ready to type in.
+    private func openNaming(_ more: String...) {
+        app.launchArguments = ["-uiTesting", "-sampleLinks", "-features", "instagramImport=off"] + more
+        app.launch()
+        let tab = button(beginning: "No name yet")
+        reveal(tab)
+        tab.tap()
+        let few = app.buttons["nameAFewUnnamed"]
+        reveal(few)
+        few.tap()
+        let field = app.textFields["nameField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
     }
 
     /// A search that comes up empty says how many saves have no name, and offers to look through them.
@@ -383,6 +646,27 @@ final class ShareMeUITests: XCTestCase {
         open.tap()
         XCTAssertTrue(app.buttons["Favorite"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Zebra'")).firstMatch.exists)
+    }
+
+    /// The same link again is the same save, and its line still gets its full time.
+    func testAddingTheSameLinkAgainSaysSoForItsFullTime() throws {
+        launch("-seedSampleData")
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+        /// Gives when Add was tapped.
+        func addTheLink() -> Date {
+            app.buttons["addButton"].tap()
+            let field = app.textFields["addLinkField"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.typeText("https://example.com/z")
+            app.buttons["confirmAddButton"].tap()
+            return .now
+        }
+        let first = addTheLink(), second = addTheLink()
+        // Only a second one within the first line's time shows anything.
+        try XCTSkipIf(second.timeIntervalSince(first) > 7.5, "this Mac was too slow to add it twice in time")
+        // Past the first line's eight seconds, and within the second's.
+        Thread.sleep(until: first.addingTimeInterval(9))
+        XCTAssertTrue(app.buttons["openAdded"].exists)
     }
 
     /// Without an address to write to there's no row. With one, the page shows what the email will say.
@@ -517,6 +801,89 @@ final class ShareMeUITests: XCTestCase {
         snapshot("design-\(mode)-search-unsure")
     }
 
+    /// Finding comes first: the newest saves start about a screen down, however many collections there are.
+    func testTheFirstSaveStartsSoon() {
+        let three = ["-seedSampleData", "-sampleCollections"]
+        func size(_ name: String) -> [String] { ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + name] }
+        let cases: [(name: String, arguments: [String], limit: CGFloat)] = [
+            ("light", three, 1000), ("dark", three + ["-forceDarkMode"], 1000), ("none", ["-seedSampleData"], 720),
+            ("large", three + size("AccessibilityL"), 1310), ("largest", three + size("AccessibilityXXXL"), 1920),
+        ]
+        var starts: [String: CGFloat] = [:]
+        for (name, arguments, limit) in cases {
+            app.launchArguments = ["-uiTesting"] + arguments
+            app.launch()
+            XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+            sleep(2)
+            let tab = button(beginning: "All")
+            XCTAssertTrue(tab.waitForExistence(timeout: 5))
+            guard let first = firstSaveStart(below: tab) else { XCTFail("\(name): no save below the tabs"); continue }
+            starts[name] = first
+            print("First save starts at \(first) (\(name), limit \(limit))")
+            XCTAssertLessThanOrEqual(first, limit, name)
+        }
+        XCTAssertEqual(starts["light"], starts["dark"])
+    }
+
+    /// Where the first card below the tabs starts, counted from the top of the page. It scrolls there, because the list
+    /// doesn't make what's far below the screen.
+    private func firstSaveStart(below tab: XCUIElement) -> CGFloat? {
+        let atTop = tab.frame.minY
+        let kinds = Self.kinds.map { NSPredicate(format: "label BEGINSWITH %@", $0 + ": ") }
+        let cards = app.buttons.matching(NSCompoundPredicate(orPredicateWithSubpredicates: kinds))
+        for _ in 0..<12 {
+            let edge = tab.frame.maxY
+            let below = cards.allElementsBoundByIndex.map(\.frame).filter { $0.minY >= edge }
+            if let first = below.map(\.minY).min() { return first + atTop - tab.frame.minY }
+            let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -250)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        return nil
+    }
+
+    func testDesignHomeLight() { photographHome("light") }
+    func testDesignHomeDark() { photographHome("dark", "-forceDarkMode") }
+    func testDesignHomeLargeText() { photographHome("large", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL") }
+    func testDesignHomeLargestText() { photographHome("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    /// Home from the top down, with no, three and ten collections.
+    private func photographHome(_ mode: String, _ arguments: String...) {
+        let libraries: [(name: String, arguments: [String])] = [
+            ("0", ["-seedSampleData"]), ("3", ["-seedSampleData", "-sampleCollections"]),
+            ("10", ["-seedSampleData", "-sampleCollections", "-collections", "10"]),
+        ]
+        for library in libraries {
+            app.launchArguments = ["-uiTesting"] + library.arguments + arguments
+            app.launch()
+            XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5))
+            // Long enough for the suggestion, which waits for Home to be left in peace.
+            sleep(3)
+            for page in 1...4 {
+                snapshot("home-\(mode)-\(library.name)-\(page)")
+                let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+                middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -550)), withVelocity: .slow, thenHoldForDuration: 0.3)
+                sleep(1)
+            }
+        }
+    }
+
+    /// Home has to come to rest after coming back to it from a card, flinging to the top and going down again. Two lazy
+    /// stacks, one above the other, kept measuring each other there and never stopped.
+    func testHomeSettlesAfterComingBackFromACard() {
+        app.launchArguments = ["-uiTesting", "-showcase", "-clock", "17:04"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["picksHeadline"].waitForExistence(timeout: 5))
+        for card in ["Recipe: One-pan", "Recipe: Miso butter", "Recipe: Recipe from Instagram", "Place: Café Quill"] {
+            let start = Date()
+            openCard(card)
+            // A few swipes and a tap. One that never comes to rest takes a minute or more.
+            XCTAssertLessThan(Date().timeIntervalSince(start), 30, "Home did not settle before \(card)")
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
+            for _ in 0..<5 { app.swipeDown(velocity: .fast) }
+        }
+    }
+
     /// With a picture above it too, all of the field is above the button and what fades around it.
     func testAPictureLeavesRoomForItsName() {
         for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryXXXL"] {
@@ -560,8 +927,7 @@ final class ShareMeUITests: XCTestCase {
         }
 
         start("-sampleNails", "-sampleCollections")
-        let row = app.buttons["interestSuggestion"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let row = scrollToSuggestion()
         scrollTo(row)
         XCTAssertTrue(row.label.contains("Add them?"), row.label)
         shoot("1-existing-row")
@@ -644,8 +1010,7 @@ final class ShareMeUITests: XCTestCase {
     /// Nothing is made until it's asked and answered: the saves are shown first, one can be left out, and Undo takes it back.
     func testMakingTheSuggestedCollection() {
         launch("-sampleNails")
-        let row = app.buttons["interestSuggestion"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let row = scrollToSuggestion()
         XCTAssertTrue(row.label.contains("9 saves could go in “Nails”"), row.label)
         row.tap()
         // The sheet's row, not the card of the same save behind it.
@@ -657,11 +1022,19 @@ final class ShareMeUITests: XCTestCase {
         first.tap()
         XCTAssertFalse(first.isSelected)
         XCTAssertEqual(app.buttons["interestYes"].label, "Make Collection with 8")
+        let place = row.frame.minY
         app.buttons["interestYes"].tap()
         XCTAssertTrue(app.staticTexts["Made “Nails” with 8 saves"].waitForExistence(timeout: 5))
+        // The row says so where the question was, though a collection came above it: Home stays where it is.
+        let made = app.buttons["interestMade"]
+        XCTAssertTrue(made.waitForExistence(timeout: 5))
+        XCTAssertTrue(made.label.contains("Made “Nails”"), made.label)
+        XCTAssertEqual(made.frame.minY, place, accuracy: 40)
         XCTAssertFalse(row.exists)
         app.buttons["undoDelete"].tap()
         XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertEqual(row.frame.minY, place, accuracy: 40)
+        XCTAssertFalse(made.exists)
         XCTAssertTrue(row.label.contains("9 saves could go in “Nails”"), row.label)
 
         row.tap()
@@ -672,12 +1045,20 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["undoDelete"].waitForNonExistence(timeout: 15))
         XCTAssertFalse(row.exists)
         XCTAssertTrue(button(beginning: "Nails").exists)
+        made.tap()
+        XCTAssertTrue(app.navigationBars["Nails"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        // Once Home is back at the top and left in peace, the row goes.
+        XCTAssertTrue(made.waitForExistence(timeout: 5))
+        for _ in 0..<8 where !app.buttons["Not Now"].isHittable { app.swipeDown() }
+        sleep(4)
+        for _ in 0..<4 { app.swipeUp(velocity: .slow) }
+        XCTAssertFalse(made.exists)
     }
 
     func testSayingNoToTheSuggestedCollection() {
         launch("-sampleNails")
-        let row = app.buttons["interestSuggestion"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let row = scrollToSuggestion()
         row.tap()
         let no = app.buttons["interestNo"]
         XCTAssertTrue(no.waitForExistence(timeout: 5))
@@ -698,8 +1079,7 @@ final class ShareMeUITests: XCTestCase {
             sleep(1)
             snapshot("interest-\(mode)-\(name)")
         }
-        let row = app.buttons["interestSuggestion"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let row = scrollToSuggestion()
         for _ in 0..<6 where !row.isHittable || row.frame.maxY > app.frame.height * 0.8 { app.swipeUp(velocity: .slow) }
         shoot("1-row")
         row.tap()
@@ -764,9 +1144,13 @@ final class ShareMeUITests: XCTestCase {
         let row = app.buttons["nameIt"].firstMatch
         revealInItem(row)
         row.tap()
-        XCTAssertTrue(app.alerts["Name It"].waitForExistence(timeout: 3))
-        shoot("128-library-name-box")
-        app.alerts.buttons["Cancel"].tap()
+        let isLargest = arguments.contains("UICTContentSizeCategoryAccessibilityXXXL")
+        func leaveNaming(_ name: String) {
+            XCTAssertTrue((isLargest ? app.textFields["nameField"] : app.alerts["Name It"]).waitForExistence(timeout: 3))
+            shoot(name)
+            (isLargest ? app.navigationBars["1 of 1"].buttons["Done"] : app.alerts.buttons["Cancel"]).tap()
+        }
+        leaveNaming("128-library-name-box")
         for _ in 0..<3 where !few.isHittable { app.swipeDown(velocity: .slow) }
         few.tap()
         XCTAssertTrue(app.textFields["nameField"].waitForExistence(timeout: 5))
@@ -779,8 +1163,7 @@ final class ShareMeUITests: XCTestCase {
         revealInItem(name)
         shoot("124-link-page")
         name.tap()
-        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 3))
-        shoot("125-name-box")
+        leaveNaming("125-name-box")
 
         start("-sampleLinks")
         _ = search("chrome nails")
@@ -835,6 +1218,22 @@ final class ShareMeUITests: XCTestCase {
         open(menu, showing: item, by: opening, file: file, line: line).tap()
     }
 
+    /// The suggestion waits below the first saves, where the list makes nothing until it's near. It's worked out while
+    /// Home is at the top and still, so this waits there first and then goes down to it. A slow machine may not have it
+    /// yet by then, and it's never added under someone who has scrolled, so this goes back up to wait again.
+    private func scrollToSuggestion(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let row = app.buttons["interestSuggestion"]
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 5), file: file, line: line)
+        for attempt in 1...3 {
+            sleep(5)
+            for _ in 0..<10 where !row.exists || row.frame.maxY > app.frame.height * 0.8 { app.swipeUp(velocity: .slow) }
+            if row.exists || attempt == 3 { break }
+            for _ in 0..<10 { app.swipeDown(velocity: .fast) }
+        }
+        XCTAssertTrue(row.exists, file: file, line: line)
+        return row
+    }
+
     /// Scrolls until something is on screen, clear of the search field and the navigation bar, and has stopped moving.
     /// A touch while the list is still moving, or under either bar, does nothing.
     private func reveal(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
@@ -846,6 +1245,12 @@ final class ShareMeUITests: XCTestCase {
         // One swipe can go past it, under the navigation bar.
         for _ in 0..<3 where element.frame.midY < 140 {
             app.swipeDown(velocity: .slow)
+            sleep(1)
+        }
+        // Collections are one row that goes sideways.
+        for _ in 0..<12 where element.exists && !(0...app.frame.width).contains(element.frame.midX) {
+            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width / 2, dy: element.frame.midY))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: element.frame.midX > app.frame.width ? -160 : 160, dy: 0)))
             sleep(1)
         }
         XCTAssertTrue(element.isHittable, "at \(element.frame)", file: file, line: line)
@@ -1130,6 +1535,64 @@ final class ShareMeUITests: XCTestCase {
         snapshot("53-undo")
         undo.tap()
         XCTAssertTrue(mug.waitForExistence(timeout: 3))
+    }
+
+    func testFindAndSendLight() { walkFindAndSend("light") }
+    func testFindAndSendDark() { walkFindAndSend("dark", "-forceDarkMode") }
+    func testFindAndSendLargestText() { walkFindAndSend("largest", isSlow: true, "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    /// A price limit in search, a collection sent as text, and an Undo that waits for someone who reads large text.
+    private func walkFindAndSend(_ mode: String, isSlow: Bool = false, _ arguments: String...) {
+        func start(_ library: String...) {
+            app.launchArguments = ["-uiTesting"] + library + arguments
+            app.launch()
+        }
+        start("-messyLibrary", "-features", "instagramImport=off")
+        XCTAssertTrue(app.navigationBars[Self.library].waitForExistence(timeout: 20))
+        app.buttons["searchButton"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("shopping over 100")
+        XCTAssertTrue(button(beginning: "Shopping:").waitForExistence(timeout: 20))
+        sleep(1)
+        snapshot("price-\(mode)")
+
+        start("-seedSampleData", "-sampleCollections")
+        let collection = button(beginning: "Collection: K-pop")
+        reveal(collection)
+        collection.tap()
+        let send = app.buttons["Send as Text"]
+        open(app.buttons["Collection Options"], showing: send)
+        sleep(1)
+        snapshot("send-menu-\(mode)")
+        send.tap()
+        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 10))
+        sleep(2)
+        snapshot("send-sheet-\(mode)")
+
+        start("-seedSampleData")
+        let mug = button(beginning: "Shopping:")
+        reveal(mug)
+        choose(app.buttons["Delete"], from: mug) { $0.press(forDuration: 1.2) }
+        let undo = app.buttons["undoDelete"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 3))
+        if isSlow {
+            sleep(12)
+            XCTAssertTrue(undo.exists, "it waits for the next action")
+            snapshot("undo-after-12s-\(mode)")
+            let close = app.buttons["closeUndo"]
+            XCTAssertTrue(close.isHittable, "there's a way to put it away")
+            XCTAssertEqual(close.label, "Close")
+            close.tap()
+            XCTAssertTrue(undo.waitForNonExistence(timeout: 3))
+            XCTAssertFalse(mug.exists, "closing keeps it deleted")
+        } else {
+            sleep(1)
+            XCTAssertFalse(app.buttons["closeUndo"].exists, "one that goes by itself needs no button")
+            snapshot("undo-\(mode)")
+            XCTAssertTrue(undo.waitForNonExistence(timeout: 15))
+        }
     }
 
     func testScreenshotIsReadIntoARecipe() {
@@ -1905,6 +2368,122 @@ final class ShareMeUITests: XCTestCase {
         snapshot("97-ai-in-settings")
     }
 
+    /// What happens to every save is said first: the link's site sees a visit, and Apple Maps is asked about places.
+    func testThePrivacyPageSaysWhatASaveDoes() {
+        for (mode, arguments) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("largest", Self.largestText)] {
+            app.launchArguments = ["-uiTesting", "-sampleDeepRead"] + arguments
+            app.launch()
+            app.buttons["Settings"].tap()
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 3))
+            let privacy = app.buttons["Reading & Privacy"]
+            for _ in 0..<8 where !privacy.exists || !privacy.isHittable { app.swipeUp() }
+            privacy.tap()
+            XCTAssertTrue(app.navigationBars["Reading & Privacy"].waitForExistence(timeout: 3))
+            let says = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'so that site, and the one that keeps the picture, can see the visit' AND label CONTAINS 'is opened when you open that save' AND label CONTAINS 'looked up and drawn with Apple Maps'")).firstMatch
+            XCTAssertTrue(says.waitForExistence(timeout: 3), mode)
+            sleep(1)
+            snapshot("97-privacy-\(mode)")
+            for page in 2...(mode == "largest" ? 7 : 3) {
+                app.swipeUp()
+                sleep(1)
+                snapshot("97-privacy-\(mode)-\(page)")
+            }
+        }
+    }
+
+    /// With the largest text the keyboard leaves little room, and the way to the saves without a name is still in it.
+    func testTheLargestTextShowsTheWayBackAboveTheKeyboard() {
+        app.launchArguments = ["-uiTesting", "-sampleLinks", "-features", "instagramImport=off"] + Self.largestText
+        app.launch()
+        app.buttons["searchButton"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("chrome nails")
+        let look = app.buttons["lookThrough"], keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(look.waitForExistence(timeout: 5))
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+        sleep(1)
+        snapshot("121-search-offers-largest")
+        XCTAssertLessThanOrEqual(look.frame.maxY, keyboard.frame.minY, "under the keyboard: \(look.frame)")
+        XCTAssertTrue(look.isHittable)
+    }
+
+    /// With the largest text a box for a name is squeezed, so the page for naming asks, about that one save.
+    func testTheLargestTextNamesOnAPage() {
+        for fromItsPage in [false, true] {
+            app.launchArguments = ["-uiTesting", "-sampleLinks"] + Self.largestText
+            app.launch()
+            let tab = button(beginning: "No name yet")
+            reveal(tab)
+            tab.tap()
+            if fromItsPage {
+                let card = button(beginning: "Idea: Reel")
+                reveal(card)
+                card.tap()
+                let name = app.buttons["nameThis"]
+                revealInItem(name)
+                name.tap()
+            } else {
+                let row = app.buttons["nameIt"].firstMatch
+                revealInItem(row)
+                row.tap()
+            }
+            let field = app.textFields["nameField"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5), "from its page: \(fromItsPage)")
+            XCTAssertFalse(app.alerts.firstMatch.exists)
+            XCTAssertTrue(app.navigationBars["1 of 1"].exists, "only that one")
+            revealInItem(field)
+            field.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+            field.typeText("Zebra nails")
+            sleep(1)
+            snapshot("128-naming-one-\(fromItsPage ? "from-page" : "from-card")")
+            app.buttons["nextToName"].tap()
+            // Back where they were, as from the box.
+            XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+            if !fromItsPage { XCTAssertTrue(app.buttons["No name yet, 29"].waitForExistence(timeout: 5)) }
+        }
+    }
+
+    /// The closest matches come first: the line about saves without a name waits until after four of them.
+    func testWeakResultsComeBeforeTheSavesWithoutAName() {
+        for (mode, arguments) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("largest", Self.largestText)] {
+            app.launchArguments = ["-uiTesting", "-messyLibrary"] + arguments
+            app.launch()
+            app.buttons["searchButton"].tap()
+            let search = app.searchFields.firstMatch
+            XCTAssertTrue(search.waitForExistence(timeout: 10))
+            search.tap()
+            search.typeText("ramen zebra")
+            XCTAssertTrue(app.staticTexts["Closest matches"].waitForExistence(timeout: 30))
+            let look = app.buttons["lookThrough"]
+            XCTAssertTrue(look.waitForExistence(timeout: 5))
+            sleep(1)
+            snapshot("124-weak-search-\(mode)")
+            let cards = app.buttons.matching(NSPredicate(format: "label MATCHES '(Recipe|Place|Product|Trip|Idea): (.|\\n)*'"))
+            let above = cards.allElementsBoundByIndex.filter { $0.frame.midY < look.frame.minY }
+            // With the largest text the list builds only what's near the screen, so there it's enough that results lead.
+            if mode == "largest" { XCTAssertFalse(above.isEmpty, mode) } else { XCTAssertEqual(above.count, 4, "\(mode): \(above.map(\.label))") }
+            guard mode != "largest" else { continue }
+            for _ in 0..<4 where !look.isHittable { app.swipeUp() }
+            sleep(1)
+            snapshot("124-weak-search-\(mode)-offer")
+        }
+    }
+
+    /// The first screen promises what's true of every kind of save: it can be found again.
+    func testTheWelcomePromisesFindingAgain() {
+        for (mode, arguments) in [("light", [String]()), ("dark", ["-forceDarkMode"]), ("largest", Self.largestText)] {
+            app.launchArguments = ["-uiTesting", "-showOnboarding"] + arguments
+            app.launch()
+            let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'easy to find again'")).firstMatch
+            XCTAssertTrue(line.waitForExistence(timeout: 5), mode)
+            sleep(1)
+            snapshot("40-welcome-\(mode)")
+        }
+    }
+
     // MARK: Finishing a recipe
 
     private func field(_ identifier: String) -> XCUIElement { app.descendants(matching: .any)[identifier].firstMatch }
@@ -2229,6 +2808,21 @@ final class ShareMeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["homeNameAFew"].exists)
     }
 
+    func testClosingWithDoneStartsOver() {
+        openBringing()
+        scroll(to: app.buttons["chooseExport"])
+        app.buttons["chooseExport"].tap()
+        XCTAssertTrue(app.buttons["bringSaves"].waitForExistence(timeout: 5))
+        // A swipe doesn't close it: it wouldn't say what becomes of the file.
+        app.swipeDown(velocity: .fast)
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(app.buttons["Back"].isHittable)
+        closeSheet()
+        app.buttons["bringSavesRow"].tap()
+        XCTAssertTrue(app.buttons["askInstagram"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["bringSaves"].exists)
+    }
+
     func testNoNamingIsOfferedWhenEverySaveHasAName() {
         openBringing()
         scroll(to: app.buttons["chooseExport"])
@@ -2358,6 +2952,29 @@ final class ShareMeUITests: XCTestCase {
             }
             app.navigationBars.buttons.element(boundBy: 0).tap()
             XCTAssertTrue(app.buttons["searchButton"].waitForExistence(timeout: 5))
+        }
+    }
+
+    /// To show someone: the whole picture, under the buttons and the status bar, with the name below it and not on it.
+    func testFullScreenShowsTheWholePicture() {
+        for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryAccessibilityXXXL"] {
+            launch("-sampleCollections", "-UIPreferredContentSizeCategoryName", size)
+            let nails = button(beginning: "Collection: Nails")
+            reveal(nails)
+            nails.tap()
+            let show = app.buttons["showFullScreen"]
+            revealInItem(show)
+            show.tap()
+            let close = app.buttons["closeLooks"], next = app.buttons["nextLook"]
+            let picture = app.images["lookPicture"].firstMatch, words = app.descendants(matching: .any)["lookWords"].firstMatch
+            XCTAssertTrue(picture.waitForExistence(timeout: 5))
+            XCTAssertTrue(words.exists, size)
+            sleep(1)
+            snapshot("65-full-screen-\(size)")
+            XCTAssertGreaterThanOrEqual(picture.frame.minY, close.frame.maxY, "\(size) under the top of the screen: \(picture.frame)")
+            XCTAssertLessThanOrEqual(picture.frame.maxY, words.frame.minY + 1, "\(size) under the name: \(picture.frame) \(words.frame)")
+            XCTAssertLessThanOrEqual(words.frame.maxY, next.frame.minY + 1, size)
+            XCTAssertGreaterThan(picture.frame.height, app.frame.height * 0.25, "\(size) too small to show anyone")
         }
     }
 

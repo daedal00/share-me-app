@@ -8,9 +8,11 @@ struct ShareSheetView: View {
     @FocusState private var noteFocused: Bool
     @FocusState private var nameFocused: Bool
     @State private var screen = Viewport()
+    @State private var heroIsPast = false
     @State private var picture: SharedPicture?
     /// An address that didn't lead to a picture.
     @State private var failed: URL?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var look: HeroLook {
         guard let item = model.preview, let glance = model.glance else { return .picture(.graphite) }
@@ -74,10 +76,11 @@ struct ShareSheetView: View {
     }
 
     private var sheet: some View {
-        let look = look
+        let look = look, barBottom = screen.topInset, barLook = heroIsPast ? nil : look
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HeroView(look: look, picture: look.isPicture ? picture?.image : nil, size: model.asksName ? .shareAsking : .share, topInset: screen.topInset) { words(look) }
+                    .onGeometryChange(for: Bool.self) { $0.frame(in: .named("sheet")).maxY <= barBottom } action: { heroIsPast = $0 }
                 if let item = model.preview {
                     details(item)
                         .padding(.bottom, 24)
@@ -87,6 +90,7 @@ struct ShareSheetView: View {
             }
         }
         .ignoresSafeArea(.container, edges: .top)
+        .coordinateSpace(.named("sheet"))
         .scrollDismissesKeyboard(.interactively)
         .floatingAtBottom {
             ActionBar {
@@ -95,12 +99,12 @@ struct ShareSheetView: View {
                     .disabled(model.phase == .reading)
             }
         }
-        .navigationBarTitleDisplayMode(.inline)
-        .modifier(ClearBar(scheme: look.scheme))
+        // Once the picture has scrolled away, the page's own color keeps "Don't Save" apart from what's under it.
+        .barOverHero(title: "", look: barLook)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 // Once it's stored, this removes it, and says so.
-                Button { model.cancel() } label: { BarWord(word: model.phase == .saved ? "Don’t Save" : "Cancel", look: look) }
+                Button { model.cancel() } label: { BarWord(word: model.phase == .saved ? "Don’t Save" : "Cancel", look: barLook) }
             }
         }
     }
@@ -159,9 +163,10 @@ struct ShareSheetView: View {
                 Text(several == nil ? "Save as" : "Save all as").font(.headline).accessibilityAddTraits(.isHeader)
                 CategoryPicker(selection: model.category) { model.select($0) }
             }
+            if !model.collections.isEmpty { collectionChoices }
             VStack(alignment: .leading, spacing: 10) {
                 Text(several == nil ? "Note" : "Note for all").font(.headline).accessibilityAddTraits(.isHeader)
-                TextField("Note", text: $model.note, prompt: Text("Why did you save it?").foregroundStyle(Color.inkSecondary), axis: .vertical)
+                TextField("Note", text: $model.note, prompt: Text(typeSize.isAccessibilitySize ? "Why this?" : "Why did you save it?").foregroundStyle(Color.inkSecondary), axis: .vertical)
                     .lineLimit(1...4)
                     .focused($noteFocused)
                     .fieldStyle(isFocused: noteFocused)
@@ -170,6 +175,47 @@ struct ShareSheetView: View {
         .padding(.horizontal, Metrics.margin)
         .padding(.top, 20)
         .animation(.snappy, value: model.asksName)
+    }
+
+    /// Optional too. A second tap takes the choice back.
+    private var collectionChoices: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(several == nil ? "Add to a collection" : "Add all to a collection").font(.headline).accessibilityAddTraits(.isHeader)
+            // One row, so the note stays in view. Large words need a line each.
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: 0) {
+                    ForEach(model.collections) { collection in
+                        ChoiceRow(title: collection.name, isSelected: model.collectionID == collection.id) { model.choose(collection.id) }
+                    }
+                }
+            } else {
+                ScrollViewReader { row in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) { ForEach(model.collections) { collectionButton($0) } }
+                            .padding(.horizontal, Metrics.margin)
+                            // Room for their shadows.
+                            .padding(.vertical, 6)
+                    }
+                    // Bring one that was cut off fully into view.
+                    .onChange(of: model.collectionID) { _, id in
+                        if let id { withAnimation(.snappy) { row.scrollTo(id, anchor: .center) } }
+                    }
+                }
+                .padding(.horizontal, -Metrics.margin)
+                .padding(.vertical, -6)
+            }
+        }
+        .sensoryFeedback(.selection, trigger: model.collectionID)
+    }
+
+    private func collectionButton(_ collection: CollectionChoice) -> some View {
+        let isChosen = model.collectionID == collection.id
+        return Button { model.choose(collection.id) } label: {
+            // A long name is cut short, so the next one still shows.
+            NoWiderThan(width: 220) { ActionLabel(collection.name, symbol: isChosen ? "checkmark" : nil) }
+        }
+        .buttonStyle(ActionButtonStyle(kind: isChosen ? .chosen : .quiet, fills: false, height: 44))
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
     /// Optional, like the note.
@@ -182,12 +228,28 @@ struct ShareSheetView: View {
                 .accessibilityIdentifier("whatIsIt")
                 .fieldStyle(isFocused: nameFocused)
             if model.glance?.isLinkOnly == true {
-                Text("Only the link came with it. You can add the rest later in \(AppInfo.name).")
-                    .font(.footnote)
-                    .foregroundStyle(Color.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Group {
+                    Text("Only the link came with it. You can add the rest later in \(AppInfo.name).")
+                    Text("Or share a screenshot of it. \(AppInfo.name) can search what’s in the picture.")
+                }
+                .font(.footnote)
+                .foregroundStyle(Color.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+/// Its one view at its own width, up to `width`. A scrolling row offers any width, so `frame(maxWidth:)` can't do this.
+private struct NoWiderThan: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 

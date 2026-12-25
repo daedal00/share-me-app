@@ -1,7 +1,7 @@
 import SwiftUI
 import ShareMeKit
 
-/// The one quiet line above the saves. Nothing happens until it's opened and answered.
+/// The one quiet line below the first saves. Nothing happens until it's opened and answered.
 struct InterestSuggestionRow: View {
     let offer: InterestSuggester.Offer
     let existing: ItemCollection?
@@ -22,6 +22,30 @@ struct InterestSuggestionRow: View {
         }
         .buttonStyle(RowButtonStyle(minHeight: 72))
         .accessibilityIdentifier("interestSuggestion")
+    }
+}
+
+/// Where the question was, once it's been said yes to.
+struct InterestMadeRow: View {
+    let collection: ItemCollection
+    let isNew: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: "rectangle.stack").font(.title3).foregroundStyle(Color.accentText)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(isNew ? "Made “\(collection.name)”" : "Added to “\(collection.name)”").font(.headline).foregroundStyle(Color.ink)
+                    Text("Open the collection").font(.subheadline).foregroundStyle(Color.inkSecondary)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Chevron()
+            }
+        }
+        .buttonStyle(RowButtonStyle(minHeight: 72))
+        .accessibilityIdentifier("interestMade")
     }
 }
 

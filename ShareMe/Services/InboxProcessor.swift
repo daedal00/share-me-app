@@ -14,6 +14,8 @@ final class InboxProcessor {
     private var isRetrying = false
     /// Imported saves that were opened since the app was.
     private var opened = Set<UUID>()
+    /// The saves whose pages are on screen.
+    @ObservationIgnored private var onScreen = Set<ObjectIdentifier>()
     private let attempts: ReadAttempts
     /// Shares that are in the library but may not be on disk yet, so a second try doesn't import them twice.
     private var unsaved: [UUID: InboxEntry] = [:]
@@ -21,6 +23,8 @@ final class InboxProcessor {
     private var waiting = Set<UUID>()
     /// Takes a shared text that's an invite. It's a key, so it isn't kept as a save unless more came with it.
     @ObservationIgnored var takesInvite: (String) -> Bool = { _ in false }
+    /// The shared collections, so that no share is filed in one. Nil while they haven't been read.
+    @ObservationIgnored var sharedCollections: () -> [SharedDisplay]? = { [] }
     private let deepReader: DeepReader?
     private let saver: LibrarySaver
     private let undoableDelete: UndoableDelete?
@@ -28,9 +32,13 @@ final class InboxProcessor {
     private let pictures: ImageStore
     private let network: NetworkStatus
     private let pipeline: ExtractionPipeline
+    /// Finds a place on Apple Maps.
+    private let locate: (PlaceDetails) async -> PlaceDetails?
 
     init(deepReader: DeepReader?, saver: LibrarySaver, undoableDelete: UndoableDelete? = nil, inbox: SharedInbox = AppConfig.inbox,
-         pictures: ImageStore = .shared, network: NetworkStatus? = nil, pipeline: ExtractionPipeline = ExtractionPipeline(), attempts: ReadAttempts? = nil) {
+         pictures: ImageStore = .shared, network: NetworkStatus? = nil, pipeline: ExtractionPipeline = ExtractionPipeline(), attempts: ReadAttempts? = nil,
+         locate: ((PlaceDetails) async -> PlaceDetails?)? = nil) {
+        self.locate = locate ?? { await InboxProcessor.located($0) }
         self.deepReader = deepReader
         self.saver = saver
         self.undoableDelete = undoableDelete
@@ -64,15 +72,25 @@ final class InboxProcessor {
         // If the library can't be read, everything would look new and be saved twice.
         guard !entries.isEmpty, let library = try? context.saves() else { return }
         var byID = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let posts: [(String, Item)] = library.compactMap { item in PostIdentity.key(for: item.sourceURL).map { ($0, item) } }
+        let posts: [(String, Item)] = library.compactMap { item in item.takesShares ? PostIdentity.key(for: item.sourceURL).map { ($0, item) } : nil }
         var byPost = Dictionary(posts, uniquingKeysWith: { first, _ in first })
         var byReel = Dictionary(library.compactMap { item in item.reelID.map { ($0, item) } }, uniquingKeysWith: { first, _ in first })
         var new: [(item: Item, isRead: Bool)] = []
-        /// Shares whose picture couldn't be copied. They wait in the inbox, whole, for the next time.
+        /// Shares that wait in the inbox, whole, for the next time: a picture couldn't be copied, or see below.
         var held = Set<UUID>()
+        /// The collections shares went into, the latest last.
+        var filedIn: [UUID] = []
 
-        let collections = (try? context.fetch(FetchDescriptor<ItemCollection>())) ?? []
+        // The sheet's list may be out of date, so what may be chosen is asked again.
+        let shared = sharedCollections()
+        let collections = CollectionChoice.mayBeChosen((try? context.fetch(FetchDescriptor<ItemCollection>())) ?? [],
+                                                       shared: shared ?? [], deleting: UndoableDelete.pendingCollectionID)
         for arrival in entries where unsaved[arrival.id] != arrival {
+            // Until it's known which are shared, a share with a collection chosen waits.
+            if shared == nil, arrival.collectionID != nil {
+                held.insert(arrival.id)
+                continue
+            }
             if takesInvite([arrival.input.text, arrival.input.url?.absoluteString].compactMap { $0 }.joined(separator: "\n")), !arrival.holdsMoreThanInvite {
                 unsaved[arrival.id] = arrival
                 continue
@@ -80,13 +98,19 @@ final class InboxProcessor {
             let entry = arrival.withoutInviteSecret
             // A short link the extension has already followed is known by the post it led to.
             let post = PostIdentity.key(for: entry.parsed?.sourceURL ?? entry.input.url)
+            let filed: Item
             if let item = byID[entry.id] {
+                filed = item
                 // The app got here before the share sheet was done.
                 Self.addNote(entry.note, to: item)
                 if let name = entry.name, !item.titleIsEdited { item.rename(to: name) }
                 // The words in a picture are read after it's saved, and may have a link among them. The picture stays.
                 let link = item.sourceURL == nil ? entry.input.url : nil
                 if let link { item.sourceURLString = link.absoluteString }
+                if link != nil, entry.hasLinkInPicture {
+                    item.origin = .picture
+                    hold(item)
+                }
                 if item.hasOwnPicture, item.rawText.isEmpty, let text = entry.input.text {
                     if entry.input.origin == .picture { addPictureText(text, to: item, in: context) } else { addCaption(text, to: item, in: context) }
                 } else if link != nil {
@@ -94,7 +118,9 @@ final class InboxProcessor {
                     reparse(item, in: context)
                 }
                 if let category = entry.categoryOverride, !item.categoryIsChosen { move(item, to: category, in: context) }
-            } else if let item = post.flatMap({ byPost[$0] }) ?? entry.reelID.flatMap({ byReel[$0] }) {
+            // A picture is a save of its own, whatever post its link is of, and so is one nobody has seen.
+            } else if !entry.isUnseen, !entry.hasPicture, let item = post.flatMap({ byPost[$0] }) ?? entry.reelID.flatMap({ byReel[$0] }) {
+                filed = item
                 item.reelID = item.reelID ?? entry.reelID
                 saveAgain(item, input: entry.input, note: entry.note, name: entry.name, category: entry.categoryOverride, at: entry.createdAt, in: context)
             } else {
@@ -107,15 +133,23 @@ final class InboxProcessor {
                 let made = Self.item(from: entry)
                 if hasPicture { made.item.imageURLString = Item.ownPicture }
                 context.insert(made.item)
-                if let id = entry.collectionID, let collection = collections.first(where: { $0.id == id }) { made.item.file(in: collection) }
+                filed = made.item
                 new.append(made)
                 byID[entry.id] = made.item
-                if let post { byPost[post] = made.item }
+                if let post, made.item.takesShares { byPost[post] = made.item }
                 if let reel = entry.reelID { byReel[reel] = made.item }
+            }
+            // Shared or deleted in the meantime: the save just stays in the library.
+            if let id = entry.collectionID, let collection = collections.first(where: { $0.id == id }) {
+                filed.file(in: collection)
+                filedIn.removeAll { $0 == id }
+                filedIn.append(id)
+                if filed.id == entry.id { CollectionUse.arrived(filed.id, in: id) }
             }
             unsaved[arrival.id] = arrival
         }
 
+        filedIn.forEach(CollectionUse.used)
         entries.removeAll { held.contains($0.id) }
         if saver.save(context) {
             entries.forEach(inbox.removeIfUnchanged)
@@ -139,7 +173,7 @@ final class InboxProcessor {
     }
 
     private static func title(for entry: InboxEntry, link: URL?) -> String {
-        if entry.isOnlyPicture { return InboxEntry.pictureTitle }
+        if entry.hasPicture, entry.input.text?.isEmpty != false { return InboxEntry.pictureTitle }
         if entry.reelID != nil, link == nil, entry.input.text == nil { return "Reel from Instagram" }
         return placeholderTitle(for: entry.input)
     }
@@ -150,10 +184,13 @@ final class InboxProcessor {
                         platform: entry.platform ?? SourcePlatform.detect(from: link),
                         title: title(for: entry, link: link), sourceURL: link, note: entry.note)
         item.reelID = entry.reelID
+        item.isUnseen = entry.isUnseen
+        // Words from a picture, and any link among them, wait for the save to be opened.
+        item.isHeld = entry.input.origin == .picture && (entry.hasPicture || entry.isUnseen) || entry.hasLinkInPicture
         // Reading it later doesn't replace what they called it.
         if let name = entry.name { item.rename(to: name) }
         item.categoryIsChosen = entry.categoryOverride != nil
-        guard let parsed = entry.parsed else {
+        guard var parsed = entry.parsed else {
             item.rawText = entry.input.text ?? ""
             item.origin = entry.input.origin
             return (item, false)
@@ -164,7 +201,9 @@ final class InboxProcessor {
             (item.origin, item.pageTitle) = (parsed.origin, parsed.pageTitle)
             return (item, false)
         }
-        item.apply(parsed)
+        // An earlier version may have read the page. Its picture isn't asked for either.
+        if item.isHeld { parsed.imageURL = nil }
+        item.apply(parsed, reachedLink: !item.isHeld)
         return (item, true)
     }
 
@@ -217,14 +256,17 @@ final class InboxProcessor {
     /// The same, giving the save it became: a new one, or the one that was already here.
     func save(_ input: ShareInput, picture: Data? = nil, to collection: ItemCollection? = nil, into context: ModelContext) -> Item? {
         let normalized = input.withoutInviteSecret.normalized()
-        if let existing = Self.existing(normalized.url, in: context) {
+        if let collection { CollectionUse.used(collection.id) }
+        // A link read in the picture doesn't take its place, so that's a save of its own.
+        let isPictureLink = picture != nil && normalized.origin == .picture
+        if !isPictureLink, let existing = Self.existing(normalized.url, in: context) {
             if let collection { existing.file(in: collection) }
             saveAgain(existing, input: normalized, note: nil, category: nil, at: .now, in: context)
             saver.save(context)
             return existing
         }
-        // With a link, the picture is only a preview of the post.
-        return add(InboxEntry(input: normalized, collectionID: collection?.id, hasPicture: picture != nil && normalized.url == nil),
+        // Next to a link that was typed or pasted, the picture is only a preview of the post.
+        return add(InboxEntry(input: normalized, collectionID: collection?.id, hasPicture: picture != nil && (normalized.url == nil || isPictureLink)),
                    picture: picture, to: collection, into: context)
     }
 
@@ -235,7 +277,17 @@ final class InboxProcessor {
 
     /// Whether this picture was added to the collection before. One that's being deleted may be wanted again.
     func isKept(_ picture: Data, in collection: ItemCollection) async -> Bool {
-        let ids = (collection.items ?? []).filter { $0.hasOwnPicture && $0.id != UndoableDelete.pendingID }.map(\.id)
+        await isKept(picture, among: collection.items ?? [])
+    }
+
+    /// The same, anywhere in the library.
+    func isKept(_ picture: Data, in context: ModelContext) async -> Bool {
+        let own = Item.ownPicture
+        return await isKept(picture, among: (try? context.saves(FetchDescriptor<Item>(predicate: #Predicate { $0.imageURLString == own }))) ?? [])
+    }
+
+    private func isKept(_ picture: Data, among items: [Item]) async -> Bool {
+        let ids = items.filter { $0.hasOwnPicture && $0.id != UndoableDelete.pendingID }.map(\.id)
         let pictures = pictures
         return await Task.detached { pictures.isKept(picture, among: ids) }.value
     }
@@ -273,14 +325,44 @@ final class InboxProcessor {
         process(item, in: context)
     }
 
-    /// Reads a save that came from Instagram's file, or whose words were read in its picture, now that someone is looking at
-    /// it. Once each time the app is opened, since Instagram may say no.
+    /// The save's page came on screen, which ends its hold.
+    func showing(_ item: Item, in context: ModelContext) {
+        onScreen.insert(ObjectIdentifier(item))
+        readImported(item, in: context)
+    }
+
+    /// The save's page went away.
+    func left(_ item: Item) {
+        onScreen.remove(ObjectIdentifier(item))
+    }
+
+    /// Words from a picture have just arrived. Unless its page is open, they wait for that.
+    private func hold(_ item: Item) {
+        if !onScreen.contains(ObjectIdentifier(item)) { item.isHeld = true }
+    }
+
+    /// Reads a save that was held, or that came from Instagram's file, now that someone is looking at it. One from the file
+    /// is read once each time the app is opened, since Instagram may say no.
     func readImported(_ item: Item, in context: ModelContext) {
-        let isFromPicture = item.hasOwnPicture && item.origin == .picture
-        guard item.importID != nil || isFromPicture, item.readAt == nil, item.status == .parsed,
-              item.sourceURL != nil || isFromPicture && deepReader?.isAutomatic == true && ReadQuality.assess(item.parsed) == .thin,
+        if item.isHeld {
+            item.isHeld = false
+            saver.save(context)
+            return readReleased(item, in: context)
+        }
+        guard item.importID != nil, item.readAt == nil, item.status == .parsed, item.sourceURL != nil,
               opened.insert(item.id).inserted else { return }
         reparse(item, in: context)
+    }
+
+    /// The reading a held save didn't get: its link, or else AI for words that are all there is.
+    private func readReleased(_ item: Item, in context: ModelContext) {
+        // One still being read is seen to when that ends.
+        guard !inFlight.contains(item.id) else { return }
+        if item.sourceURL != nil, item.readAt == nil {
+            reparse(item, in: context)
+        } else if deepReader?.isAutomatic == true {
+            process(item, alreadyRead: true, in: context)
+        }
     }
 
     /// Files an item under another category and reads it again, so the details that category needs fill in.
@@ -298,7 +380,7 @@ final class InboxProcessor {
         // Moved while this was on its way: that reads the post again itself.
         guard !item.isDeleted, item.modelContext != nil, item.category == category else { return }
         withAnimation(.snappy) { item.apply(SmartExtractor.combine(better, over: item.parsed)) }
-        if item.category == .place { await Self.resolveCoordinates(for: item) }
+        if item.category == .place { await Self.resolveCoordinates(for: item, locate: locate) }
         saver.save(context)
     }
 
@@ -314,6 +396,16 @@ final class InboxProcessor {
         item.readAt = nil
         saver.save(context)
         reparse(item, in: context)
+    }
+
+    /// The words in a screenshot the person chose for this save.
+    /// A save with no cover keeps the screenshot as one.
+    /// - Parameter picture: a small copy of it.
+    func addScreenshot(_ text: String, picture: Data?, to item: Item, in context: ModelContext) {
+        if item.imageURLString == nil, let picture, (try? pictures.keep(picture, for: item.id)) != nil {
+            item.imageURLString = Item.ownPicture
+        }
+        addCaption(text, to: item, in: context)
     }
 
     /// Sends what was held back until there was a yes. `except` is an item already being read by hand.
@@ -335,18 +427,19 @@ final class InboxProcessor {
         if let part = PostIdentity.commonPart(of: url) {
             few = try? context.saves(FetchDescriptor(predicate: #Predicate<Item> { $0.sourceURLString?.localizedStandardContains(part) == true }))
         }
-        return (few ?? (try? context.saves()))?.first { PostIdentity.key(for: $0.sourceURL) == key && isWanted($0) }
+        return (few ?? (try? context.saves()))?.first { PostIdentity.key(for: $0.sourceURL) == key && $0.takesShares && isWanted($0) }
     }
 
     /// The item already here for the post a short link turned out to lead to. Nil if the new one has been
     /// opened or changed in the meantime: then it stays, rather than vanish from under someone. A name is no such
-    /// change, since the share sheet asks for one, and it goes along. An item with a picture of its own stays too,
-    /// or the picture would be lost. Also nil if either is being deleted, since nobody asked for that one back.
+    /// change, since the share sheet asks for one, and it goes along, as does a collection chosen there.
+    /// An item with a picture of its own stays too, or the picture would be lost. Also nil if either is being
+    /// deleted, since nobody asked for that one back.
     private static func earlier(than item: Item, at url: URL?, in context: ModelContext) -> Item? {
         guard !PostIdentity.namesPost(item.sourceURL), PostIdentity.namesPost(url),
               !item.hasOwnPicture, item.lastOpenedAt == nil, item.plannedFor == nil, !item.isFavorite, !item.isDone,
               !item.recipeIsEdited,
-              item.collections?.isEmpty != false, UndoableDelete.pendingID != item.id else { return nil }
+              (item.collections ?? []).allSatisfy({ CollectionUse.didArrive(item.id, in: $0.id) }), UndoableDelete.pendingID != item.id else { return nil }
         let id = item.id
         return existing(url, in: context) { $0.id != id && $0.id != UndoableDelete.pendingID }
     }
@@ -410,8 +503,8 @@ final class InboxProcessor {
         // Without `readAt`, it's a guess from the shared text alone.
         let isSettled = item.categoryIsChosen || (item.readAt != nil && !isGuess && category != .idea)
         let override = isSettled ? category : nil
-        // Nobody has seen words that were read in a picture, so until the save is opened they open no link and go nowhere.
-        let isHeld = item.hasOwnPicture && item.origin == .picture && item.lastOpenedAt == nil
+        // Nobody has seen these words, so until the save is opened they open no link and go nowhere.
+        let isHeld = item.isHeld
         // Nothing to ask a server for when the person wrote the recipe.
         let reader = isHeld || category == .recipe && item.recipeIsEdited ? nil : deepReader
 
@@ -439,8 +532,8 @@ final class InboxProcessor {
             }
             // A caption sent from Instagram has no link to say where it came from, but we know.
             if reading.item.platform == .text { reading.item.platform = item.platform }
-            // There was nothing to read, so nothing to name it after either.
-            if input.url == nil, text.isEmpty { reading.item.title = item.title }
+            // There was nothing to read, so nothing to name it after either. A link in a picture is no name for it.
+            if input.url == nil && text.isEmpty || isHeld && item.hasOwnPicture && input.normalized().text == nil { reading.item.title = item.title }
             // The file from Instagram said whose it is, which is more than the link does.
             if item.importID != nil, SaveName.isMissing(in: reading.item) { reading.item.title = item.title }
             if let earlier = Self.earlier(than: item, at: reading.item.sourceURL, in: context) {
@@ -448,6 +541,7 @@ final class InboxProcessor {
                 let (words, origin) = ReadQuality.needsCaption(earlier.parsed) ? (reading.item.rawText, reading.item.origin) : (text, input.origin)
                 saveAgain(earlier, input: ShareInput(text: words.isEmpty ? nil : words, origin: origin), note: item.note,
                           name: item.titleIsEdited ? item.title : nil, category: item.categoryIsChosen ? item.category : nil, at: item.createdAt, in: context)
+                for collection in item.collections ?? [] { earlier.file(in: collection) }
                 // The short link may have waited offline while the post was saved another way.
                 earlier.firstSavedAt = [earlier.firstSavedAt, item.firstSavedAt].compactMap { $0 }.min()
                 // Goes last: its note, text and category are with the earlier one by now.
@@ -467,10 +561,10 @@ final class InboxProcessor {
                 await ImageStore.shared.fetch(id, from: picture)
                 if let words = await ImageStore.shared.readWords(of: id) { use(words, from: item, in: context) }
             }
-            if item.category == .place { await Self.resolveCoordinates(for: item) }
+            if !isHeld, item.category == .place { await Self.resolveCoordinates(for: item, locate: locate) }
             saver.save(context)
             // Opened while this was going on.
-            if isHeld, item.lastOpenedAt != nil { readImported(item, in: context) }
+            if isHeld, !item.isHeld { readReleased(item, in: context) }
         }
     }
 
@@ -486,18 +580,35 @@ final class InboxProcessor {
     func addPictureText(_ text: String, to item: Item, in context: ModelContext) {
         // These are all its words, unless the person wrote a recipe for it.
         if !item.recipeIsEdited { item.origin = .picture }
+        hold(item)
         addCaption(text, from: .picture, to: item, in: context)
     }
+
+    /// Pictures whose words, read already, gave nothing to add. Not looked at again until the next launch.
+    private var nothingRead: Set<UUID> = []
 
     /// For pictures whose reading ended after the app was closed, or just before.
     func useWordsAlreadyRead(in context: ModelContext) async {
         let own = Item.ownPicture
         let bare = (try? context.fetch(FetchDescriptor<Item>(predicate: #Predicate { $0.imageURLString == own && $0.rawText == "" }))) ?? []
-        guard !bare.isEmpty else { return }
-        let ids = bare.map(\.id), pictures = pictures
+        let unknown = bare.filter { !nothingRead.contains($0.id) }
+        guard !unknown.isEmpty else { return }
+        let ids = unknown.map(\.id), pictures = pictures
         let words = await Task.detached(priority: .utility) { pictures.words(for: ids) }.value
-        for (id, item) in zip(ids, bare) {
-            if let words = words[id] { use(words, from: item, in: context) }
+        var taken = 0
+        for (id, item) in zip(ids, unknown) {
+            guard let words = words[id], !item.isDeleted, item.modelContext != nil else { continue }
+            use(words, from: item, in: context)
+            if item.rawText.isEmpty {
+                nothingRead.insert(id)
+                continue
+            }
+            taken += 1
+            if taken % 10 == 0 {
+                // Lets the list scroll.
+                try? await Task.sleep(for: .milliseconds(10))
+                if Task.isCancelled { return }
+            }
         }
     }
 
@@ -515,8 +626,8 @@ final class InboxProcessor {
     }
 
     /// Finds a map pin for places that only came with a name ("Joe's Pizza, Brooklyn").
-    static func resolveCoordinates(for item: Item) async {
-        guard let place = item.details.place, place.latitude == nil, let found = await located(place) else { return }
+    static func resolveCoordinates(for item: Item, locate: (PlaceDetails) async -> PlaceDetails? = { await InboxProcessor.located($0) }) async {
+        guard let place = item.details.place, place.latitude == nil, let found = await locate(place) else { return }
         // Read again: the details may have been edited or replaced during the search.
         guard !item.isDeleted, item.modelContext != nil else { return }
         var details = item.details

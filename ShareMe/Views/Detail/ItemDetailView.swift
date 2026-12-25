@@ -15,6 +15,7 @@ struct ItemDetailView: View {
     @Binding var backTint: Color?
 
     @State private var editingTitle = false
+    @State private var namingOnPage = false
     @State private var draftTitle = ""
     @State private var organizing = false
     @State private var recipeStart: RecipeStart?
@@ -81,16 +82,23 @@ struct ItemDetailView: View {
         .onChange(of: barLook, initial: true) { _, look in backTint = look.map { BarIcon.ink($0) } ?? .ink }
         .onAppear {
             item.markOpened()
-            processor.readImported(item, in: context)
+            processor.showing(item, in: context)
             backTint = barLook.map { BarIcon.ink($0) } ?? .ink
             UIApplication.shared.isIdleTimerDisabled = isCooking
         }
         .onChange(of: isCooking) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onDisappear {
+            processor.left(item)
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
         .sheet(isPresented: $organizing) { CollectionPicker(item: item) }
         // Here and not in RecipeSection, which goes away if reading the post changes its category.
         .sheet(isPresented: $pickingTime) { PlanSheet(item: item, onChoose: plan) }
         .sheet(item: $recipeStart) { RecipeEditor(item: item, start: $0) }
+        .sheet(isPresented: $namingOnPage) { NameAFewView(only: [item.id]) }
+        .onChange(of: item.needsName) { _, needsName in
+            if !needsName { namingOnPage = false }
+        }
         .alert(item.needsName ? "Name It" : "Rename", isPresented: $editingTitle) {
             TextField(item.needsName ? "Name" : "Title", text: $draftTitle, prompt: Text(item.needsName ? "Name" : item.title))
             Button("Cancel", role: .cancel) {}
@@ -220,6 +228,8 @@ struct ItemDetailView: View {
     }
 
     private func rename() {
+        // As from a card: with the largest text the box is squeezed.
+        if typeSize.isAccessibilitySize, item.needsName { return namingOnPage = true }
         draftTitle = item.needsName ? "" : item.nameToEdit()
         editingTitle = true
     }

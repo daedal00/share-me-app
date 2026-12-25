@@ -393,6 +393,58 @@ final class InstagramExportTests: XCTestCase {
         XCTAssertEqual(problem { try read(posts("{oops}")) }, .damaged)
     }
 
+    /// Going over a huge entry again and again for what's left of it costs far more than it's worth.
+    func testABadEntryTooLargeToGoThroughAgainIsOnlyCounted() throws {
+        let entry = #"{"title":"x","string_map_data":{"Saved on":{"href":"https://www.instagram.com/reel/C9z/","timestamp":HERE}},"more":"MORE"}"#
+        let large = entry.replacingOccurrences(of: "MORE", with: String(repeating: "x", count: 1_100_000))
+        let export = try spoiled(posts(post("C1a"), large, post("C2b")), with: Array("1e400".utf8))
+        XCTAssertEqual(export.saves.map(\.url.lastPathComponent), ["C1a", "C2b"])
+        XCTAssertEqual(export.unreadEntries, 1)
+    }
+
+    /// Each value that can't be read costs memory and time, so only so many are tried: in one entry, and in one file.
+    func testAnEntryFullOfValuesThatCannotBeReadIsGivenUpOn() throws {
+        let row = "[" + Array(repeating: "x", count: 480).joined(separator: ",") + "]"
+        /// The post's own words come after `rows` of what can't be read.
+        func spoiled(_ id: String, rows: Int) -> String {
+            #"{"0":[\#(Array(repeating: row, count: rows).joined(separator: ","))],"# + post(id).dropFirst()
+        }
+        let one = try read(posts(post("C1a"), spoiled("C9z", rows: 5), post("C2b"), spoiled("C3c", rows: 1)))
+        XCTAssertEqual(one.saves.map(\.url.lastPathComponent), ["C1a", "C2b", "C3c"])
+        XCTAssertEqual(one.unreadEntries, 2)
+
+        // Ten entries use up what one file may, and another file starts again.
+        let many = posts(post("C1a"), (0..<10).map { spoiled("C9z\($0)", rows: 5) }.joined(separator: ","), spoiled("C3c", rows: 1), post("C2b"))
+        let file = try read(many)
+        XCTAssertEqual(file.saves.map(\.url.lastPathComponent), ["C1a", "C2b"])
+        XCTAssertEqual(file.unreadEntries, 11)
+        let two = try InstagramExport.read([("saved_posts.json", Data(many.utf8)), ("saved_more.json", Data(posts(spoiled("C4d", rows: 1)).utf8))])
+        XCTAssertEqual(two.saves.map(\.url.lastPathComponent), ["C1a", "C2b", "C4d"])
+    }
+
+    /// Going through a broken entry costs by its size too, so one file gets only so much of that.
+    func testLargeBrokenEntriesUseUpWhatOneFileGets() throws {
+        let deep = String(repeating: "[", count: 11) + "\"" + String(repeating: "x", count: 900_000) + "\",x" + String(repeating: "]", count: 11)
+        let last = #"{"0":x,"# + post("C9z").dropFirst()
+        let one = try read(posts(post("C1a"), deep, last))
+        XCTAssertEqual(one.saves.map(\.url.lastPathComponent), ["C1a", "C9z"])
+        let many = try read(posts(post("C1a"), Array(repeating: deep, count: 6).joined(separator: ","), last))
+        XCTAssertEqual(many.saves.map(\.url.lastPathComponent), ["C1a"])
+        XCTAssertEqual(many.unreadEntries, 7)
+    }
+
+    /// A caption cut off in the middle of an emoji is common, and a collection is one entry with all its posts.
+    func testHalfAnEmojiInALargeCollectionCostsNothing() throws {
+        let filler = String(repeating: "glaze ", count: 100)
+        let records = (0..<1_500).map { record("C\($0)x", caption: $0 == 700 ? "aHEREb" : filler) }
+        let json = try savedCollections([("Nails", records)])
+        XCTAssertGreaterThan(json.utf8.count, InstagramExport.largestRescued)
+        let export = try spoiled(json, with: Array(#"\ud83d"#.utf8), "saved_collections.json")
+        XCTAssertEqual(export.counts, ["Nails": 1_500])
+        XCTAssertEqual(export.saves.first { $0.url.lastPathComponent == "C700x" }?.caption, "a\u{FFFD}b")
+        XCTAssertEqual(export.unreadEntries, 0)
+    }
+
     // MARK: One after the other
 
     func testTwoReadingsJoinAsTwoFilesReadTogether() throws {

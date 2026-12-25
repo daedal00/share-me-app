@@ -10,6 +10,10 @@ struct LibraryWork: Equatable {
     var savesFetched = 0
     /// How often something was worked out from the whole library. See `Kept`.
     var timesWorkedOut = 0
+    /// How many saves were read to find what they're about.
+    var savesSorted = 0
+    /// How many times the words kept beside a picture were looked for.
+    var wordFilesRead = 0
 
     #if DEBUG
     private static let lock = NSLock()

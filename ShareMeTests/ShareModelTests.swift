@@ -247,6 +247,27 @@ final class ShareModelTests: XCTestCase {
         XCTAssertEqual(inbox.entries().map(\.input.origin), [.picture, .picture])
     }
 
+    /// The sheet shows the first. The app holds what's read in the others until their pages are opened.
+    func testPicturesTheSheetDoesNotShowAreMarked() async {
+        let model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web)) { _ in "Lemon bars https://example.com/lemon-bars" }
+        await model.start(with: [item(photoProvider(width: 700), photoProvider(width: 800), photoProvider(width: 900))])
+        model.done()
+        XCTAssertEqual(inbox.entries().map(\.isUnseen), [false, true, true])
+    }
+
+    /// A link in a picture doesn't take its place, whether the sheet showed it or not.
+    func testSeveralPicturesStayPicturesWhenTheyHaveALink() async throws {
+        let model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web)) { _ in "Lemon bars https://example.com/lemon-bars" }
+        await model.start(with: [item(photoProvider(width: 700), photoProvider(width: 800), photoProvider(width: 900))])
+        model.done()
+        let entries = inbox.entries()
+        XCTAssertEqual(entries.map(\.input.url), Array(repeating: Sample.link, count: 3))
+        XCTAssertEqual(entries.map(\.hasPicture), [true, true, true])
+        for entry in entries { XCTAssertNotNil(try inbox.picture(for: entry)) }
+        XCTAssertEqual(pictureFiles, 3)
+        XCTAssertEqual(web.requests, 0)
+    }
+
     private func item(_ providers: NSItemProvider...) -> NSExtensionItem {
         let item = NSExtensionItem()
         item.attachments = providers
@@ -371,13 +392,70 @@ final class ShareModelTests: XCTestCase {
         XCTAssertNotNil(try inbox.picture(for: entry))
     }
 
-    func testLinkInAPictureTakesItsPlace() async throws {
+    /// It may be a chat, a poster or a mail: the picture is what was saved, and nobody has looked at the link yet.
+    func testAPictureWithALinkStaysAPictureAndTheLinkIsNotOpened() async throws {
+        web.page = Sample.recipePage
         let model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web)) { _ in "Lemon bars https://example.com/lemon-bars" }
         await model.start(with: [item(photoProvider())])
+        model.done()
         let entry = try XCTUnwrap(inbox.entries().first)
         XCTAssertEqual(entry.input.url, Sample.link)
+        XCTAssertEqual(entry.input.origin, .picture)
+        XCTAssertTrue(entry.hasPicture)
+        XCTAssertNotNil(try inbox.picture(for: entry))
+        XCTAssertEqual(web.requests, 0)
+        XCTAssertEqual(entry.parsed?.sourceURL, Sample.link)
+        XCTAssertEqual(model.preview?.title, "Lemon bars")
+        XCTAssertNil(model.preview?.sourceURL)
+        XCTAssertEqual(model.preview?.imageURL, inbox.pictureURL(for: entry.id))
+        XCTAssertFalse(model.isLooking)
+    }
+
+    func testAPictureWithNothingButALinkIsNotNamedAfterIt() async throws {
+        let model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web)) { _ in "https://example.com/lemon-bars" }
+        await model.start(with: [item(photoProvider())])
+        XCTAssertEqual(model.preview?.title, InboxEntry.pictureTitle)
+        XCTAssertTrue(model.asksName)
+        XCTAssertEqual(inbox.entries().first?.parsed?.title, InboxEntry.pictureTitle)
+        XCTAssertEqual(web.requests, 0)
+    }
+
+    func testAnInviteInAPictureIsStillLeftForTheApp() async throws {
+        let link = try XCTUnwrap(SharedInvite().link(on: XCTUnwrap(URL(string: "https://share.example"))))
+        let model = ShareModel(inbox: inbox, pipeline: ExtractionPipeline(fetcher: web)) { _ in "Join us \(link.absoluteString)" }
+        await model.start(with: [item(photoProvider())])
+        let entry = try XCTUnwrap(inbox.entries().first)
         XCTAssertFalse(entry.hasPicture)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: inbox.pictureURL(for: entry.id).path))
+        XCTAssertEqual(web.requests, 0)
+    }
+
+    /// From the sheet into the library, through a relaunch, to the save's page.
+    func testALinkFromASharedPictureIsOpenedOnlyWithTheSave() async throws {
+        let library = try TestLibrary()
+        library.web.page = Sample.recipePage
+        let model = ShareModel(inbox: library.inbox, pipeline: ExtractionPipeline(fetcher: library.web)) { _ in "Lemon bars https://example.com/lemon-bars" }
+        await model.start(with: [item(photoProvider())])
+        model.done()
+        library.processor.drain(into: library.context)
+        await library.settle()
+        let saved = try library.onlyItem()
+        XCTAssertTrue(saved.hasOwnPicture)
+        XCTAssertEqual(saved.sourceURL, Sample.link)
+        XCTAssertEqual(saved.title, "Lemon bars")
+        XCTAssertTrue(saved.isHeld)
+
+        let relaunched = InboxProcessor(deepReader: nil, saver: library.saver, inbox: library.inbox, network: library.network,
+                                        pipeline: ExtractionPipeline(fetcher: library.web), attempts: ReadAttempts(file: library.readsFile))
+        relaunched.drain(into: library.context)
+        await library.settle()
+        XCTAssertEqual(library.web.requests, 0)
+
+        relaunched.showing(saved, in: library.context)
+        for _ in 0..<500 where relaunched.isProcessing { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(library.web.requests, 1)
+        XCTAssertTrue(saved.hasOwnPicture)
+        XCTAssertEqual(saved.title, "Lemon bars", "the page doesn't rename it")
+        await ImageStore.shared.remove(saved.id)
     }
 
     func testCancelledWhileItsTextIsRead() async {

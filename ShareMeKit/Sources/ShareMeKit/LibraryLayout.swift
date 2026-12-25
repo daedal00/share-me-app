@@ -21,11 +21,12 @@ public enum LibraryLayout {
     public static let smallestSection = 4
 
     /// Expects `items` sorted newest first. `leads` says whether something can be shown large.
-    /// Not `grouped`, everything is in one section without a title.
-    public static func sections<T>(_ items: [T], columns: Int, grouped: Bool = true, now: Date = Date(), calendar: Calendar = .current,
+    /// Not `grouped`, everything is in one section without a title. When `items` is the rest of a list, one left over
+    /// is no larger than the others.
+    public static func sections<T>(_ items: [T], columns: Int, grouped: Bool = true, isRest: Bool = false, now: Date = Date(), calendar: Calendar = .current,
                                    date: (T) -> Date, leads: (T) -> Bool) -> [Section<T>] {
         guard !items.isEmpty else { return [] }
-        let alone = items.count == 1
+        let alone = items.count == 1 && !isRest
         guard grouped, items.count >= smallestSection else {
             return [Section(title: nil, count: items.count, rows: rows(items, columns: columns, leads: { alone || leads($0) }))]
         }
@@ -49,6 +50,15 @@ public enum LibraryLayout {
             return Section(title: index == 0 && group.sections.count > 1 ? "Recent" : name, count: group.items.count,
                            rows: rows(group.items, columns: columns, leads: leads))
         }
+    }
+
+    /// The start of a library, and the rest for after what comes in between: the first section, or its first `limit`
+    /// rows if more than one would be left. `isMidSection` when the rest needs a heading.
+    public static func cut<T>(_ sections: [Section<T>], after limit: Int = 3) -> (first: [Section<T>], rest: [Section<T>], isMidSection: Bool) {
+        guard let top = sections.first else { return ([], [], false) }
+        guard top.rows.count > limit + 1 else { return ([top], Array(sections.dropFirst()), false) }
+        func part(_ rows: ArraySlice<Row<T>>, _ title: String?) -> Section<T> { Section(title: title, count: top.count, rows: Array(rows), isAside: top.isAside) }
+        return ([part(top.rows.prefix(limit), top.title)], [part(top.rows.dropFirst(limit), nil)] + sections.dropFirst(), true)
     }
 
     /// What's kept apart from the rest, below it.
