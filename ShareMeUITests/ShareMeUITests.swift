@@ -2259,7 +2259,7 @@ final class ShareMeUITests: XCTestCase {
             for _ in 0..<8 where !privacy.exists || !privacy.isHittable { app.swipeUp() }
             privacy.tap()
             XCTAssertTrue(app.navigationBars["Reading & Privacy"].waitForExistence(timeout: 3))
-            let says = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'so that site can see the visit' AND label CONTAINS 'Apple Maps'")).firstMatch
+            let says = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'so that site, and the one that keeps the picture, can see the visit' AND label CONTAINS 'is opened when you open that save' AND label CONTAINS 'looked up and drawn with Apple Maps'")).firstMatch
             XCTAssertTrue(says.waitForExistence(timeout: 3), mode)
             sleep(1)
             snapshot("97-privacy-\(mode)")
