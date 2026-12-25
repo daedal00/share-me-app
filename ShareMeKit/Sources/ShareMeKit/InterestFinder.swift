@@ -4,12 +4,13 @@ import Foundation
 public enum InterestFinder {
     static let telling = 2.0, hinting = 1.0
     /// How much has to point at an interest, and how far ahead of the next one it has to be.
-    private static let minimum = 2.0, lead = 1.0
+    private static let minimum = 2.0
+    static let lead = 1.0
 
     /// The interest in the built-in list that `text` is about, if it's clear.
     public static func interest(in text: String, category: ItemCategory) -> Interest? { interest(in: Words(text), category: category) }
 
-    static func interest(in words: Words, category: ItemCategory) -> Interest? {
+    static func interest(in words: Words, category: ItemCategory, lead: Double = lead) -> Interest? {
         let points = points(in: words) { $0.fits.contains(category) }
         let ranked = points.sorted { ($0.value, $1.key) > ($1.value, $0.key) }
         guard let best = ranked.first, best.value >= minimum, best.value - (ranked.dropFirst().first?.value ?? 0) >= lead else { return nil }
