@@ -56,6 +56,8 @@ struct LibraryView: View {
     @Query(sort: \ItemCollection.createdAt, order: .reverse) private var allCollections: [ItemCollection]
 
     @State private var filter: LibraryFilter = .all
+    /// How far someone new has come.
+    @AppStorage(IntroStep.key, store: AppConfig.perInstall) private var intro: IntroStep?
     @State private var organizing: Item?
     @State private var suggester = InterestSuggester()
     /// What the sheet was opened with, so nothing moves under a finger in it.
@@ -207,6 +209,7 @@ struct LibraryView: View {
             EmptyLibraryView(topInset: screen.topInset, heroIsPast: Bindable(top).isPast, onAdd: { showingAdd = true },
                              onStartCollection: hasInterests ? { startingCollection = true } : nil,
                              onScreenshots: { sources in
+                                 intro = IntroStep.after(intro, .addedScreenshots)
                                  Task {
                                      await imports.add(sources, to: nil, with: processor, in: context, isPaced: true) { await $0() }
                                      if let outcome = imports.status(of: nil)?.outcome { AccessibilityNotification.Announcement(outcome.message).post() }
@@ -416,7 +419,10 @@ struct LibraryView: View {
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if let status = imports.status(of: nil) {
-                PicturesAdded(status: status, movedOn: movedOn, onName: { bringing = .these($0) }, onClose: { imports.forget(nil) })
+                PicturesAdded(status: status, movedOn: movedOn, onName: { bringing = .these($0) }, onClose: {
+                    intro = IntroStep.after(intro, .closed)
+                    imports.forget(nil)
+                }, onFind: { path.append(.search(nil)) }, intro: intro)
                     .font(.subheadline)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 4)

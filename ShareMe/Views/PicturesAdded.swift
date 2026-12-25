@@ -17,24 +17,45 @@ struct PicturesAdded: View {
     var onName: ((Set<UUID>) -> Void)?
     /// Where the page doesn't take this away by itself. It floats then, so the buttons are small.
     var onClose: (() -> Void)?
+    /// Goes to search. Only Home's line leads there.
+    var onFind: (() -> Void)?
+    /// How far someone new has come. Nil for everyone else.
+    var intro: IntroStep?
+
+    /// The line stays until they've been shown the way, or close it.
+    private var isShowingTheWay: Bool { onFind != nil && (intro == .find || intro == .share) }
 
     var body: some View {
-        if status.isRunning {
-            working(status.pause?.message ?? status.progress)
-        } else if !status.unreadYet.isEmpty {
-            // No numbers about words until every picture has been read.
-            let reading = "Reading \(status.added.count - status.unreadYet.count + 1) of \(status.added.count)…"
-            let added = status.outcome.isComplete ? "All added." : "\(status.added.count) added."
-            working(status.pause.map { "\(added) \($0.readingWaits)" } ?? reading)
+        if status.isRunning || !status.unreadYet.isEmpty {
+            reading
         } else {
             receipt
         }
     }
 
-    @ViewBuilder
-    private func working(_ text: String) -> some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 24))
-        layout {
+    private var reading: some View {
+        let read = status.added.count - status.unreadYet.count
+        // With those still to be added.
+        let all = status.added.count + status.total - status.outcome.count
+        let canFind = onFind != nil && read > 0 && (status.pause != nil || read >= min(5, all))
+        let text: String
+        if let pause = status.pause {
+            let added = status.outcome.isComplete ? "All added." : "\(status.added.count) added."
+            text = status.isRunning ? pause.message : "\(added) \(pause.readingWaits)"
+        } else if canFind {
+            text = "Reading \(read + 1) of \(all). You can already search the first \(read)."
+        } else {
+            // No numbers about words until every picture has been read.
+            text = status.isRunning ? status.progress : "Reading \(read + 1) of \(status.added.count)…"
+        }
+        return working(text, canFind: canFind)
+    }
+
+    private func working(_ text: String, canFind: Bool) -> some View {
+        // With a way to search, the buttons go under the words, as on the receipt.
+        let isTall = typeSize.isAccessibilitySize || canFind
+        let layout = isTall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 24))
+        return layout {
             HStack(spacing: 10) {
                 if status.pause == nil {
                     ProgressView().controlSize(.small)
@@ -46,22 +67,30 @@ struct PicturesAdded: View {
             .frame(minHeight: 44)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("picturesWorking")
-            // Reading hundreds takes minutes, and longer if it has to wait. Every picture is in by then.
-            if !status.isRunning, let onClose {
-                Button("Close", action: onClose)
-                    .frame(minHeight: 44)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Color.accentText)
-                    .accessibilityIdentifier("closePictures")
+            HStack(spacing: 24) {
+                if canFind { findOne }
+                // Reading hundreds takes minutes, and longer if it has to wait. Every picture is in by then.
+                if !status.isRunning, let onClose {
+                    Button("Close", action: onClose).frame(minHeight: 44).accessibilityIdentifier("closePictures")
+                }
             }
+            .fontWeight(.semibold)
+            .foregroundStyle(Color.accentText)
         }
+    }
+
+    private var findOne: some View {
+        Button("Find One") { onFind?() }.frame(minHeight: 44).accessibilityIdentifier("findOne")
     }
 
     private var receipt: some View {
         let added = addedSaves
         let wordless = added.filter(\.rawText.isEmpty)
         // Of the ones just fetched: this line is redrawn often, and a library can be large.
-        let nameless = Set(wordless.filter(\.needsName).map(\.id))
+        let needName = Set(wordless.filter(\.needsName).map(\.id))
+        // One thing at a time: naming waits until they've found one, if there's one to find by its words.
+        let isFinding = onFind != nil && intro == .find && added.count > wordless.count
+        let nameless = isFinding ? [] : needName
         let leaves = leavesByItself && nameless.isEmpty
         return VStack(alignment: .leading, spacing: onClose == nil ? 14 : 0) {
             said(status.outcome.receipt(withWords: added.count - wordless.count, without: wordless.count, toName: nameless.count))
@@ -72,12 +101,12 @@ struct PicturesAdded: View {
                         .accessibilityIdentifier("nameThem")
                 }
             } else {
-                buttons(naming: nameless)
+                buttons(naming: nameless, isFinding: isFinding)
             }
         }
         // One that waits to be seen has been, once the person moves on with nothing left that it asks.
         .onChange(of: movedOn) {
-            if status.staysUntilClosed, nameless.isEmpty, status.outcome.isComplete, !isVoiceOverOn { onClose?() }
+            if status.staysUntilClosed, !isShowingTheWay, nameless.isEmpty, status.outcome.isComplete, !isVoiceOverOn { onClose?() }
         }
         .task(id: leaves) {
             guard leaves else { return }
@@ -88,7 +117,7 @@ struct PicturesAdded: View {
 
     /// Once there's nothing left to do about them. Not from under someone who needs longer to get to it.
     private var leavesByItself: Bool {
-        onClose != nil && !status.staysUntilClosed && !isVoiceOverOn && !typeSize.isAccessibilitySize && status.outcome.isComplete
+        onClose != nil && !isShowingTheWay && !status.staysUntilClosed && !isVoiceOverOn && !typeSize.isAccessibilitySize && status.outcome.isComplete
     }
 
     private func said(_ message: String) -> some View {
@@ -103,9 +132,10 @@ struct PicturesAdded: View {
         .accessibilityIdentifier("picturesAdded")
     }
 
-    private func buttons(naming nameless: Set<UUID>) -> some View {
+    private func buttons(naming nameless: Set<UUID>, isFinding: Bool) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 24))
         return layout {
+            if isFinding { findOne }
             if let onName, !nameless.isEmpty {
                 Button("Name Them") { onName(nameless) }.frame(minHeight: 44).accessibilityIdentifier("nameThem")
             }

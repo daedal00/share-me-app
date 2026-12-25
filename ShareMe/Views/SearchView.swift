@@ -138,6 +138,7 @@ struct SearchView: View {
             }
         }
         .scrollDismissesKeyboard(.immediately)
+        .onChange(of: query) { if !query.isEmpty { AppConfig.introStep = IntroStep.after(AppConfig.introStep, .searched) } }
         .safeAreaInset(edge: .bottom) {
             if let text = undoableDelete.text {
                 UndoBanner(text: text) { undoableDelete.undo() }
