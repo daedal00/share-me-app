@@ -10,12 +10,33 @@ final class StillLooking {
     static let most = 10
 
     /// The latest first.
-    private(set) var words: [String]
+    private(set) var words: [String] = []
     @ObservationIgnored private let file: URL
+    @ObservationIgnored private var isRead = false
 
     init(file: URL) {
         self.file = file
-        words = (try? JSONDecoder().decode([String].self, from: Data(contentsOf: file))) ?? []
+        read()
+    }
+
+    /// Reads the file, once. One that's there and can't be opened, say while the phone is locked, is tried again the next
+    /// time it's needed, and nothing is written over it before that. A damaged one is set aside.
+    func read() {
+        guard !isRead else { return }
+        do {
+            let data = try Data(contentsOf: file)
+            if let kept = try? JSONDecoder().decode([String].self, from: data) {
+                words = kept
+            } else {
+                let aside = file.appendingPathExtension("damaged")
+                try? FileManager.default.removeItem(at: aside)
+                try? FileManager.default.moveItem(at: file, to: aside)
+            }
+        } catch CocoaError.fileReadNoSuchFile {
+        } catch {
+            return
+        }
+        isRead = true
     }
 
     var isFull: Bool { words.count >= Self.most }
@@ -27,23 +48,27 @@ final class StillLooking {
 
     /// Nothing is dropped to make room.
     func keep(_ new: String) {
+        read()
         let new = new.trimmingCharacters(in: .whitespaces)
-        guard !new.isEmpty, !isKept(new), !isFull else { return }
+        guard isRead, !new.isEmpty, !isKept(new), !isFull else { return }
         words.insert(new, at: 0)
         store()
     }
 
     func remove(_ old: String) {
+        read()
+        guard isRead else { return }
         words.removeAll { $0 == old }
         store()
     }
 
-    /// Makes these words find the save from now on: as its name if it has none, otherwise in its note.
+    /// Makes these words find the save from now on: as its name if it has none, otherwise in its note. What people look for
+    /// never goes to others by itself, and a name would in a shared collection, so there it's the note.
     /// - Returns: what takes both back.
-    func found(_ sought: String, as item: Item) -> () -> Void {
+    func found(_ sought: String, as item: Item, isShared: Bool) -> () -> Void {
         let place = words.firstIndex(of: sought) ?? 0
         let before = (title: item.title, isEdited: item.titleIsEdited, note: item.note)
-        if item.needsName {
+        if item.needsName, !isShared {
             item.rename(to: sought)
         } else {
             item.note = [item.note, sought].compactMap { $0?.nonEmpty }.joined(separator: "\n")

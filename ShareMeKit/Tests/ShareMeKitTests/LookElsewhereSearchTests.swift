@@ -39,10 +39,31 @@ final class LookElsewhereSearchTests: XCTestCase {
 
     func testASearchThatIsOnlyADateOrAPriceHasNoWordsToKeep() {
         for typed in ["under $100", "over 2,000", "last march", "yesterday", "under $50 last week"] {
-            XCTAssertTrue(SearchIndex.isOnlyDateOrPrice(typed), typed)
+            XCTAssertEqual(SearchIndex.wordsToKeep(typed), "", typed)
         }
-        for typed in ["green sofa", "sofa under $100", "trip last march", "the", "1850"] {
-            XCTAssertFalse(SearchIndex.isOnlyDateOrPrice(typed), typed)
+        for typed in ["green sofa", "the sofa", "the", "1850"] {
+            XCTAssertEqual(SearchIndex.wordsToKeep(typed), typed, typed)
+        }
+    }
+
+    func testTheWordsToKeepLeaveOutTheDateAndThePrice() {
+        XCTAssertEqual(SearchIndex.wordsToKeep("sofa from march"), "sofa")
+        XCTAssertEqual(SearchIndex.wordsToKeep("jacket over $1000"), "jacket")
+        XCTAssertEqual(SearchIndex.wordsToKeep("Café Sofa under $100"), "Café Sofa")
+        XCTAssertEqual(SearchIndex.wordsToKeep("trip to Oslo, last march"), "trip to Oslo")
+        XCTAssertEqual(SearchIndex.wordsToKeep("소파 2만원 이하"), "소파")
+    }
+
+    /// The line under a missed search promises that these words will find it, whenever it was saved and whatever it costs.
+    func testWhatIsKeptFindsASaveThatFitsNeitherTheDateNorThePrice() {
+        for typed in ["sofa from march", "jacket over $1000"] {
+            let words = SearchIndex.wordsToKeep(typed)
+            var found = Self.save("Untitled", price: "$64")
+            found.note = words
+            let other = Self.save("Sofa and jacket", price: "$2000")
+            let ranked = SearchIndex([found, other]).ranked(words, among: nil, now: .now, calendar: .current)
+            XCTAssertTrue(ranked.sure.contains(found.id), typed)
+            XCTAssertNil(SearchIndex([found]).priceNothingFits(words, among: [found.id]), typed)
         }
     }
 }

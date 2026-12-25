@@ -343,13 +343,23 @@ public struct SearchIndex: Sendable {
         return fits.isEmpty || fits.contains(true) ? nil : limit.words
     }
 
-    /// Whether what was typed asks only when or how much, and has no words of its own.
-    public static func isOnlyDateOrPrice(_ typed: String, now: Date = Date(), calendar: Calendar = .current) -> Bool {
+    /// What to keep of a search that missed: all of it, or without the words that ask when or how much, since what's found
+    /// later may fit neither. "" if nothing else was typed.
+    public static func wordsToKeep(_ typed: String, now: Date = Date(), calendar: Calendar = .current) -> String {
         let whole = SearchWords.folded(String(typed.prefix(200)))
         let limit = PriceLimit.find(in: whole)
         let text = limit?.rest ?? whole
         let when = SearchDates(now: now, calendar: calendar).find(in: text)
-        return (limit != nil || when != nil) && SearchWords.split(when?.rest ?? text).allSatisfy(SearchWords.empty.contains)
+        guard limit != nil || when != nil else { return typed }
+        let rest = Set(SearchWords.split(when?.rest ?? text))
+        // As they were typed, since folding takes accents off and Korean apart.
+        var kept = typed.split(whereSeparator: \.isWhitespace).map { (word: String($0), parts: SearchWords.split(SearchWords.folded(String($0)))) }
+            .filter { !$0.parts.isEmpty && $0.parts.allSatisfy(rest.contains) }
+        // "Sofa from", with the month gone.
+        let isEmpty = { (parts: [String]) in parts.allSatisfy(SearchWords.empty.contains) }
+        while let last = kept.last, isEmpty(last.parts) { kept.removeLast() }
+        while let first = kept.first, isEmpty(first.parts) { kept.removeFirst() }
+        return kept.map(\.word).joined(separator: " ").trimmingCharacters(in: .punctuationCharacters)
     }
 
     /// Whether a save was saved around the date that was typed, going by when it was saved, first and last. Nil if none was.
