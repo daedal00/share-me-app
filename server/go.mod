@@ -3,7 +3,7 @@ module github.com/daedal00/share_me/server
 go 1.27.5
 
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	go.etcd.io/bbolt v1.5.1
 	golang.org/x/sync v0.25.0
 )
